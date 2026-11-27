@@ -24,7 +24,7 @@ import {
   logBestiaryEvent,
   recordRunIntoLegacy,
 } from '../systems/legacy';
-import { getSkillRankInfo } from '../systems/ranks';
+import { getNextXpForLevel, getSkillRankInfo } from '../systems/ranks';
 import {
   ActivePanelType,
   AmbientObject,
@@ -173,8 +173,8 @@ export class GameEngine {
     for (const k of ALL_SKILL_KEYS) {
       const perkLvBonus =
         (this.legacyBonuses.bonusSkillLevels as Partial<Record<SkillKey, number>>)[k] || 0;
-      const startLv = (k === prof.primarySkill ? 3 : 1) + perkLvBonus;
-      skills[k] = { level: startLv, xp: 0, nextXp: startLv * 60 };
+      const startLv = (k === prof.primarySkill ? 2 : 1) + perkLvBonus;
+      skills[k] = { level: startLv, xp: 0, nextXp: getNextXpForLevel(startLv) };
     }
 
     const inventory = [{ id: prof.startingToolId, qty: 1 }];
@@ -253,6 +253,7 @@ export class GameEngine {
       discoveredSpells: professionId === 'mage' ? ['Fire Spark'] : [],
       activeBuff: null,
       cheatCooldownHours: 0,
+      cheatCooldownSec: 0,
       attackSwingTimer: 0,
       attackAngle: 0,
       invulnTimer: 0,
@@ -276,10 +277,10 @@ export class GameEngine {
       armySupplies: baseSupplies,
       villageMorale: baseMorale,
       foodReserves: Math.max(30, this.legacy.foodReserves),
-      demonThreat: 12,
+      demonThreat: 10,
       marketMultiplier: marketMult,
       marketEventLabel: marketMult > 1.1 ? 'Famine Legacy (+50% food cost)' : 'Stable Spring Markets',
-      discoveredZones: [prof.startZone, 'plaza'],
+      discoveredZones: [prof.startZone],
       testimoniesCollected: [],
       secretsFound: [...this.legacy.secretsUnlocked],
       decreesResolved: 0,
@@ -293,6 +294,10 @@ export class GameEngine {
       claimedOpportunityKeys: [],
       eventResolvedDay: 0,
       incursionEnemiesRemaining: 0,
+      restsUsedToday: 0,
+      lastDecreeDay: 0,
+      lastPerformDay: 0,
+      dailyTradeXp: 0,
       runEnded: false,
       endingType: null,
       endingReason: '',
@@ -362,6 +367,11 @@ export class GameEngine {
       if (typeof this.world.incursionEnemiesRemaining !== 'number') {
         this.world.incursionEnemiesRemaining = 0;
       }
+      if (typeof this.world.restsUsedToday !== 'number') this.world.restsUsedToday = 0;
+      if (typeof this.world.lastDecreeDay !== 'number') this.world.lastDecreeDay = 0;
+      if (typeof this.world.lastPerformDay !== 'number') this.world.lastPerformDay = 0;
+      if (typeof this.world.dailyTradeXp !== 'number') this.world.dailyTradeXp = 0;
+      if (typeof this.player.cheatCooldownSec !== 'number') this.player.cheatCooldownSec = 0;
       this.npcPathCache.clear();
       this.npcs = (saved.npcs || []).map((n: NPCRuntimeState) => ({
         ...n,
@@ -459,8 +469,7 @@ export class GameEngine {
       } else if (k === 'f') {
         this.activateCheatSkill();
       } else if (k === 't') {
-        this.advanceHours(4, true);
-        this.pushToast('Rested 4 hours. Stamina recovered.', 'info');
+        this.restField();
       } else if (k === 'v') {
         this.player.asciiVision = !this.player.asciiVision;
         soundEngine.playUiClick();
@@ -515,6 +524,9 @@ export class GameEngine {
     if (this.player.hitFlash > 0) this.player.hitFlash -= dt;
     if (this.shakeMag > 0) this.shakeMag = Math.max(0, this.shakeMag - dt * 28);
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if ((this.player.cheatCooldownSec ?? 0) > 0) {
+      this.player.cheatCooldownSec = Math.max(0, (this.player.cheatCooldownSec ?? 0) - dt);
+    }
 
     if (this.comboCount > 0) {
       this.comboTimer -= dt;
@@ -897,6 +909,59 @@ export class GameEngine {
     }
   }
 
+  public hasNearbyDanger(radius = 7.0): boolean {
+    if (!this.player) return false;
+    return this.enemies.some(
+      (e) =>
+        e.zone === this.player.zone &&
+        e.hp > 0 &&
+        Math.hypot(e.x - this.player.x, e.y - this.player.y) <= radius
+    );
+  }
+
+  public fastTravelToZone(zone: ZoneId, x: number, y: number): boolean {
+    if (!this.player || !this.world || this.world.runEnded) return false;
+    if (this.player.zone === zone) return true;
+    if (!this.world.discoveredZones.includes(zone)) {
+      this.pushToast(`${WORLD_MAPS[zone].name} is uncharted. Reach it through the gates on foot first!`, 'warn');
+      return false;
+    }
+    if (this.hasNearbyDanger(7.5)) {
+      this.pushToast('Enemies nearby! Defeat them or escape through a gate on foot.', 'warn');
+      return false;
+    }
+    if (this.player.stamina < 8) {
+      this.pushToast('Too exhausted to fast travel (Need 8 Stamina).', 'warn');
+      return false;
+    }
+    this.player.stamina = Math.max(0, this.player.stamina - 8);
+    this.advanceHours(1, false);
+    this.teleportToZone(zone, x, y);
+    return true;
+  }
+
+  public restField() {
+    if (!this.player || !this.world || this.world.runEnded) return;
+    if (this.hasNearbyDanger(7.5)) {
+      this.pushToast('Danger nearby! Clear foes or flee to safety before resting.', 'warn');
+      return;
+    }
+    const used = this.world.restsUsedToday || 0;
+    if (used >= 2) {
+      this.pushToast('Already caught breath twice today. Sleep in a Bed to fully recover.', 'warn');
+      return;
+    }
+    this.world.restsUsedToday = used + 1;
+    this.advanceHours(1, true);
+    this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 12);
+    soundEngine.playSplash();
+    this.pushToast(
+      `Caught breath for 1h (+Stamina, +Focus). Field rests left today: ${2 - this.world.restsUsedToday}/2.`,
+      'info'
+    );
+    this.emitHud();
+  }
+
   public teleportToZone(zone: ZoneId, x: number, y: number) {
     this.player.zone = zone;
     this.player.x = x;
@@ -909,11 +974,14 @@ export class GameEngine {
     this.camY = y * TILE_SIZE;
     if (!this.world.discoveredZones.includes(zone)) {
       this.world.discoveredZones.push(zone);
-      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, 15);
+      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, 18);
+      soundEngine.playLevelUp();
+      this.pushToast(`Charted New District: ${WORLD_MAPS[zone].name}! (+XP)`, 'good');
+    } else {
+      soundEngine.playUiClick();
+      this.pushToast(`Entered ${WORLD_MAPS[zone].name}`, 'info');
     }
     this.replenishFrontierDemons(zone);
-    soundEngine.playUiClick();
-    this.pushToast(`Entered ${WORLD_MAPS[zone].name}`, 'info');
     this.emitHud();
   }
 
@@ -1080,7 +1148,7 @@ export class GameEngine {
           weak ? `WEAKNESS -${dmg}!` : crit > 1 ? `CRIT -${dmg}!` : `-${dmg}`,
           weak || crit > 1 ? '#fde047' : '#fda4af'
         );
-        this.grantSkillXp('combat', weak ? 20 : 14);
+        this.grantSkillXp('combat', weak ? 10 : 7);
 
         if (enemy.hp <= 0) {
           this.onEnemyDefeated(enemy);
@@ -1088,6 +1156,7 @@ export class GameEngine {
       }
     }
     if (hitAnyEnemy) {
+      this.player.stamina = Math.max(0, this.player.stamina - 1.5);
       this.emitHud();
       return;
     }
@@ -1120,7 +1189,9 @@ export class GameEngine {
     const muzzlePy = muzzleY * TILE_SIZE + 21;
 
     if (profId === 'mage') {
-      const boltDmg = baseDmg + Math.floor(this.player.skills.arcana.level * 1.8);
+      const hasFocus = this.player.focus >= 3;
+      if (hasFocus) this.player.focus = Math.max(0, this.player.focus - 3);
+      const boltDmg = Math.round((baseDmg + Math.floor(this.player.skills.arcana.level * 1.6)) * (hasFocus ? 1 : 0.55));
       this.projectiles.push({
         id: this.nextId++,
         zone: this.player.zone,
@@ -1139,7 +1210,9 @@ export class GameEngine {
       return;
     }
     if (profId === 'cultivator') {
-      const qiDmg = baseDmg + this.player.qiStage * 2 + Math.floor(this.player.skills.cultivation.level * 1.5);
+      const hasFocus = this.player.focus >= 3;
+      if (hasFocus) this.player.focus = Math.max(0, this.player.focus - 3);
+      const qiDmg = Math.round((baseDmg + this.player.qiStage * 2 + Math.floor(this.player.skills.cultivation.level * 1.4)) * (hasFocus ? 1 : 0.6));
       this.projectiles.push({
         id: this.nextId++,
         zone: this.player.zone,
@@ -1166,7 +1239,7 @@ export class GameEngine {
         y: muzzleY,
         vx: Math.cos(angle) * 8.2,
         vy: Math.sin(angle) * 8.2,
-        damage: baseDmg + Math.floor(this.player.skills.alchemy.level * 1.3),
+        damage: baseDmg + Math.floor(this.player.skills.alchemy.level * 1.2),
         color: '#22d3ee',
         life: 0.75,
         maxLife: 0.75,
@@ -1273,12 +1346,12 @@ export class GameEngine {
     const bonus = sweet ? 1 : 0;
     if (node.kind === 'tree_young' || node.kind === 'tree_mature') {
       this.addItem('wood_common', 2 + bonus);
-      this.grantSkillXp('woodcutting', 24);
+      this.grantSkillXp('woodcutting', 13);
       this.pushToast(`Felled tree (+${2 + bonus} Oak Timber)`, 'good');
     } else if (node.kind === 'tree_ancient') {
       this.addItem('spirit_wood', 1 + bonus);
       this.addItem('wood_common', 2);
-      this.grantSkillXp('woodcutting', 48);
+      this.grantSkillXp('woodcutting', 26);
       this.pushToast(`Harvested Ancient Spirit Wood!`, 'good');
       if (this.world.phase >= 2 && Math.random() < 0.45) {
         this.spawnEnemyNear('corrupted_ent', node.zone, node.x, node.y);
@@ -1286,24 +1359,24 @@ export class GameEngine {
       }
     } else if (node.kind === 'ore_iron') {
       this.addItem('iron_ore', 2 + bonus);
-      this.grantSkillXp('mining', 26);
+      this.grantSkillXp('mining', 14);
       this.pushToast(`Mined +${2 + bonus} Iron Ore`, 'good');
     } else if (node.kind === 'ore_coal') {
       this.addItem('coal', 2 + bonus);
-      this.grantSkillXp('mining', 22);
+      this.grantSkillXp('mining', 12);
       this.pushToast(`Mined +${2 + bonus} Black Coal`, 'good');
     } else if (node.kind === 'ore_abyssal') {
       this.addItem('abyssal_ore', 1 + bonus);
-      this.grantSkillXp('mining', 55);
+      this.grantSkillXp('mining', 28);
       this.pushToast(`Extracted whispering Abyssal Ore!`, 'good');
     } else if (node.kind === 'herb_wild') {
       this.addItem('wild_herb', 2 + bonus);
-      this.grantSkillXp('alchemy', 18);
+      this.grantSkillXp('alchemy', 11);
       this.pushToast(`Foraged +${2 + bonus} Moonleaf Herb`, 'good');
     } else if (node.kind === 'crystal_mana') {
       const eventBonus = this.getCurrentTownEvent().type === 'arcane_night' ? 1 : 0;
       this.addItem('mana_crystal', 1 + bonus + eventBonus);
-      this.grantSkillXp('arcana', 28 + eventBonus * 12);
+      this.grantSkillXp('arcana', 15 + eventBonus * 8);
       this.pushToast(
         eventBonus > 0
           ? `Ley Convergence! Harvested +${1 + bonus + eventBonus} Mana Shard`
@@ -1311,10 +1384,10 @@ export class GameEngine {
         'good'
       );
     } else if (node.kind === 'crate') {
-      const goldFound = 12 + Math.floor(Math.random() * 18);
+      const goldFound = 10 + Math.floor(Math.random() * 14);
       this.player.gold += goldFound;
       this.addItem('linen_cloth', 1);
-      this.grantSkillXp('stealth', 20);
+      this.grantSkillXp('stealth', 12);
       soundEngine.playCoin();
       this.pushToast(`Looted crate (+${goldFound}g, +1 Woven Linen)`, 'good');
     } else if (node.kind === 'barricade') {
@@ -1326,7 +1399,11 @@ export class GameEngine {
 
   private interactCropPlot(plot: CropPlot) {
     if (!plot.cropType) {
-      // Plant based on phase & profession
+      if (this.player.stamina < 3) {
+        this.pushToast('Too tired to plant! Eat food or rest.', 'warn');
+        return;
+      }
+      this.player.stamina -= 3;
       const cropCycle: Array<CropPlot['cropType']> =
         this.world.phase >= 3 ? ['demon_root', 'potato', 'carrot', 'wheat'] : ['wheat', 'carrot', 'potato'];
       const chosen = cropCycle[Math.floor(Math.random() * cropCycle.length)] || 'wheat';
@@ -1337,13 +1414,13 @@ export class GameEngine {
       plot.daysRequired = daysReq;
       plot.wateredToday = true;
       soundEngine.playSplash();
-      this.grantSkillXp('farming', 14);
+      this.grantSkillXp('farming', 8);
       this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, `Planted ${chosen.replace('_', ' ')}`, '#86efac');
     } else if (plot.stage >= 3) {
       const qty = this.player.professionId === 'farmer' ? 3 : 2;
       this.addItem(plot.cropType, qty);
       this.world.foodReserves = Math.min(100, this.world.foodReserves + 4);
-      this.grantSkillXp('farming', 30);
+      this.grantSkillXp('farming', 16);
       soundEngine.playCoin();
       this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, `+${qty} ${plot.cropType}`, '#fde047');
       plot.cropType = null;
@@ -1351,12 +1428,17 @@ export class GameEngine {
       plot.daysGrown = 0;
       plot.wateredToday = false;
     } else if (!plot.wateredToday) {
+      if (this.player.stamina < 2) {
+        this.pushToast('Too tired to haul water! Eat food or rest.', 'warn');
+        return;
+      }
+      this.player.stamina -= 2;
       plot.wateredToday = true;
       soundEngine.playSplash();
-      this.grantSkillXp('farming', 10);
+      this.grantSkillXp('farming', 6);
       this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, 'Watered!', '#38bdf8');
     } else {
-      this.pushToast('Crop is already watered today. Rest [T] or sleep to grow.', 'info');
+      this.pushToast('Crop is watered for today. Check back tomorrow.', 'info');
     }
     this.emitHud();
   }
@@ -1419,8 +1501,9 @@ export class GameEngine {
       case 'well':
         this.player.stamina = this.player.maxStamina;
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
+        this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 20);
         soundEngine.playSplash();
-        this.pushToast('Drank cool spring water (+Stamina, +15 HP).', 'good');
+        this.pushToast('Drank cool spring water (+Stamina, +Focus, +15 HP).', 'good');
         this.emitHud();
         break;
       case 'shipping_bin':
@@ -1431,9 +1514,10 @@ export class GameEngine {
           this.player.gold -= 10;
           this.player.stamina = this.player.maxStamina;
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+          this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 25);
           this.player.trauma = Math.max(0, this.player.trauma - 12);
           soundEngine.playCoin();
-          this.pushToast('Bought hot tavern meal (-10g, +Stamina, +25 HP, -Trauma).', 'good');
+          this.pushToast('Bought hot tavern meal (-10g, +Stamina, +Focus, +25 HP, -Trauma).', 'good');
         } else {
           this.pushToast('Lyra smiles: "10 gold for a full mug and hot bowl."', 'info');
         }
@@ -1525,23 +1609,53 @@ export class GameEngine {
   public sleepUntilMorning() {
     const hoursToSix = this.world.hour >= 6 ? 24 - this.world.hour + 6 : 6 - this.world.hour;
     this.advanceHours(hoursToSix, true);
-    this.player.hp = this.player.maxHp;
-    this.player.stamina = this.player.maxStamina;
-    this.player.focus = this.player.maxFocus;
+    const starved = this.world.foodReserves <= 0;
+    this.player.hp = starved ? Math.round(this.player.maxHp * 0.65) : this.player.maxHp;
+    this.player.stamina = starved ? Math.round(this.player.maxStamina * 0.65) : this.player.maxStamina;
+    this.player.focus = starved ? Math.round(this.player.maxFocus * 0.7) : this.player.maxFocus;
     this.player.cheatCooldownHours = 0;
+    this.player.cheatCooldownSec = 0;
+    this.world.restsUsedToday = 0;
     this.saveActiveRun();
     soundEngine.playLevelUp();
-    this.pushToast(`Dawn of Day ${this.world.day}. Full health & stamina restored. Game saved.`, 'good');
+    this.pushToast(
+      starved
+        ? `Dawn of Day ${this.world.day}. Granaries empty—slept hungry! (-Morale, 65% recovery)`
+        : `Dawn of Day ${this.world.day}. Restored & game saved.`,
+      starved ? 'warn' : 'good'
+    );
     this.emitHud();
   }
 
   public activateCheatSkill() {
-    if (this.player.cheatCooldownHours > 0) {
-      this.pushToast(`Cheat Skill ready in ${this.player.cheatCooldownHours}h.`, 'warn');
+    const cd = Math.ceil(this.player.cheatCooldownSec ?? 0);
+    if (cd > 0) {
+      this.pushToast(`Signature Skill ready in ${cd}s.`, 'warn');
       return;
     }
     const prof = getProfessionById(this.player.professionId);
-    this.player.cheatCooldownHours = 6;
+    const usesFocus =
+      prof.id === 'mage' ||
+      prof.id === 'cultivator' ||
+      prof.id === 'alchemist' ||
+      prof.id === 'bard' ||
+      prof.id === 'noble';
+
+    if (usesFocus) {
+      if (this.player.focus < 14) {
+        this.pushToast(`Need 14 ${prof.baseStats.focusLabel} to use ${prof.cheatSkillName}.`, 'warn');
+        return;
+      }
+      this.player.focus = Math.max(0, this.player.focus - 14);
+    } else {
+      if (this.player.stamina < 12) {
+        this.pushToast(`Need 12 Stamina to use ${prof.cheatSkillName}.`, 'warn');
+        return;
+      }
+      this.player.stamina = Math.max(0, this.player.stamina - 12);
+    }
+
+    this.player.cheatCooldownSec = 20;
     soundEngine.playSpell();
     const px = this.player.x * TILE_SIZE + 21;
     const py = this.player.y * TILE_SIZE + 21;
@@ -1551,85 +1665,112 @@ export class GameEngine {
     switch (this.player.professionId) {
       case 'hero':
       case 'soldier':
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 20);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 14);
         for (const e of this.enemies) {
           if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 4) {
+            e.hp -= 26 + this.player.skills.combat.level;
+            e.hitFlash = 0.2;
+            if (e.hp <= 0) this.onEnemyDefeated(e);
+          }
+        }
+        this.grantSkillXp('combat', 10);
+        break;
+      case 'farmer':
+        for (const plot of this.crops) {
+          if (plot.zone === 'farm' && Math.hypot(plot.x - this.player.x, plot.y - this.player.y) < 5) {
+            plot.wateredToday = true;
+          }
+        }
+        this.grantSkillXp('farming', 10);
+        break;
+      case 'blacksmith':
+        this.addItem('coal', 1);
+        this.player.activeBuff = { name: 'Forge Tempering', attackBonus: 5, defenseBonus: 3, hoursLeft: 6 };
+        this.grantSkillXp('smithing', 10);
+        break;
+      case 'mage':
+        for (const e of this.enemies) {
+          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 5) {
+            e.hp -= 30 + this.player.skills.arcana.level * 2;
+            e.hitFlash = 0.25;
+            if (e.hp <= 0) this.onEnemyDefeated(e);
+          }
+        }
+        this.grantSkillXp('arcana', 12);
+        break;
+      case 'cultivator':
+        this.player.activeBuff = { name: 'Qi Meridian Guard', attackBonus: 4, defenseBonus: 6, hoursLeft: 5 };
+        for (const e of this.enemies) {
+          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 4.5) {
+            e.hp -= 22 + this.player.qiStage * 3;
+            e.hitFlash = 0.22;
+            if (e.hp <= 0) this.onEnemyDefeated(e);
+          }
+        }
+        this.grantSkillXp('cultivation', 12);
+        break;
+      case 'merchant':
+        this.player.gold += 14;
+        this.player.activeBuff = { name: 'Guild Favor', attackBonus: 3, defenseBonus: 4, hoursLeft: 6 };
+        this.grantSkillXp('commerce', 10);
+        soundEngine.playCoin();
+        break;
+      case 'rogue':
+        this.player.isStealthed = !this.player.isStealthed;
+        if (this.player.isStealthed) this.grantSkillXp('stealth', 8);
+        break;
+      case 'alchemist':
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 18);
+        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 12);
+        this.grantSkillXp('alchemy', 10);
+        break;
+      case 'cook':
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 20);
+        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 30);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + 2);
+        this.grantSkillXp('cooking', 10);
+        break;
+      case 'tailor':
+        this.player.activeBuff = { name: 'Silken Ward', attackBonus: 2, defenseBonus: 7, hoursLeft: 6 };
+        this.grantSkillXp('tailoring', 10);
+        break;
+      case 'fisher':
+        this.addItem('river_fish', 1);
+        this.grantSkillXp('fishing', 10);
+        break;
+      case 'lumberjack':
+        for (const e of this.enemies) {
+          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 3.5) {
             e.hp -= 28;
             e.hitFlash = 0.2;
             if (e.hp <= 0) this.onEnemyDefeated(e);
           }
         }
+        this.grantSkillXp('woodcutting', 10);
         break;
-      case 'farmer':
-        for (const plot of this.crops) {
-          if (plot.zone === 'farm') {
-            plot.wateredToday = true;
-            if (plot.cropType && plot.stage < 3) plot.stage += 1;
-          }
-        }
-        break;
-      case 'blacksmith':
-        this.addItem('coal', 2);
-        this.grantSkillXp('smithing', 25);
-        break;
-      case 'mage':
-        this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 35);
+      case 'miner':
         for (const e of this.enemies) {
-          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 5) {
-            e.hp -= 35;
-            e.hitFlash = 0.25;
+          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 3.5) {
+            e.hp -= 28;
+            e.hitFlash = 0.2;
             if (e.hp <= 0) this.onEnemyDefeated(e);
           }
         }
-        break;
-      case 'cultivator':
-        this.player.qiStage = Math.min(10, this.player.qiStage + 1);
-        this.grantSkillXp('cultivation', 35);
-        break;
-      case 'merchant':
-        this.player.gold += 35;
-        soundEngine.playCoin();
-        break;
-      case 'rogue':
-        this.player.isStealthed = !this.player.isStealthed;
-        break;
-      case 'alchemist':
-        this.addItem('herbal_tonic', 1);
-        this.grantSkillXp('alchemy', 25);
-        break;
-      case 'cook':
-        this.player.stamina = this.player.maxStamina;
-        this.world.villageMorale = Math.min(100, this.world.villageMorale + 5);
-        break;
-      case 'tailor':
-        this.addItem('linen_cloth', 2);
-        this.grantSkillXp('tailoring', 25);
-        break;
-      case 'fisher':
-        this.addItem('river_fish', 2);
-        this.grantSkillXp('fishing', 25);
-        break;
-      case 'lumberjack':
-        this.addItem('wood_common', 3);
-        this.grantSkillXp('woodcutting', 25);
-        break;
-      case 'miner':
-        this.addItem('iron_ore', 2);
-        this.grantSkillXp('mining', 25);
+        this.grantSkillXp('mining', 10);
         break;
       case 'bard':
-        this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
-        this.player.gold += 20;
-        this.grantSkillXp('lore', 30);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + 3);
+        this.player.gold += 12;
+        this.grantSkillXp('lore', 10);
         break;
       case 'noble':
-        this.world.armySupplies = Math.min(100, this.world.armySupplies + 6);
-        this.player.gold += 25;
-        this.grantSkillXp('politics', 30);
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + 4);
+        this.player.gold += 10;
+        this.grantSkillXp('politics', 10);
         break;
     }
 
-    // Trigger Cheat Skill resonance on all ambient objects nearby!
+    // Trigger Signature Skill resonance on all ambient objects nearby!
     for (const obj of this.ambientObjects) {
       if (obj.zone === this.player.zone && Math.hypot(obj.x - this.player.x, obj.y - this.player.y) < 5.0) {
         this.reactAmbientObject(obj, 'cheat');
@@ -1650,7 +1791,6 @@ export class GameEngine {
     const prevWeather = this.world.weather;
     for (let i = 0; i < hours; i++) {
       this.world.hour += 1;
-      if (this.player.cheatCooldownHours > 0) this.player.cheatCooldownHours -= 1;
       for (const obj of this.ambientObjects) {
         if (obj.cooldownHours > 0) obj.cooldownHours -= 1;
       }
@@ -1661,9 +1801,9 @@ export class GameEngine {
       if (recoverStamina) {
         this.player.stamina = Math.min(
           this.player.maxStamina,
-          this.player.stamina + 14 + this.legacyBonuses.bonusRestStamina
+          this.player.stamina + 18 + this.legacyBonuses.bonusRestStamina
         );
-        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 6);
       }
 
       if (this.world.hour >= 24) {
@@ -1700,6 +1840,18 @@ export class GameEngine {
 
   private onNewDay() {
     this.world.day += 1;
+    this.world.restsUsedToday = 0;
+    this.world.dailyTradeXp = 0;
+
+    // Daily Village Upkeep: prevents zero-effort day skipping
+    const foodCost = this.world.phase >= 3 ? 3 : 2;
+    if (this.world.foodReserves >= foodCost) {
+      this.world.foodReserves -= foodCost;
+    } else {
+      this.world.foodReserves = 0;
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - 4);
+    }
+
     // Prune previous days' opportunity claim keys cleanly
     const prefix = `${this.world.day}_`;
     this.world.claimedOpportunityKeys = this.world.claimedOpportunityKeys.filter((k) =>
@@ -1752,7 +1904,7 @@ export class GameEngine {
     }
 
     // Demon threat pressure & natural scout replenishment
-    const threatStep = this.legacy.abyssSealed ? 0.45 : 0.75;
+    const threatStep = this.legacy.abyssSealed ? 0.35 : 0.55;
     this.world.demonThreat = Math.min(100, Number((this.world.demonThreat + threatStep).toFixed(1)));
     this.replenishFrontierDemons('forest');
     this.replenishFrontierDemons('mine');
@@ -2377,27 +2529,31 @@ export class GameEngine {
   }
 
   private spawnEnemyNear(kind: EnemyEntity['kind'], zone: ZoneId, x: number, y: number) {
-    const stats =
-      kind === 'imp' ? { name: 'Ash Imp', hp: 32, dmg: 6, spd: 2.2, col: '#f43f5e' } :
-      kind === 'shadow_stalker' ? { name: 'Shadow Stalker', hp: 55, dmg: 10, spd: 2.8, col: '#a855f7' } :
-      kind === 'corrupted_ent' ? { name: 'Awakened Ent', hp: 75, dmg: 12, spd: 1.6, col: '#15803d' } :
-      kind === 'abyss_golem' ? { name: 'Abyss Golem', hp: 85, dmg: 14, spd: 1.5, col: '#6366f1' } :
-      { name: 'Demon Vanguard', hp: 125, dmg: 17, spd: 2.1, col: '#dc2626' };
+    const phaseMult = 1 + (this.world.phase - 1) * 0.22;
+    const baseStats =
+      kind === 'imp' ? { name: 'Ash Imp', hp: 32, dmg: 7, spd: 2.25, col: '#f43f5e' } :
+      kind === 'shadow_stalker' ? { name: 'Shadow Stalker', hp: 56, dmg: 11, spd: 2.85, col: '#a855f7' } :
+      kind === 'corrupted_ent' ? { name: 'Awakened Ent', hp: 78, dmg: 13, spd: 1.65, col: '#15803d' } :
+      kind === 'abyss_golem' ? { name: 'Abyss Golem', hp: 90, dmg: 15, spd: 1.55, col: '#6366f1' } :
+      { name: 'Demon Vanguard', hp: 130, dmg: 18, spd: 2.15, col: '#dc2626' };
+
+    const scaledHp = Math.round(baseStats.hp * phaseMult);
+    const scaledDmg = Math.round(baseStats.dmg * (1 + (this.world.phase - 1) * 0.15));
 
     this.enemies.push({
       id: `enemy_${this.nextId++}`,
       zone,
       kind,
-      name: stats.name,
+      name: baseStats.name,
       x,
       y,
       vx: 0,
       vy: 0,
-      hp: stats.hp,
-      maxHp: stats.hp,
-      damage: stats.dmg,
-      speed: stats.spd,
-      color: stats.col,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      damage: scaledDmg,
+      speed: baseStats.spd,
+      color: baseStats.col,
       state: 'patrol',
       stateTimer: 1 + Math.random() * 2,
       hitFlash: 0,
@@ -2551,7 +2707,7 @@ export class GameEngine {
             p.kind === 'qi_crescent' ? 'cultivation' :
             p.kind === 'alchemy_flask' ? 'alchemy' :
             p.kind === 'sonic_note' ? 'lore' : 'combat',
-            anyWeak ? 18 : 12
+            anyWeak ? 10 : 7
           );
           this.emitHud();
           break;
@@ -2834,6 +2990,12 @@ export class GameEngine {
 
     this.world.demonsSlainThisRun += 1;
     this.world.demonThreat = Math.max(0, this.world.demonThreat - 4);
+    const killXp =
+      enemy.kind === 'demon_king' ? 120 :
+      enemy.kind === 'demon_vanguard' ? 36 :
+      enemy.kind === 'abyss_golem' ? 28 :
+      enemy.kind === 'corrupted_ent' || enemy.kind === 'shadow_stalker' ? 22 : 14;
+    this.grantSkillXp('combat', killXp);
     soundEngine.playCoin();
 
     // Pop out magnetized glowing loot drops on the world floor!
@@ -2935,13 +3097,13 @@ export class GameEngine {
 
     if (this.comboCount >= 12) {
       this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 2);
-      if (this.comboCount % 3 === 0 && this.player.cheatCooldownHours > 0) {
-        this.player.cheatCooldownHours = Math.max(0, this.player.cheatCooldownHours - 1);
-        this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 20, 'SKILL CD -1H!', '#fde047');
+      if (this.comboCount % 3 === 0 && (this.player.cheatCooldownSec ?? 0) > 0) {
+        this.player.cheatCooldownSec = Math.max(0, (this.player.cheatCooldownSec ?? 0) - 2);
+        this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 20, 'SKILL CD -2S!', '#fde047');
       }
-    } else if (this.comboCount >= 6 && this.comboCount % 4 === 0 && this.player.cheatCooldownHours > 0) {
-      this.player.cheatCooldownHours = Math.max(0, this.player.cheatCooldownHours - 1);
-      this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 20, 'SKILL CD -1H!', '#fb923c');
+    } else if (this.comboCount >= 6 && this.comboCount % 4 === 0 && (this.player.cheatCooldownSec ?? 0) > 0) {
+      this.player.cheatCooldownSec = Math.max(0, (this.player.cheatCooldownSec ?? 0) - 1.5);
+      this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 20, 'SKILL CD -1.5S!', '#fb923c');
     }
   }
 
@@ -2949,28 +3111,28 @@ export class GameEngine {
     if (this.comboCount >= 12) {
       return {
         tier: 'Master Flow',
-        speedMult: 1.3,
-        dmgMult: 1.38,
-        xpMult: 1.6,
-        summary: '+30% Spd · +38% Pwr · Free Dash · -CD',
+        speedMult: 1.28,
+        dmgMult: 1.35,
+        xpMult: 1.35,
+        summary: '+28% Spd · +35% Pwr · Free Dash · -CD',
       };
     }
     if (this.comboCount >= 6) {
       return {
         tier: 'Fierce Tempo',
-        speedMult: 1.2,
-        dmgMult: 1.24,
-        xpMult: 1.35,
-        summary: '+20% Spd · +24% Pwr · Free Dash',
+        speedMult: 1.18,
+        dmgMult: 1.22,
+        xpMult: 1.22,
+        summary: '+18% Spd · +22% Pwr · Free Dash',
       };
     }
     if (this.comboCount >= 3) {
       return {
         tier: 'Warmed Up',
-        speedMult: 1.1,
-        dmgMult: 1.12,
-        xpMult: 1.15,
-        summary: '+10% Spd · +12% Pwr',
+        speedMult: 1.08,
+        dmgMult: 1.1,
+        xpMult: 1.1,
+        summary: '+8% Spd · +10% Pwr',
       };
     }
     return {
@@ -3250,7 +3412,7 @@ export class GameEngine {
     while (prog.xp >= prog.nextXp) {
       prog.xp -= prog.nextXp;
       prog.level += 1;
-      prog.nextXp = Math.floor(prog.level * 65);
+      prog.nextXp = getNextXpForLevel(prog.level);
       const nextRank = getSkillRankInfo(prog.level).title;
       soundEngine.playLevelUp();
       if (nextRank !== prevRank) {
@@ -3340,6 +3502,7 @@ export class GameEngine {
       maxStamina: this.player.maxStamina,
       focus: this.player.focus,
       maxFocus: this.player.maxFocus,
+      focusLabel: prof.baseStats.focusLabel,
       gold: this.player.gold,
       armySupplies: this.world.armySupplies,
       villageMorale: this.world.villageMorale,
@@ -3348,7 +3511,9 @@ export class GameEngine {
       equippedWeaponName: getItem(this.player.equippedWeaponId).name,
       equippedOutfitName: getItem(this.player.equippedOutfitId).name,
       activeBuffName: this.player.activeBuff ? `${this.player.activeBuff.name} (${this.player.activeBuff.hoursLeft}h)` : null,
-      cheatReady: this.player.cheatCooldownHours <= 0,
+      cheatReady: (this.player.cheatCooldownSec ?? 0) <= 0,
+      cheatCooldownSec: Math.ceil(this.player.cheatCooldownSec ?? 0),
+      restsRemaining: Math.max(0, 2 - (this.world.restsUsedToday || 0)),
       asciiVision: this.player.asciiVision,
       isStealthed: this.player.isStealthed,
       qiStage: this.player.qiStage,

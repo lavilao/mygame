@@ -201,10 +201,7 @@ export default function App() {
               }}
               onUseSkill={() => engine.activateCheatSkill()}
               onDash={() => engine.performDash()}
-              onRest={() => {
-                engine.advanceHours(4, true);
-                engine.pushToast('Rested 4 hours.', 'info');
-              }}
+              onRest={() => engine.restField()}
               onUseConsumable={(id) => engine.equipItem(id)}
             />
           )}

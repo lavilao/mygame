@@ -63,7 +63,6 @@ export interface TownEventDef {
   day: number;
   type: TownEventType;
   title: string;
-  subtitle: string;
   description: string;
   effectSummary: string;
   actionLabel?: string;
@@ -167,7 +166,6 @@ export interface AmbientObject {
 export interface ZoneMap {
   id: ZoneId;
   name: string;
-  subtitle: string;
   width: number;
   height: number;
   isIndoor: boolean;
@@ -507,6 +505,7 @@ export interface PlayerRuntimeState {
   discoveredSpells: string[];
   activeBuff: { name: string; attackBonus: number; defenseBonus: number; hoursLeft: number } | null;
   cheatCooldownHours: number;
+  cheatCooldownSec?: number;
   attackSwingTimer: number;
   attackAngle: number;
   invulnTimer: number;
@@ -542,6 +541,10 @@ export interface WorldRuntimeState {
   claimedOpportunityKeys: string[];
   eventResolvedDay: number;
   incursionEnemiesRemaining: number;
+  restsUsedToday?: number;
+  lastDecreeDay?: number;
+  lastPerformDay?: number;
+  dailyTradeXp?: number;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
@@ -581,6 +584,7 @@ export interface HUDSnapshot {
   maxStamina: number;
   focus: number;
   maxFocus: number;
+  focusLabel: string;
   gold: number;
   armySupplies: number;
   villageMorale: number;
@@ -590,6 +594,8 @@ export interface HUDSnapshot {
   equippedOutfitName: string;
   activeBuffName: string | null;
   cheatReady: boolean;
+  cheatCooldownSec: number;
+  restsRemaining: number;
   asciiVision: boolean;
   isStealthed: boolean;
   qiStage: number;

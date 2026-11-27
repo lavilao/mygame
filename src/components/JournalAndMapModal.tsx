@@ -19,14 +19,14 @@ interface JournalAndMapModalProps {
 }
 
 const ZONE_FAST_TRAVEL: Record<ZoneId, { x: number; y: number; gridArea: string }> = {
-  mine: { x: 16, y: 18, gridArea: 'NW · Abyssal Shaft' },
-  farm: { x: 15, y: 18, gridArea: 'N · Family Fields' },
-  tower: { x: 15, y: 18, gridArea: 'NE · Wizard Peaks' },
-  smithy: { x: 15, y: 13, gridArea: 'W · Forge & Anvil' },
-  plaza: { x: 17, y: 15, gridArea: 'Center · Village Hub' },
-  forest: { x: 8, y: 12, gridArea: 'E · Spirit Forest' },
-  tavern: { x: 15, y: 14, gridArea: 'Hall · Cracked Cup' },
-  market: { x: 15, y: 14, gridArea: 'Stalls · Morning Market' },
+  mine: { x: 16, y: 18, gridArea: 'NW' },
+  farm: { x: 15, y: 18, gridArea: 'N' },
+  tower: { x: 15, y: 18, gridArea: 'NE' },
+  smithy: { x: 15, y: 13, gridArea: 'W' },
+  plaza: { x: 17, y: 15, gridArea: 'Hub' },
+  forest: { x: 8, y: 12, gridArea: 'E' },
+  tavern: { x: 15, y: 14, gridArea: 'South' },
+  market: { x: 15, y: 14, gridArea: 'East' },
 };
 
 const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ def, discovered }) => {
@@ -95,8 +95,9 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
 
   const handleTravel = (z: ZoneId) => {
     const dest = ZONE_FAST_TRAVEL[z];
-    engine.teleportToZone(z, dest.x, dest.y);
-    onClose();
+    if (engine.fastTravelToZone(z, dest.x, dest.y)) {
+      onClose();
+    }
   };
 
   const handleRetireEarly = () => {
@@ -160,37 +161,48 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
         <div className="p-5 overflow-y-auto flex-1 space-y-4">
           {tab === 'map' && (
             <div className="space-y-4">
-              <div className="text-xs text-slate-300">
-                Click any district of <span className="text-amber-300 font-medium">Walls of Hope</span> to travel there immediately, or walk through village gates on foot.
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono tabular-nums">
+                <span>Charted {hud.discoveredZones.length}/8 Districts</span>
+                <span className="text-slate-400">Fast Travel: 1h · 8 STA · Out of Danger</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 {(['mine', 'farm', 'tower', 'smithy', 'plaza', 'forest', 'tavern', 'market'] as ZoneId[]).map(
                   (z) => {
                     const map = WORLD_MAPS[z];
+                    const discovered = hud.discoveredZones.includes(z);
                     const current = hud.zone === z;
-                    const zoneNpcs = (hud.npcSummaries || []).filter((n) => n.zone === z);
+                    const zoneNpcs = discovered ? (hud.npcSummaries || []).filter((n) => n.zone === z) : [];
                     const hasZoneOpportunity = zoneNpcs.some((n) => n.hasOpportunityForPlayer || n.readyTaskCount > 0);
                     return (
                       <button
                         key={z}
-                        onClick={() => handleTravel(z)}
-                        className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                          current
-                            ? 'bg-amber-950/35 border-amber-500'
-                            : hasZoneOpportunity
-                              ? 'bg-[#101c19] hover:bg-slate-800 border-emerald-700/50'
-                              : 'bg-slate-900 hover:bg-slate-800 border-slate-800'
+                        disabled={!discovered || current}
+                        onClick={() => discovered && !current && handleTravel(z)}
+                        className={`p-3.5 rounded-lg border text-left transition-colors ${
+                          !discovered
+                            ? 'bg-slate-950/75 border-slate-800/80 text-slate-500 cursor-not-allowed'
+                            : current
+                              ? 'bg-amber-950/35 border-amber-500 cursor-default'
+                              : hasZoneOpportunity
+                                ? 'bg-[#101c19] hover:bg-slate-800 border-emerald-700/50 cursor-pointer'
+                                : 'bg-slate-900 hover:bg-slate-800 border-slate-800 cursor-pointer'
                         }`}
                       >
-                        <div className="text-[11px] text-slate-400">{ZONE_FAST_TRAVEL[z].gridArea}</div>
-                        <div className="font-semibold text-sm text-white mt-0.5">
-                          {map.name} {current ? '(Here)' : ''}
+                        <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
+                          <span>{ZONE_FAST_TRAVEL[z].gridArea}</span>
+                          {!discovered && <Lock className="w-3 h-3 text-slate-500" />}
                         </div>
-                        <div className="text-xs text-slate-400 mt-1">{map.subtitle}</div>
-                        {zoneNpcs.length > 0 && (
-                          <div className="text-[11px] text-amber-200/90 mt-2 truncate">
-                            Here now: {zoneNpcs.map((n) => n.name).join(' · ')}
+                        <div className={`font-semibold text-sm mt-1 ${discovered ? 'text-white' : 'text-slate-500'}`}>
+                          {discovered ? `${map.name}${current ? ' (Here)' : ''}` : 'Uncharted'}
+                        </div>
+                        {!discovered ? (
+                          <div className="text-[11px] text-slate-600 mt-1.5">Explore gates on foot</div>
+                        ) : zoneNpcs.length > 0 ? (
+                          <div className="text-[11px] text-amber-200/90 mt-1.5 truncate">
+                            {zoneNpcs.map((n) => n.name).join(' · ')}
                           </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-500 mt-1.5">Charted</div>
                         )}
                       </button>
                     );
@@ -225,11 +237,10 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
             return (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
                 <div className="md:col-span-5 space-y-2">
-                  <div className="text-xs text-slate-400 pb-1">
-                    Villagers commute along roads based on time of day, weather, and Town Events. Intercept them for class windows or +20% task bonuses.
-                  </div>
                   {npcs.map((n) => {
                     const selected = activeNpc?.id === n.id;
+                    const npcZoneCharted = hud.discoveredZones.includes(n.zone);
+                    const targetCharted = hud.discoveredZones.includes(n.targetZone);
                     return (
                       <button
                         key={n.id}
@@ -246,11 +257,13 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-slate-100">{n.name}</span>
                           <span className="font-mono tabular-nums text-[11px] text-amber-300">
-                            {n.zoneName}
+                            {npcZoneCharted ? n.zoneName : 'Uncharted'}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-400 mt-0.5 truncate">
-                          {n.isMoving ? `Walking toward ${WORLD_MAPS[n.targetZone].name}` : n.activity}
+                          {n.isMoving
+                            ? `Walking toward ${targetCharted ? WORLD_MAPS[n.targetZone].name : 'Uncharted'}`
+                            : n.activity}
                         </div>
                         {(n.hasOpportunityForPlayer || n.readyTaskCount > 0) && (
                           <div className="text-[11px] font-medium text-emerald-300 mt-1">
@@ -264,7 +277,11 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                   })}
                 </div>
 
-                {activeNpc && todaySched && (
+                {activeNpc && todaySched && (() => {
+                  const zoneCharted = hud.discoveredZones.includes(activeNpc.zone);
+                  const targetCharted = hud.discoveredZones.includes(activeNpc.targetZone);
+                  const isHere = activeNpc.zone === hud.zone;
+                  return (
                   <div className="md:col-span-7 bg-[#0d1118] border border-slate-800 rounded-lg p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
                       <div>
@@ -275,19 +292,28 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                           {activeNpc.name}
                         </h3>
                         <div className="text-xs text-amber-200 mt-1">
-                          Currently in {activeNpc.zoneName} · {activeNpc.activity}
+                          {zoneCharted ? activeNpc.zoneName : 'Uncharted District'} · {activeNpc.activity}
                         </div>
                         {activeNpc.isMoving && (
                           <div className="text-[11px] text-sky-300 mt-0.5">
-                            En route to {WORLD_MAPS[activeNpc.targetZone].name}
+                            En route to {targetCharted ? WORLD_MAPS[activeNpc.targetZone].name : 'Uncharted District'}
                           </div>
                         )}
                       </div>
                       <button
-                        onClick={() => handleTravel(activeNpc.zone)}
-                        className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                        disabled={!zoneCharted || isHere}
+                        onClick={() => zoneCharted && !isHere && handleTravel(activeNpc.zone)}
+                        className={`px-3.5 py-2 rounded-lg font-semibold text-xs whitespace-nowrap shrink-0 ${
+                          !zoneCharted || isHere
+                            ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                            : 'bg-amber-600 hover:bg-amber-500 text-slate-950 cursor-pointer'
+                        }`}
                       >
-                        Go to {activeNpc.zoneName}
+                        {!zoneCharted
+                          ? 'Uncharted District'
+                          : isHere
+                            ? 'Here Now'
+                            : `Go to ${activeNpc.zoneName} (1h)`}
                       </button>
                     </div>
 
@@ -328,7 +354,8 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             );
           })()}

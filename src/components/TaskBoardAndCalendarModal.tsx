@@ -180,7 +180,7 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
           <div className="p-4 rounded-lg bg-[#0d121a] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="text-xs font-mono tabular-nums" style={{ color: season.color }}>
-                Day {hud.day} of 365 · {season.name} · {activeEv.subtitle}
+                Day {hud.day} of 365 · {season.name}
               </div>
               <div className="font-display text-lg font-bold text-white flex items-center gap-2">
                 {activeEv.type === 'demon_incursion' ? (
@@ -292,7 +292,6 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
                             Day {ev.day} ({ev.day - hud.day}d)
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400">{ev.subtitle}</div>
                         <div className="text-[11px] text-slate-300">{ev.effectSummary}</div>
                       </div>
                     ))}

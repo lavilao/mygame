@@ -383,12 +383,15 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
     },
   };
 
+  const hasForgeStamina = engine.player.stamina >= 12;
+
   const canAfford = (rKey: keyof typeof recipes) => {
     return Object.entries(recipes[rKey].req).every(([id, q]) => engine.getItemCount(id) >= q);
   };
 
   const startForge = () => {
-    if (!canAfford(recipe)) return;
+    if (!canAfford(recipe) || engine.player.stamina < 12) return;
+    engine.player.stamina = Math.max(0, engine.player.stamina - 12);
     Object.entries(recipes[recipe].req).forEach(([id, q]) => engine.removeItem(id, q));
     setResultMsg(null);
     setStrikes([]);
@@ -409,7 +412,7 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
       const outId = avg < 30 ? 'broken_sword' : recipe;
       engine.addItem(outId, 1);
       engine.equipItem(outId);
-      engine.grantSkillXp('smithing', 45 + avg);
+      engine.grantSkillXp('smithing', 22 + Math.round(avg * 0.2));
       engine.advanceHours(3, false);
       setResultMsg(`Forged ${getItem(outId).name} (${avg}% Temper Quality)!`);
       onRefresh();
@@ -418,9 +421,9 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-slate-300">
-        Select a blueprint, heat the steel, and strike when the hammer crosses the glowing center sweet spot. Forged blades carry over to future Heroes!
-      </p>
+      <div className="text-xs text-slate-400 font-mono-num">
+        Stamina: {Math.round(engine.player.stamina)}/{engine.player.maxStamina} (12 STA · 3h per forge)
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         {(Object.keys(recipes) as Array<keyof typeof recipes>).map((k) => (
@@ -465,14 +468,16 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
       ) : (
         <button
           onClick={startForge}
-          disabled={!canAfford(recipe)}
+          disabled={!canAfford(recipe) || !hasForgeStamina}
           className={`w-full py-2.5 rounded-lg font-semibold cursor-pointer ${
-            canAfford(recipe)
+            canAfford(recipe) && hasForgeStamina
               ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
               : 'bg-slate-800 text-slate-500 cursor-not-allowed'
           }`}
         >
-          Begin Forging ({recipes[recipe].name})
+          {hasForgeStamina
+            ? `Begin Forging (${recipes[recipe].name} · 12 STA)`
+            : 'Need 12 Stamina to Forge'}
         </button>
       )}
 
@@ -517,7 +522,7 @@ const FishingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       const rare = engine.world.phase >= 2 && Math.random() < 0.25;
       const item = rare ? 'sleepless_fish' : 'river_fish';
       engine.addItem(item, 1);
-      engine.grantSkillXp('fishing', rare ? 65 : 28);
+      engine.grantSkillXp('fishing', rare ? 36 : 14);
       engine.advanceHours(1, false);
       soundEngine.playCoin();
       setMsg(`Caught ${getItem(item).name}!`);
@@ -541,14 +546,18 @@ const FishingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       )}
       {phase === 'idle' && (
         <button
+          disabled={engine.player.stamina < 4}
           onClick={() => {
+            if (engine.player.stamina < 4) return;
+            engine.player.stamina = Math.max(0, engine.player.stamina - 4);
             soundEngine.playSplash();
             setPhase('waiting');
             setMsg('Watching ripples...');
+            onRefresh();
           }}
-          className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg cursor-pointer"
+          className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold rounded-lg cursor-pointer"
         >
-          Cast Line
+          Cast Line (4 STA)
         </button>
       )}
       {phase === 'waiting' && (
@@ -579,8 +588,9 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
   };
 
   const synthesize = () => {
-    if (selected.length < 2 || engine.getItemCount('mana_crystal') < 1) return;
+    if (selected.length < 2 || engine.getItemCount('mana_crystal') < 1 || engine.player.focus < 12) return;
     engine.removeItem('mana_crystal', 1);
+    engine.player.focus = Math.max(0, engine.player.focus - 12);
     const pair = [...selected].sort().join('+');
     let spell = 'Arcane Pulse';
     if (pair === 'Air+Fire') spell = 'Thunderbolt Arc';
@@ -591,18 +601,19 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
     if (!engine.player.discoveredSpells.includes(spell)) {
       engine.player.discoveredSpells.push(spell);
     }
-    engine.player.focus = Math.max(0, engine.player.focus - 12);
-    engine.grantSkillXp('arcana', 45);
+    engine.grantSkillXp('arcana', 24);
     engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
     soundEngine.playSpell();
     setLog(`Synthesized "${spell}"! Town wards strengthened (+5 Army Supplies).`);
     onRefresh();
   };
 
+  const canCast = selected.length === 2 && engine.getItemCount('mana_crystal') >= 1 && engine.player.focus >= 12;
+
   return (
     <div className="space-y-4">
       <div className="text-xs text-slate-300">
-        Mana Shards: <span className="font-mono-num text-sky-300">{engine.getItemCount('mana_crystal')}</span> · Sanity: <span className="font-mono-num text-amber-300">{engine.player.focus}/{engine.player.maxFocus}</span>
+        Mana Shards: <span className="font-mono-num text-sky-300">{engine.getItemCount('mana_crystal')}</span> · Focus: <span className="font-mono-num text-amber-300">{Math.round(engine.player.focus)}/{engine.player.maxFocus}</span>
       </div>
       <div className="flex flex-wrap gap-2">
         {RUNES.map((r) => (
@@ -619,14 +630,14 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
       </div>
       <button
         onClick={synthesize}
-        disabled={selected.length < 2 || engine.getItemCount('mana_crystal') < 1}
+        disabled={!canCast}
         className={`px-5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-          selected.length === 2 && engine.getItemCount('mana_crystal') >= 1
+          canCast
             ? 'bg-blue-600 hover:bg-blue-500 text-white'
             : 'bg-slate-800 text-slate-500 cursor-not-allowed'
         }`}
       >
-        Synthesize Spell (1 Mana Shard)
+        Synthesize Spell (1 Mana Shard · 12 Focus)
       </button>
       <div className="text-xs text-sky-300">{log}</div>
       <div className="text-xs text-slate-400">
@@ -638,22 +649,26 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
 
 // 5. ALCHEMY LAB
 const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const hasSta = engine.player.stamina >= 8;
   const brew = (outId: 'herbal_tonic' | 'plague_panacea') => {
+    if (engine.player.stamina < 8) return;
     if (outId === 'herbal_tonic' && engine.removeItem('wild_herb', 2)) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
       engine.addItem('herbal_tonic', 1);
-      engine.grantSkillXp('alchemy', 30);
+      engine.grantSkillXp('alchemy', 16);
       soundEngine.playSplash();
     } else if (
       outId === 'plague_panacea' &&
       engine.getItemCount('wild_herb') >= 2 &&
       engine.getItemCount('demon_ichor') >= 1
     ) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
       engine.removeItem('wild_herb', 2);
       engine.removeItem('demon_ichor', 1);
       engine.addItem('plague_panacea', 1);
       engine.legacy.plagueCured = true;
       engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 8);
-      engine.grantSkillXp('alchemy', 70);
+      engine.grantSkillXp('alchemy', 38);
       soundEngine.playLevelUp();
     }
     onRefresh();
@@ -661,15 +676,15 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
   return (
     <div className="space-y-3 text-xs">
-      <p className="text-slate-300">
-        Moonleaf Herbs: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')}
+      <p className="text-slate-300 font-mono-num">
+        Moonleaf Herbs: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')} · STA {Math.round(engine.player.stamina)}/{engine.player.maxStamina}
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-cyan-300">Moonleaf Tonic</div>
-          <div className="text-slate-400">Requires: Moonleaf Herb x2</div>
+          <div className="text-slate-400">Moonleaf Herb x2 · 8 STA</div>
           <button
-            disabled={engine.getItemCount('wild_herb') < 2}
+            disabled={!hasSta || engine.getItemCount('wild_herb') < 2}
             onClick={() => brew('herbal_tonic')}
             className="px-4 py-1.5 rounded bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
           >
@@ -678,9 +693,9 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
         </div>
         <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-amber-300">Sanctified Panacea</div>
-          <div className="text-slate-400">Requires: Moonleaf x2 + Demon Essence x1</div>
+          <div className="text-slate-400">Moonleaf x2 + Demon Essence x1 · 8 STA</div>
           <button
-            disabled={engine.getItemCount('wild_herb') < 2 || engine.getItemCount('demon_ichor') < 1}
+            disabled={!hasSta || engine.getItemCount('wild_herb') < 2 || engine.getItemCount('demon_ichor') < 1}
             onClick={() => brew('plague_panacea')}
             className="px-4 py-1.5 rounded bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
           >
@@ -694,26 +709,31 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
 // 6. COOKING HEARTH
 const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const hasSta = engine.player.stamina >= 8;
   const cook = (id: 'hearth_stew' | 'war_feast' | 'demon_delicacy') => {
+    if (engine.player.stamina < 8) return;
     if (id === 'hearth_stew' && engine.getItemCount('wheat') >= 1 && engine.getItemCount('wild_herb') >= 1) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
       engine.removeItem('wheat', 1);
       engine.removeItem('wild_herb', 1);
       engine.addItem('hearth_stew', 1);
       engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 3);
-      engine.grantSkillXp('cooking', 28);
+      engine.grantSkillXp('cooking', 16);
       soundEngine.playSplash();
     } else if (id === 'war_feast' && engine.getItemCount('wheat') >= 2 && engine.getItemCount('river_fish') >= 1) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
       engine.removeItem('wheat', 2);
       engine.removeItem('river_fish', 1);
       engine.addItem('war_feast', 1);
       engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
-      engine.grantSkillXp('cooking', 50);
+      engine.grantSkillXp('cooking', 28);
       soundEngine.playLevelUp();
     } else if (id === 'demon_delicacy' && engine.getItemCount('demon_ichor') >= 1 && engine.getItemCount('wild_herb') >= 1) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
       engine.removeItem('demon_ichor', 1);
       engine.removeItem('wild_herb', 1);
       engine.addItem('demon_delicacy', 1);
-      engine.grantSkillXp('cooking', 60);
+      engine.grantSkillXp('cooking', 34);
       soundEngine.playSpell();
     }
     onRefresh();
@@ -721,15 +741,15 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
   return (
     <div className="space-y-3 text-xs">
-      <div className="text-slate-300">
-        Wheat: {engine.getItemCount('wheat')} · Perch: {engine.getItemCount('river_fish')} · Moonleaf: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')}
+      <div className="text-slate-300 font-mono-num">
+        Wheat: {engine.getItemCount('wheat')} · Perch: {engine.getItemCount('river_fish')} · Moonleaf: {engine.getItemCount('wild_herb')} · Essence: {engine.getItemCount('demon_ichor')} · STA {Math.round(engine.player.stamina)}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-orange-300">Hearthside Stew</div>
-          <div className="text-slate-400">Wheat x1 + Moonleaf x1</div>
+          <div className="text-slate-400">Wheat x1 + Moonleaf x1 · 8 STA</div>
           <button
-            disabled={engine.getItemCount('wheat') < 1 || engine.getItemCount('wild_herb') < 1}
+            disabled={!hasSta || engine.getItemCount('wheat') < 1 || engine.getItemCount('wild_herb') < 1}
             onClick={() => cook('hearth_stew')}
             className="px-3 py-1.5 rounded bg-pink-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
           >
@@ -738,9 +758,9 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
         </div>
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-rose-300">War Banquet</div>
-          <div className="text-slate-400">Wheat x2 + Perch x1</div>
+          <div className="text-slate-400">Wheat x2 + Perch x1 · 8 STA</div>
           <button
-            disabled={engine.getItemCount('wheat') < 2 || engine.getItemCount('river_fish') < 1}
+            disabled={!hasSta || engine.getItemCount('wheat') < 2 || engine.getItemCount('river_fish') < 1}
             onClick={() => cook('war_feast')}
             className="px-3 py-1.5 rounded bg-pink-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
           >
@@ -749,9 +769,9 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
         </div>
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-red-400">Ember Roast</div>
-          <div className="text-slate-400">Demon Essence x1 + Herb x1</div>
+          <div className="text-slate-400">Essence x1 + Herb x1 · 8 STA</div>
           <button
-            disabled={engine.getItemCount('demon_ichor') < 1 || engine.getItemCount('wild_herb') < 1}
+            disabled={!hasSta || engine.getItemCount('demon_ichor') < 1 || engine.getItemCount('wild_herb') < 1}
             onClick={() => cook('demon_delicacy')}
             className="px-3 py-1.5 rounded bg-rose-700 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
           >
@@ -765,40 +785,45 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
 // 7. TAILOR LOOM
 const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const hasSta = engine.player.stamina >= 10;
   const sew = (id: 'guard_uniform' | 'demon_disguise' | 'unbroken_mantle') => {
+    if (engine.player.stamina < 10) return;
     if (id === 'guard_uniform' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('iron_ore') >= 1) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 10);
       engine.removeItem('linen_cloth', 2);
       engine.removeItem('iron_ore', 1);
       engine.addItem('guard_uniform', 1);
       engine.equipItem('guard_uniform');
-      engine.grantSkillXp('tailoring', 35);
+      engine.grantSkillXp('tailoring', 18);
     } else if (id === 'demon_disguise' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('demon_ichor') >= 1) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 10);
       engine.removeItem('linen_cloth', 2);
       engine.removeItem('demon_ichor', 1);
       engine.addItem('demon_disguise', 1);
       engine.equipItem('demon_disguise');
-      engine.grantSkillXp('tailoring', 50);
+      engine.grantSkillXp('tailoring', 30);
     } else if (id === 'unbroken_mantle' && engine.getItemCount('linen_cloth') >= 3 && engine.getItemCount('spirit_wood') >= 1) {
+      engine.player.stamina = Math.max(0, engine.player.stamina - 10);
       engine.removeItem('linen_cloth', 3);
       engine.removeItem('spirit_wood', 1);
       engine.addItem('unbroken_mantle', 1);
       engine.equipItem('unbroken_mantle');
-      engine.grantSkillXp('tailoring', 80);
+      engine.grantSkillXp('tailoring', 45);
     }
     onRefresh();
   };
 
   return (
     <div className="space-y-3 text-xs">
-      <div className="text-slate-300">
-        Woven Linen: {engine.getItemCount('linen_cloth')} · Iron: {engine.getItemCount('iron_ore')} · Demon Essence: {engine.getItemCount('demon_ichor')} · Spirit Wood: {engine.getItemCount('spirit_wood')}
+      <div className="text-slate-300 font-mono-num">
+        Woven Linen: {engine.getItemCount('linen_cloth')} · Iron: {engine.getItemCount('iron_ore')} · Essence: {engine.getItemCount('demon_ichor')} · Spirit Wood: {engine.getItemCount('spirit_wood')} · STA {Math.round(engine.player.stamina)}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-rose-300">Militia Brigandine</div>
-          <div className="text-slate-400">Linen x2 + Iron x1 (+7 DEF)</div>
+          <div className="text-slate-400">Linen x2 + Iron x1 (+7 DEF · 10 STA)</div>
           <button
-            disabled={engine.getItemCount('linen_cloth') < 2 || engine.getItemCount('iron_ore') < 1}
+            disabled={!hasSta || engine.getItemCount('linen_cloth') < 2 || engine.getItemCount('iron_ore') < 1}
             onClick={() => sew('guard_uniform')}
             className="px-3 py-1.5 rounded bg-purple-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
           >
@@ -807,9 +832,9 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
         </div>
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-purple-300">Ashen Veil Cloak</div>
-          <div className="text-slate-400">Linen x2 + Essence x1 (Lowers Aggro)</div>
+          <div className="text-slate-400">Linen x2 + Essence x1 (Lowers Aggro · 10 STA)</div>
           <button
-            disabled={engine.getItemCount('linen_cloth') < 2 || engine.getItemCount('demon_ichor') < 1}
+            disabled={!hasSta || engine.getItemCount('linen_cloth') < 2 || engine.getItemCount('demon_ichor') < 1}
             onClick={() => sew('demon_disguise')}
             className="px-3 py-1.5 rounded bg-purple-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
           >
@@ -818,9 +843,9 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
         </div>
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
           <div className="font-semibold text-amber-300">Unbroken Mantle</div>
-          <div className="text-slate-400">Linen x3 + Spirit Wood x1 (+14 DEF)</div>
+          <div className="text-slate-400">Linen x3 + Spirit Wood x1 (+14 DEF · 10 STA)</div>
           <button
-            disabled={engine.getItemCount('linen_cloth') < 3 || engine.getItemCount('spirit_wood') < 1}
+            disabled={!hasSta || engine.getItemCount('linen_cloth') < 3 || engine.getItemCount('spirit_wood') < 1}
             onClick={() => sew('unbroken_mantle')}
             className="px-3 py-1.5 rounded bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
           >
@@ -834,20 +859,31 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
 
 // 8. BARD CHRONICLE STAGE
 const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const performedToday = (engine.world.lastPerformDay ?? 0) === engine.world.day;
+  const canPerform = !performedToday && engine.player.stamina >= 18;
+  const canPublish = engine.world.testimoniesCollected.length >= 2;
+
   const perform = () => {
+    if (!canPerform) return;
+    engine.world.lastPerformDay = engine.world.day;
+    engine.player.stamina = Math.max(0, engine.player.stamina - 18);
     engine.world.songsPerformed += 1;
-    engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 5);
-    engine.player.gold += 18;
-    engine.grantSkillXp('lore', 25);
+    engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
+    engine.player.gold += 16;
+    engine.grantSkillXp('lore', 18);
     engine.advanceHours(2, false);
     soundEngine.playLevelUp();
-    engine.pushToast('Performed at The Cracked Cup (+18g, +5 Morale).', 'good');
+    engine.pushToast('Performed at The Cracked Cup (+16g, +4 Morale).', 'good');
     onRefresh();
   };
 
   const publish = (canon: 'heroic_myth' | 'raw_truth' | 'propaganda') => {
+    if (!canPublish) return;
+    const firstPublish = engine.world.chronicleWritten === 'none';
     engine.world.chronicleWritten = canon;
-    engine.grantSkillXp('lore', 80);
+    if (firstPublish) {
+      engine.grantSkillXp('lore', 45);
+    }
     soundEngine.playSpell();
     engine.pushToast(`Published Official Chronicle (${canon.replace('_', ' ')})!`, 'good');
     onRefresh();
@@ -856,18 +892,21 @@ const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ eng
   return (
     <div className="space-y-4 text-xs">
       <button
+        disabled={!canPerform}
         onClick={perform}
-        className="px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white font-semibold cursor-pointer"
+        className="px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
       >
-        Perform Ballad (+18g, +5 Morale, 2h)
+        {performedToday
+          ? 'Performed Today (1/day)'
+          : 'Perform Ballad (+16g · +4 Morale · 18 STA · 2h)'}
       </button>
 
       <div>
         <div className="font-semibold text-slate-200 mb-1.5">
-          Collected Testimonies ({engine.world.testimoniesCollected.length})
+          Collected Testimonies ({engine.world.testimoniesCollected.length} / 2 min for Canon)
         </div>
         {engine.world.testimoniesCollected.length === 0 ? (
-          <div className="text-slate-400">Speak with townsfolk and record their testimonies first.</div>
+          <div className="text-slate-400">Speak with townsfolk and record at least 2 testimonies first.</div>
         ) : (
           <ul className="space-y-1 text-slate-300 bg-slate-900 p-3 rounded border border-slate-800">
             {engine.world.testimoniesCollected.map((t, i) => (
@@ -878,23 +917,26 @@ const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ eng
       </div>
 
       <div className="pt-2 border-t border-slate-800 space-y-2">
-        <div className="font-semibold text-amber-200">Author Official Town Canon (Persists to Future Runs)</div>
+        <div className="font-semibold text-amber-200">Author Official Town Canon (Requires 2+ Testimonies)</div>
         <div className="flex flex-wrap gap-2">
           <button
+            disabled={!canPublish}
             onClick={() => publish('heroic_myth')}
-            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 cursor-pointer"
+            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-45 border border-amber-500/40 text-amber-200 cursor-pointer"
           >
             Heroic Myth (+Morale)
           </button>
           <button
+            disabled={!canPublish}
             onClick={() => publish('raw_truth')}
-            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-sky-500/40 text-sky-200 cursor-pointer"
+            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-45 border border-sky-500/40 text-sky-200 cursor-pointer"
           >
             Raw Truth (+Preparation)
           </button>
           <button
+            disabled={!canPublish}
             onClick={() => publish('propaganda')}
-            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-rose-500/40 text-rose-200 cursor-pointer"
+            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-45 border border-rose-500/40 text-rose-200 cursor-pointer"
           >
             War Propaganda (+Authority)
           </button>
@@ -909,7 +951,22 @@ const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ eng
 
 // 9. NOBLE DECREE LEDGER
 const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const decreeUsedToday = (engine.world.lastDecreeDay ?? 0) === engine.world.day;
+  const hasFocus = engine.player.focus >= 14;
+  const canIssueDaily = !decreeUsedToday && hasFocus;
+
   const issueDecree = (kind: 'tax' | 'relief' | 'conscript' | 'bribe') => {
+    if (kind === 'bribe') {
+      if (engine.player.gold >= 500) {
+        engine.player.gold -= 500;
+        engine.legacy.nobleBribedDemon = true;
+        engine.finishRun('PACT', 'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.');
+      }
+      return;
+    }
+
+    if (!canIssueDaily) return;
+
     if (kind === 'tax') {
       engine.player.gold += 60;
       engine.world.villageMorale = Math.max(0, engine.world.villageMorale - 8);
@@ -923,45 +980,58 @@ const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ en
       engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 14);
       engine.world.foodReserves = Math.max(0, engine.world.foodReserves - 8);
       engine.pushToast('Enlisted Farm Militia (+14 Army, -8 Food).', 'warn');
-    } else if (kind === 'bribe' && engine.player.gold >= 500) {
-      engine.player.gold -= 500;
-      engine.legacy.nobleBribedDemon = true;
-      engine.finishRun('PACT', 'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.');
+    } else {
       return;
     }
+
+    engine.player.focus = Math.max(0, engine.player.focus - 14);
+    engine.world.lastDecreeDay = engine.world.day;
     engine.world.decreesResolved += 1;
-    engine.grantSkillXp('politics', 35);
-    engine.advanceHours(3, false);
+    engine.grantSkillXp('politics', 22);
+    engine.advanceHours(2, false);
     soundEngine.playUiClick();
     onRefresh();
   };
 
   return (
     <div className="space-y-3 text-xs">
-      <div className="text-slate-300 font-mono-num">
-        Treasury: {engine.player.gold}g · Army {engine.world.armySupplies}% · Food {engine.world.foodReserves}% · Morale {engine.world.villageMorale}%
+      <div className="flex flex-wrap justify-between gap-2 text-slate-300 font-mono-num">
+        <span>
+          Treasury: {engine.player.gold}g · Army {engine.world.armySupplies}% · Food {engine.world.foodReserves}% · Morale {engine.world.villageMorale}%
+        </span>
+        <span className={decreeUsedToday ? 'text-amber-300' : 'text-sky-300'}>
+          {decreeUsedToday ? '1 Decree/day used' : `Cost: 14 Focus · 2h (Focus ${Math.round(engine.player.focus)})`}
+        </span>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <button onClick={() => issueDecree('tax')} className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left cursor-pointer">
+        <button
+          disabled={!canIssueDaily}
+          onClick={() => issueDecree('tax')}
+          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-slate-700 text-left cursor-pointer"
+        >
           <div className="font-semibold text-amber-300">Levy War Tax</div>
           <div className="text-slate-400 mt-1">+60 Gold, -8 Village Morale</div>
         </button>
         <button
-          disabled={engine.player.gold < 50}
+          disabled={!canIssueDaily || engine.player.gold < 50}
           onClick={() => issueDecree('relief')}
-          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 border border-slate-700 text-left cursor-pointer"
+          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-slate-700 text-left cursor-pointer"
         >
           <div className="font-semibold text-emerald-300">Subsidize Granaries</div>
           <div className="text-slate-400 mt-1">-50 Gold, +12 Food, +10 Morale</div>
         </button>
-        <button onClick={() => issueDecree('conscript')} className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left cursor-pointer">
+        <button
+          disabled={!canIssueDaily}
+          onClick={() => issueDecree('conscript')}
+          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-slate-700 text-left cursor-pointer"
+        >
           <div className="font-semibold text-rose-300">Call Garrison Levy</div>
           <div className="text-slate-400 mt-1">+14 Army Readiness, -8 Food</div>
         </button>
         <button
           disabled={engine.player.gold < 500}
           onClick={() => issueDecree('bribe')}
-          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 border border-purple-700/50 text-left cursor-pointer"
+          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-45 border border-purple-700/50 text-left cursor-pointer"
         >
           <div className="font-semibold text-purple-300">Envoy Tribute Pact (500g)</div>
           <div className="text-slate-400 mt-1">Buy survival truce with the Demon Vanguard</div>
@@ -976,13 +1046,21 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
   const TRADE_IDS = ['wheat', 'iron_ore', 'coal', 'wood_common', 'wild_herb', 'linen_cloth', 'river_fish', 'mana_crystal'];
   const { buyMult, sellMult } = engine.getEffectiveMarketMultiplier();
   const isMarketDay = engine.getCurrentTownEvent().type === 'market_day';
+  const skillBonus = 1 + engine.player.skills.commerce.level * 0.04;
+  const dailyXpUsed = engine.world.dailyTradeXp ?? 0;
+
+  const getBuyPrice = (id: string) => Math.max(2, Math.round(getItem(id).basePrice * buyMult));
+  const getSellPrice = (id: string) => {
+    const buyP = getBuyPrice(id);
+    const rawSell = Math.max(1, Math.round(getItem(id).basePrice * sellMult * 0.85 * skillBonus));
+    return Math.min(buyP - 1, rawSell);
+  };
 
   const buy = (id: string) => {
-    const price = Math.max(2, Math.round(getItem(id).basePrice * buyMult));
+    const price = getBuyPrice(id);
     if (engine.player.gold >= price) {
       engine.player.gold -= price;
       engine.addItem(id, 1);
-      engine.grantSkillXp('commerce', 15);
       soundEngine.playCoin();
       onRefresh();
     }
@@ -990,10 +1068,14 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
 
   const sell = (id: string) => {
     if (engine.removeItem(id, 1)) {
-      const skillBonus = 1 + engine.player.skills.commerce.level * 0.04;
-      const price = Math.max(2, Math.round(getItem(id).basePrice * sellMult * 0.85 * skillBonus));
+      const price = getSellPrice(id);
       engine.player.gold += price;
-      engine.grantSkillXp('commerce', 18);
+      const curXp = engine.world.dailyTradeXp ?? 0;
+      if (curXp < 60) {
+        const xpGain = Math.min(8, 60 - curXp);
+        engine.world.dailyTradeXp = curXp + xpGain;
+        engine.grantSkillXp('commerce', xpGain);
+      }
       soundEngine.playCoin();
       onRefresh();
     }
@@ -1001,17 +1083,18 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
 
   return (
     <div className="space-y-3 text-xs">
-      <div className="flex justify-between text-slate-300 font-mono-num">
+      <div className="flex flex-wrap justify-between gap-2 text-slate-300 font-mono-num">
         <span>
           {isMarketDay ? 'Grand Market Day (-15% Buy · +35% Sell)' : `${engine.world.marketEventLabel} (Price x${buyMult})`}
         </span>
+        <span className="text-slate-400">Trade XP Today: {dailyXpUsed}/60</span>
         <span className="text-amber-300 font-semibold">Purse: {engine.player.gold}g</span>
       </div>
       <div className="divide-y divide-slate-800 border border-slate-800 rounded-lg overflow-hidden">
         {TRADE_IDS.map((id) => {
           const item = getItem(id);
-          const buyP = Math.max(2, Math.round(item.basePrice * buyMult));
-          const sellP = Math.max(2, Math.round(item.basePrice * sellMult * 0.85));
+          const buyP = getBuyPrice(id);
+          const sellP = getSellPrice(id);
           const owned = engine.getItemCount(id);
           return (
             <div key={id} className="flex items-center justify-between px-3 py-2 bg-slate-900/60">
@@ -1046,20 +1129,40 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
 // 11. CULTIVATOR SHRINE
 const CultivatorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
   const stage = engine.player.qiStage;
+  const nextStage = stage + 1;
+  const cultLv = engine.player.skills.cultivation.level;
+  const reqLevel = nextStage + 1;
   const realm =
     stage < 3 ? 'Qi Condensation' :
     stage < 6 ? 'Foundation Establishment' :
     stage < 10 ? 'Golden Core' : 'Awakened Immortal';
 
+  const catalysts: Array<{ id: string; qty: number }> =
+    nextStage <= 3
+      ? [{ id: 'wild_herb', qty: 1 }]
+      : nextStage <= 6
+        ? [{ id: 'mana_crystal', qty: 1 }]
+        : nextStage <= 9
+          ? [{ id: 'spirit_wood', qty: 1 }]
+          : [{ id: 'spirit_wood', qty: 1 }, { id: 'mana_crystal', qty: 1 }];
+
+  const hasCatalysts = catalysts.every((c) => engine.getItemCount(c.id) >= c.qty);
+  const hasLevel = cultLv >= reqLevel;
+  const hasResources = engine.player.stamina >= 25 && engine.player.focus >= 25;
+  const canBreakthrough = stage < 10 && hasLevel && hasCatalysts && hasResources;
+
   const meditate = () => {
-    const hrs = stage < 3 ? 6 : stage < 6 ? 4 : 2;
-    engine.advanceHours(hrs, true);
+    if (!canBreakthrough) return;
+    catalysts.forEach((c) => engine.removeItem(c.id, c.qty));
+    engine.player.stamina = Math.max(0, engine.player.stamina - 25);
+    engine.player.focus = Math.max(0, engine.player.focus - 25);
+    engine.advanceHours(4, false);
     engine.player.qiStage = Math.min(10, engine.player.qiStage + 1);
-    engine.player.maxHp += 8;
-    engine.player.hp = engine.player.maxHp;
-    engine.grantSkillXp('cultivation', 55);
+    engine.player.maxHp += 6;
+    engine.player.hp = Math.min(engine.player.maxHp, engine.player.hp + 20);
+    engine.grantSkillXp('cultivation', 18);
     soundEngine.playSpell();
-    engine.pushToast(`Meditated ${hrs}h. Reached Qi Stage ${engine.player.qiStage}/10!`, 'good');
+    engine.pushToast(`Breakthrough! Reached Qi Stage ${engine.player.qiStage}/10 (+6 Max HP)!`, 'good');
     onRefresh();
   };
 
@@ -1067,16 +1170,30 @@ const CultivatorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = 
     <div className="space-y-4 text-xs">
       <div className="p-4 rounded-lg bg-slate-900 border border-purple-700/40 space-y-2">
         <div className="text-purple-300 font-semibold text-sm">Realm: {realm} (Stage {stage}/10)</div>
-        <p className="text-slate-300">
-          Channel stillness atop the summit. Reaching Stage 10 Awakening lets your Cultivator ascend as an immortal guardian in future runs.
-        </p>
+        {stage < 10 ? (
+          <div className="space-y-1 text-slate-300 font-mono-num">
+            <div className={hasLevel ? 'text-emerald-300' : 'text-amber-300'}>
+              Cultivation Lv.{reqLevel} required (Current: Lv.{cultLv})
+            </div>
+            <div className={hasCatalysts ? 'text-emerald-300' : 'text-amber-300'}>
+              Catalyst: {catalysts.map((c) => `${getItem(c.id).name} x${c.qty} (${engine.getItemCount(c.id)})`).join(' + ')}
+            </div>
+            <div className={hasResources ? 'text-emerald-300' : 'text-amber-300'}>
+              Cost: 25 STA · 25 Qi Focus · 4h
+            </div>
+          </div>
+        ) : (
+          <div className="text-emerald-300 font-medium">
+            Stage 10 Awakened. Your spirit will endure as an Immortal Guardian in future lives.
+          </div>
+        )}
       </div>
       <button
         onClick={meditate}
-        disabled={stage >= 10}
+        disabled={!canBreakthrough}
         className="px-6 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
       >
-        {stage >= 10 ? 'Awakening Complete' : 'Meditate & Breakthrough'}
+        {stage >= 10 ? 'Awakening Complete' : `Attempt Stage ${nextStage} Breakthrough`}
       </button>
     </div>
   );

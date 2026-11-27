@@ -154,9 +154,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Centerpiece over calm negative space */}
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 text-center max-w-3xl mx-auto">
         <svg
-          viewBox="0 0 540 130"
-          className="w-full max-w-[520px] mb-5 drop-shadow-[0_6px_24px_rgba(0,0,0,0.75)]"
-          aria-label="Walls of Hope: 16 Voices"
+          viewBox="0 0 540 96"
+          className="w-full max-w-[520px] mb-8 drop-shadow-[0_6px_24px_rgba(0,0,0,0.75)]"
+          aria-label="Walls of Hope"
         >
           <defs>
             <linearGradient id="goldTitle" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -165,12 +165,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <stop offset="100%" stopColor="#b45309" />
             </linearGradient>
           </defs>
-          <line x1="80" y1="22" x2="215" y2="22" stroke="#b45309" strokeWidth="1.2" opacity="0.65" />
-          <polygon points="270,12 278,22 270,32 262,22" fill="#e11d48" opacity="0.9" />
-          <line x1="325" y1="22" x2="460" y2="22" stroke="#b45309" strokeWidth="1.2" opacity="0.65" />
+          <line x1="80" y1="20" x2="215" y2="20" stroke="#b45309" strokeWidth="1.2" opacity="0.65" />
+          <polygon points="270,10 278,20 270,30 262,20" fill="#e11d48" opacity="0.9" />
+          <line x1="325" y1="20" x2="460" y2="20" stroke="#b45309" strokeWidth="1.2" opacity="0.65" />
           <text
             x="270"
-            y="78"
+            y="72"
             textAnchor="middle"
             fill="url(#goldTitle)"
             fontFamily="Cinzel, Georgia, serif"
@@ -180,23 +180,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           >
             WALLS OF HOPE
           </text>
-          <text
-            x="270"
-            y="108"
-            textAnchor="middle"
-            fill="#cbd5e1"
-            fontFamily="Plus Jakarta Sans, sans-serif"
-            fontSize="14"
-            fontWeight="600"
-            letterSpacing="6"
-          >
-            16 VOICES OF THE APOCALYPSE
-          </text>
         </svg>
-
-        <p className="text-slate-300 text-base md:text-lg max-w-xl leading-relaxed mb-8">
-          365 days until the Demon King rises. Live every role in the village—from Blacksmith to Bard—where each finished life reshapes the world for the next.
-        </p>
 
         <div className="flex flex-wrap items-center justify-center gap-4">
           <button

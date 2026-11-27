@@ -73,7 +73,6 @@ function buildPlaza(): ZoneMap {
   return {
     id: 'plaza',
     name: 'Plaza Mayor',
-    subtitle: 'Walls of Hope · Central Square',
     width: w,
     height: h,
     isIndoor: false,
@@ -135,7 +134,6 @@ function buildSmithy(): ZoneMap {
   return {
     id: 'smithy',
     name: "Master's Smithy",
-    subtitle: 'Forge Courtyard & Anvil',
     width: w,
     height: h,
     isIndoor: false,
@@ -186,7 +184,6 @@ function buildFarm(): ZoneMap {
   return {
     id: 'farm',
     name: 'Family Farmstead',
-    subtitle: 'Fertile Plots, Barn & Farmhouse',
     width: w,
     height: h,
     isIndoor: false,
@@ -229,7 +226,6 @@ function buildTavern(): ZoneMap {
   return {
     id: 'tavern',
     name: 'The Cracked Cup',
-    subtitle: 'Tavern, Bard Stage & Kitchen',
     width: w,
     height: h,
     isIndoor: true,
@@ -274,7 +270,6 @@ function buildMarket(): ZoneMap {
   return {
     id: 'market',
     name: 'Morning Market',
-    subtitle: 'Trade Stalls, Apothecary & Tailor',
     width: w,
     height: h,
     isIndoor: false,
@@ -319,7 +314,6 @@ function buildForest(): ZoneMap {
   return {
     id: 'forest',
     name: 'Old Forest & Frontier',
-    subtitle: 'Spirit Grove, River & Demon Border',
     width: w,
     height: h,
     isIndoor: false,
@@ -359,7 +353,6 @@ function buildMine(): ZoneMap {
   return {
     id: 'mine',
     name: 'Abyssal Mine',
-    subtitle: 'Upper Iron Seams & Deep Shaft',
     width: w,
     height: h,
     isIndoor: true,
@@ -406,7 +399,6 @@ function buildTower(): ZoneMap {
   return {
     id: 'tower',
     name: 'Wizard Tower & Peaks',
-    subtitle: 'Arcane Library & Cultivator Summit',
     width: w,
     height: h,
     isIndoor: false,

@@ -208,9 +208,6 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
           <h1 className="font-display text-xl md:text-2xl font-bold text-amber-100">
             Choose Your Role in Walls of Hope
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            16 distinct professions · Unique gear, attacks & 365-day legacy
-          </p>
         </div>
         <button
           onClick={onBack}
@@ -444,9 +441,6 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
                 <h2 className="font-display text-2xl font-bold text-white mt-1">
                   {selectedProf.name}
                 </h2>
-                <p className="text-sm text-slate-300 italic mt-1">
-                  "{selectedProf.intention}"
-                </p>
                 <p className="text-sm text-slate-200 mt-2 leading-relaxed">
                   {selectedProf.summary}
                 </p>
@@ -565,9 +559,8 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
               <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-amber-200">
-                    Active Cross-Run Perks Summary ({aggBonuses.unlockedCount} / 16 Unlocked)
+                    Active Cross-Run Perks ({aggBonuses.unlockedCount} / 16)
                   </span>
-                  <span className="text-slate-400">Permanent bonuses apply to every new run</span>
                 </div>
                 {aggBonuses.unlockedCount === 0 ? (
                   <p className="text-slate-400">

@@ -21,9 +21,6 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       <div className="w-full max-w-sm bg-[#121720] border border-slate-700 rounded-xl p-6 space-y-5 shadow-2xl">
         <div className="text-center">
           <h2 className="font-display text-2xl font-bold text-amber-200">Game Paused</h2>
-          <p className="text-xs text-slate-400 mt-1">
-            WASD Move · Shift Dash · Space/E Act · F Skill · T Rest · V ASCII · J Journal · B Board
-          </p>
         </div>
 
         <div className="space-y-2.5">

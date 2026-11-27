@@ -521,6 +521,45 @@ export function renderGameWorld(
     ctx.restore();
   }
 
+  // 11b. Directional Gate Signposts (visible when approaching portals on foot)
+  if (!ascii && map.portals.length > 0) {
+    const groupedPortals = new Map<ZoneId, { sumX: number; sumY: number; count: number; label: string }>();
+    for (const p of map.portals) {
+      const prev = groupedPortals.get(p.targetZone);
+      if (prev) {
+        prev.sumX += p.x;
+        prev.sumY += p.y;
+        prev.count += 1;
+      } else {
+        groupedPortals.set(p.targetZone, { sumX: p.x, sumY: p.y, count: 1, label: p.label });
+      }
+    }
+    ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    for (const g of groupedPortals.values()) {
+      const gx = g.sumX / g.count;
+      const gy = g.sumY / g.count;
+      const dist = Math.hypot(gx - player.x, gy - player.y);
+      if (dist > 7.5) continue;
+      const alpha = Math.max(0.25, Math.min(1, 1.35 - dist / 7.5));
+      const sx = Math.max(64, Math.min(map.width * TILE_SIZE - 64, gx * TILE_SIZE + TILE_SIZE / 2));
+      const sy = gy < 1.5 ? gy * TILE_SIZE + TILE_SIZE + 14 : gy * TILE_SIZE - 14;
+      const tw = ctx.measureText(g.label).width + 14;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = 'rgba(13, 17, 24, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(sx - tw / 2, sy - 11, tw, 18, 4);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText(g.label, sx, sy + 2);
+      ctx.restore();
+    }
+  }
+
   // 12. Floating Texts
   ctx.font = 'bold 13px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';

@@ -6,12 +6,16 @@ export interface SkillRankInfo {
   nextRankLevel: number | null;
 }
 
+export function getNextXpForLevel(level: number): number {
+  return Math.floor(45 * Math.pow(1.48, Math.max(0, level - 1)));
+}
+
 export function getSkillRankInfo(level: number): SkillRankInfo {
   if (level >= 14) {
     return {
       title: 'Grandmaster',
       color: '#fde047',
-      powerBonus: 10,
+      powerBonus: 12,
       nextRankTitle: null,
       nextRankLevel: null,
     };
@@ -20,7 +24,7 @@ export function getSkillRankInfo(level: number): SkillRankInfo {
     return {
       title: 'Master',
       color: '#f59e0b',
-      powerBonus: 7,
+      powerBonus: 8,
       nextRankTitle: 'Grandmaster',
       nextRankLevel: 14,
     };

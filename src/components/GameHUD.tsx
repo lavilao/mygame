@@ -189,6 +189,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <span className="text-emerald-300 font-semibold">
                     STA {Math.round(hud.stamina)}/{hud.maxStamina}
                   </span>
+                  <span className="text-sky-300 font-semibold">
+                    {hud.focusLabel} {Math.round(hud.focus)}/{hud.maxFocus}
+                  </span>
                   <span className="text-amber-300 font-semibold">
                     {hud.gold}g
                   </span>
@@ -234,15 +237,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                 }`}
               >
-                [F] {hud.profession.cheatSkillName}
+                [F] {hud.profession.cheatSkillName}{!hud.cheatReady && hud.cheatCooldownSec > 0 ? ` (${hud.cheatCooldownSec}s)` : ''}
               </button>
 
               <button
                 onClick={onRest}
-                title="Rest 4 hours (T)"
-                className="px-3 py-1.5 rounded text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                disabled={hud.restsRemaining <= 0}
+                title={`Field Rest: +1h, restores HP/STA/Focus (${hud.restsRemaining}/2 left today)`}
+                className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.restsRemaining > 0
+                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                    : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                }`}
               >
-                [T] Rest
+                [T] Rest ({hud.restsRemaining})
               </button>
 
               {consumables.map((c, idx) => (
