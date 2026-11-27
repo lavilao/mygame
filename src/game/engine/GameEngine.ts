@@ -9,6 +9,7 @@ import {
 import { createInitialNPCRuntimeStates, getNPCDef, NPCS } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import { isWeaknessHit } from '../data/bestiary';
+import { computeAggregateLegacyBonuses } from '../data/legacyPerks';
 import {
   describeActiveLegacyModifiers,
   loadLegacy,
@@ -117,10 +118,12 @@ export class GameEngine {
   private comboTimer = 0;
   private readonly comboMaxTimer = 5.5;
   private encounteredInSession = new Set<string>();
+  private legacyBonuses = computeAggregateLegacyBonuses(loadLegacy());
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
     this.legacy = loadLegacy();
+    this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
   }
 
   public attachCanvas(canvas: HTMLCanvasElement) {
@@ -150,18 +153,23 @@ export class GameEngine {
 
   public startNewRun(professionId: ProfessionId, appearance: CharacterAppearance) {
     this.legacy = loadLegacy();
+    this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
     const prof = getProfessionById(professionId);
 
     const skills = {} as Record<SkillKey, SkillProgress>;
     for (const k of ALL_SKILL_KEYS) {
-      const startLv = k === prof.primarySkill ? 3 : 1;
+      const perkLvBonus =
+        (this.legacyBonuses.bonusSkillLevels as Partial<Record<SkillKey, number>>)[k] || 0;
+      const startLv = (k === prof.primarySkill ? 3 : 1) + perkLvBonus;
       skills[k] = { level: startLv, xp: 0, nextXp: startLv * 60 };
     }
 
     const inventory = [{ id: prof.startingToolId, qty: 1 }];
     let equippedWeaponId = prof.startingToolId;
-    let equippedOutfitId = 'peasant_tunic';
-    let startGold = professionId === 'merchant' ? 140 : professionId === 'noble' ? 120 : 45;
+    const equippedOutfitId = 'peasant_tunic';
+    let startGold =
+      (professionId === 'merchant' ? 140 : professionId === 'noble' ? 120 : 45) +
+      this.legacyBonuses.bonusGold;
 
     // Starting class supplies for immediate cozy loop
     if (professionId === 'blacksmith') {
@@ -192,12 +200,21 @@ export class GameEngine {
       inventory.push({ id: 'plague_panacea', qty: 1 });
     }
 
-    const baseMorale =
-      this.legacy.officialChronicle === 'heroic_myth' ? 75 :
-      this.legacy.officialChronicle === 'propaganda' ? 68 : 60;
+    const baseMorale = Math.min(
+      100,
+      (this.legacy.officialChronicle === 'heroic_myth' ? 75 :
+      this.legacy.officialChronicle === 'propaganda' ? 68 : 60) + this.legacyBonuses.bonusMoraleAndArmy
+    );
 
-    const baseSupplies = this.legacy.soldierTrainedRecruits ? 65 : 50;
+    const baseSupplies = Math.min(
+      100,
+      (this.legacy.soldierTrainedRecruits ? 65 : 50) + this.legacyBonuses.bonusMoraleAndArmy
+    );
     const marketMult = this.legacy.foodReserves < 30 ? 1.5 : this.legacy.foodReserves >= 75 ? 0.85 : 1.0;
+
+    const startMaxHp = prof.baseStats.maxHp + this.legacyBonuses.bonusMaxHp;
+    const startMaxStamina = prof.baseStats.maxStamina + this.legacyBonuses.bonusMaxStamina;
+    const startMaxFocus = prof.baseStats.maxFocus + this.legacyBonuses.bonusMaxFocus;
 
     this.player = {
       appearance,
@@ -207,15 +224,15 @@ export class GameEngine {
       y: prof.startY,
       facing: 'down',
       walkFrame: 0,
-      hp: prof.baseStats.maxHp,
-      maxHp: prof.baseStats.maxHp,
-      stamina: prof.baseStats.maxStamina,
-      maxStamina: prof.baseStats.maxStamina,
-      focus: prof.baseStats.maxFocus,
-      maxFocus: prof.baseStats.maxFocus,
+      hp: startMaxHp,
+      maxHp: startMaxHp,
+      stamina: startMaxStamina,
+      maxStamina: startMaxStamina,
+      focus: startMaxFocus,
+      maxFocus: startMaxFocus,
       gold: startGold,
       trauma: 0,
-      qiStage: 0,
+      qiStage: this.legacyBonuses.bonusQiStage,
       equippedWeaponId,
       equippedOutfitId,
       inventory,
@@ -230,6 +247,10 @@ export class GameEngine {
       isStealthed: false,
       asciiVision: false,
     };
+
+    for (const starter of this.legacyBonuses.starterItems) {
+      this.addItem(starter.id, starter.qty);
+    }
 
     const initialWeather = this.computeWeatherForTime(1, 7, 1);
     this.world = {
@@ -283,6 +304,12 @@ export class GameEngine {
     this.paused = false;
 
     this.pushToast(`Day 1 · Began life as ${prof.name} in ${WORLD_MAPS[prof.startZone].name}.`, 'good');
+    if (this.legacyBonuses.unlockedCount > 0) {
+      this.pushToast(
+        `${this.legacyBonuses.unlockedCount} Legacy ${this.legacyBonuses.unlockedCount === 1 ? 'Perk' : 'Perks'} active from past lives.`,
+        'good'
+      );
+    }
     const legacyNotes = describeActiveLegacyModifiers(this.legacy);
     if (legacyNotes.length > 0) {
       this.pushToast(legacyNotes[0], 'info');
@@ -298,6 +325,7 @@ export class GameEngine {
       if (!raw) return false;
       const saved = JSON.parse(raw);
       this.legacy = loadLegacy();
+      this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
       this.player = saved.player;
       this.world = saved.world;
       if (!this.world.weather) {
@@ -508,7 +536,11 @@ export class GameEngine {
         const rankBonus = getSkillRankInfo(this.player.skills[prof.primarySkill].level).powerBonus;
         const comboBonus = this.getComboBonuses();
         const baseSpeed = (this.player.isStealthed ? 7.2 : 5.1) * (1 + rankBonus * 0.015);
-        const speed = baseSpeed * this.getWeatherSpeedMultiplier() * comboBonus.speedMult;
+        const speed =
+          baseSpeed *
+          this.getWeatherSpeedMultiplier() *
+          comboBonus.speedMult *
+          this.legacyBonuses.bonusSpeedMult;
         const nextX = this.player.x + moveX * speed * dt;
         const nextY = this.player.y + moveY * speed * dt;
 
@@ -967,7 +999,12 @@ export class GameEngine {
     const combatLvl = this.player.skills.combat.level;
     const rankPower = getSkillRankInfo(this.player.skills[getProfessionById(profId).primarySkill].level).powerBonus;
     const comboBonuses = this.getComboBonuses();
-    const baseDmg = (weapon.attackBonus || 6) + buffAtk + Math.floor(combatLvl * 1.4) + Math.floor(rankPower * 0.6);
+    const baseDmg =
+      (weapon.attackBonus || 6) +
+      buffAtk +
+      this.legacyBonuses.bonusAttack +
+      Math.floor(combatLvl * 1.4) +
+      Math.floor(rankPower * 0.6);
     const wasStealthed = this.player.isStealthed;
 
     for (const enemy of this.enemies) {
@@ -1162,7 +1199,13 @@ export class GameEngine {
     const isOre = node.kind.startsWith('ore');
 
     const comboBonuses = this.getComboBonuses();
-    let power = Math.round((12 + (isWood && this.player.professionId === 'lumberjack' ? 10 : 0) + (isOre && this.player.professionId === 'miner' ? 10 : 0)) * comboBonuses.dmgMult);
+    let power = Math.round(
+      (12 +
+        this.legacyBonuses.bonusGatherPower +
+        (isWood && this.player.professionId === 'lumberjack' ? 10 : 0) +
+        (isOre && this.player.professionId === 'miner' ? 10 : 0)) *
+        comboBonuses.dmgMult
+    );
     if (sweet) {
       power = Math.floor(power * 1.8);
       this.registerComboHit(1);
@@ -1572,7 +1615,10 @@ export class GameEngine {
         if (this.player.activeBuff.hoursLeft <= 0) this.player.activeBuff = null;
       }
       if (recoverStamina) {
-        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 14);
+        this.player.stamina = Math.min(
+          this.player.maxStamina,
+          this.player.stamina + 14 + this.legacyBonuses.bonusRestStamina
+        );
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
       }
 
@@ -2146,7 +2192,10 @@ export class GameEngine {
   private damagePlayer(rawDmg: number, sourceName: string) {
     const outfitDef = getItem(this.player.equippedOutfitId).defenseBonus || 0;
     const buffDef = this.player.activeBuff ? this.player.activeBuff.defenseBonus : 0;
-    const finalDmg = Math.max(1, rawDmg - Math.floor((outfitDef + buffDef) * 0.6));
+    const finalDmg = Math.max(
+      1,
+      rawDmg - Math.floor((outfitDef + buffDef + this.legacyBonuses.bonusDefense) * 0.6)
+    );
 
     this.player.hp = Math.max(0, this.player.hp - finalDmg);
     this.player.invulnTimer = 0.65;
@@ -2243,7 +2292,7 @@ export class GameEngine {
     this.dashVx = dx * dashSpeed;
     this.dashVy = dy * dashSpeed;
     this.dashTimer = 0.16;
-    this.dashCooldown = freeDash ? 0.55 : 0.85;
+    this.dashCooldown = (freeDash ? 0.55 : 0.85) * this.legacyBonuses.dashCooldownMult;
     this.dashGhostAccum = 0;
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.28);
 
@@ -2254,7 +2303,7 @@ export class GameEngine {
 
   private registerComboHit(steps: number = 1) {
     this.comboCount += steps;
-    this.comboTimer = this.comboMaxTimer;
+    this.comboTimer = this.comboMaxTimer + this.legacyBonuses.bonusComboWindowSec;
     soundEngine.playComboChime(this.comboCount);
 
     if (this.comboCount >= 12) {
@@ -2446,9 +2495,11 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: `${prof.name} Chronicle Complete`,
         summary: reason,
+        peakSkillLevel: this.player.skills[prof.primarySkill].level,
       },
       updates
     );
+    this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
 
     this.finishRun(endingType, reason);
   }
@@ -2472,9 +2523,11 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: `${prof.name} Fallen`,
         summary: reason,
+        peakSkillLevel: this.player.skills[prof.primarySkill].level,
       },
       updates
     );
+    this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
 
     this.finishRun(endingType, reason);
   }
@@ -2523,7 +2576,12 @@ export class GameEngine {
       this.pushToast(`Wore ${def.name}.`, 'info');
     } else if (def.category === 'consumable' || def.category === 'crop') {
       if (this.removeItem(id, 1)) {
-        if (def.healHp) this.player.hp = Math.min(this.player.maxHp, this.player.hp + def.healHp);
+        if (def.healHp) {
+          this.player.hp = Math.min(
+            this.player.maxHp,
+            this.player.hp + def.healHp + this.legacyBonuses.bonusHealOnConsume
+          );
+        }
         if (def.healStamina) this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + def.healStamina);
         if (def.attackBonus || def.defenseBonus) {
           this.player.activeBuff = {
@@ -2557,7 +2615,10 @@ export class GameEngine {
   public grantSkillXp(skill: SkillKey, amount: number) {
     const prog = this.player.skills[skill];
     const prevRank = getSkillRankInfo(prog.level).title;
-    const gained = Math.max(1, Math.round(amount * this.getComboBonuses().xpMult));
+    const gained = Math.max(
+      1,
+      Math.round(amount * this.getComboBonuses().xpMult * this.legacyBonuses.bonusXpMult)
+    );
     prog.xp += gained;
     while (prog.xp >= prog.nextXp) {
       prog.xp -= prog.nextXp;
@@ -2671,7 +2732,7 @@ export class GameEngine {
       primarySkillNextXp: skill.nextXp,
       comboCount: this.comboCount,
       comboTimer: this.comboTimer,
-      comboMaxTimer: this.comboMaxTimer,
+      comboMaxTimer: this.comboMaxTimer + this.legacyBonuses.bonusComboWindowSec,
       comboTierLabel: combo.tier,
       comboBonusLabel: combo.summary,
       dashReady: this.dashCooldown <= 0,
@@ -2682,6 +2743,7 @@ export class GameEngine {
       discoveredZones: [...this.world.discoveredZones],
       legacyActiveNotes: describeActiveLegacyModifiers(this.legacy),
       bestiary: { ...(this.legacy.bestiary || {}) },
+      highestProfessionLevels: { ...(this.legacy.highestProfessionLevels || {}) },
       runsCompleted: this.legacy.runsCompleted,
     });
   }

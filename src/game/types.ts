@@ -396,6 +396,7 @@ export interface LegacyProfessionRecord {
   completedDay: number;
   endingTitle: string;
   summary: string;
+  peakSkillLevel?: number;
 }
 
 export interface BestiaryRecord {
@@ -407,6 +408,7 @@ export interface BestiaryRecord {
 export interface LegacyData {
   runsCompleted: number;
   completedProfessions: ProfessionId[];
+  highestProfessionLevels: Partial<Record<ProfessionId, number>>;
   records: LegacyProfessionRecord[];
   bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
   forgedWeaponId: string | null; // e.g., 'ultima_esperanza' | 'broken_sword' | 'demon_slayer'
@@ -534,5 +536,6 @@ export interface HUDSnapshot {
   discoveredZones: ZoneId[];
   legacyActiveNotes: string[];
   bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
+  highestProfessionLevels: Partial<Record<ProfessionId, number>>;
   runsCompleted: number;
 }

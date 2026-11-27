@@ -2,6 +2,8 @@ import React from 'react';
 import { X } from 'lucide-react';
 import { LegacyData, WorldRuntimeState } from '../game/types';
 import { describeActiveLegacyModifiers } from '../game/systems/legacy';
+import { evaluateAllLegacyPerks } from '../game/data/legacyPerks';
+import { PROFESSIONS } from '../game/data/professions';
 
 interface PauseModalProps {
   onResume: () => void;
@@ -64,6 +66,7 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
 }) => {
   const isFallen = world.endingType === 'FALLEN';
   const notes = describeActiveLegacyModifiers(legacy);
+  const unlockedPerks = evaluateAllLegacyPerks(legacy).filter((p) => p.unlockedTier > 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
@@ -84,7 +87,7 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
           <p className="text-sm text-slate-300 mt-2 leading-relaxed">{world.endingReason}</p>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 py-3 border-y border-slate-800 text-xs font-mono-num">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-slate-800 text-xs font-mono-num">
           <div>
             <div className="text-slate-400">Lives Completed</div>
             <div className="text-base font-semibold text-amber-300">{legacy.runsCompleted}</div>
@@ -94,9 +97,36 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
             <div className="text-base font-semibold text-white">{legacy.completedProfessions.length} / 16</div>
           </div>
           <div>
+            <div className="text-slate-400">Legacy Perks</div>
+            <div className="text-base font-semibold text-sky-300">{unlockedPerks.length} / 16</div>
+          </div>
+          <div>
             <div className="text-slate-400">Food Reserves</div>
             <div className="text-base font-semibold text-emerald-300">{legacy.foodReserves}%</div>
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-emerald-300">
+            Unlocked Cross-Run Legacy Perks ({unlockedPerks.length} / 16)
+          </div>
+          {unlockedPerks.length === 0 ? (
+            <p className="text-xs text-slate-400">Reach Lv.3+ in any profession&apos;s primary skill to unlock a trait.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              {unlockedPerks.map(({ perk, highestLevel, unlockedTier, activeBonusText }) => (
+                <div key={perk.professionId} className="p-2.5 rounded-lg bg-slate-900 border border-emerald-800/50">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-200">{perk.perkName}</span>
+                    <span className="font-mono tabular-nums text-[11px] text-emerald-400">
+                      T{unlockedTier} · Lv.{highestLevel}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-emerald-300 mt-0.5">{activeBonusText}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -145,6 +175,7 @@ export const LegacyViewerModal: React.FC<LegacyViewerModalProps> = ({
   onResetLegacy,
 }) => {
   const notes = describeActiveLegacyModifiers(legacy);
+  const unlockedPerks = evaluateAllLegacyPerks(legacy).filter((p) => p.unlockedTier > 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
@@ -163,6 +194,32 @@ export const LegacyViewerModal: React.FC<LegacyViewerModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
+          <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+            <div className="font-semibold text-emerald-300">
+              Unlocked Legacy Perks ({unlockedPerks.length}/16)
+            </div>
+            {unlockedPerks.length === 0 ? (
+              <div className="text-slate-400">Complete a profession run (Lv.3+ primary skill) to unlock permanent cross-run traits.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {unlockedPerks.map(({ perk, highestLevel, unlockedTier, activeBonusText }) => {
+                  const profName = PROFESSIONS.find((p) => p.id === perk.professionId)?.name || perk.professionId;
+                  return (
+                    <div key={perk.professionId} className="p-2.5 rounded bg-slate-950/70 border border-emerald-800/40">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-amber-200">{perk.perkName}</span>
+                        <span className="font-mono tabular-nums text-[11px] text-emerald-400">
+                          Tier {unlockedTier} · {profName} Lv.{highestLevel}
+                        </span>
+                      </div>
+                      <div className="text-emerald-300 mt-0.5">{activeBonusText}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
             <div className="font-semibold text-amber-300">Active World Modifiers</div>
             {notes.length === 0 ? (
@@ -182,7 +239,9 @@ export const LegacyViewerModal: React.FC<LegacyViewerModalProps> = ({
               <div key={i} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
                 <div className="flex justify-between text-amber-200 font-medium">
                   <span>{r.characterName} · {r.endingTitle}</span>
-                  <span className="font-mono-num text-slate-400">Day {r.completedDay}</span>
+                  <span className="font-mono-num text-slate-400">
+                    {r.peakSkillLevel ? `Lv.${r.peakSkillLevel} · ` : ''}Day {r.completedDay}
+                  </span>
                 </div>
                 <p className="text-slate-300 mt-1">{r.summary}</p>
               </div>

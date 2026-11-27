@@ -16,10 +16,18 @@ import {
   Sword,
   Utensils,
   Waves,
+  Award,
+  Lock,
 } from 'lucide-react';
 import { PROFESSIONS } from '../game/data/professions';
 import { getItem } from '../game/data/itemsAndRecipes';
 import { WORLD_MAPS } from '../game/data/maps';
+import {
+  computeAggregateLegacyBonuses,
+  evaluateAllLegacyPerks,
+  getPerkDefForProfession,
+  getPerkTierForLevel,
+} from '../game/data/legacyPerks';
 import { drawProfessionCharacter } from '../game/engine/spriteRenderer';
 import { describeActiveLegacyModifiers } from '../game/systems/legacy';
 import { soundEngine } from '../game/audio/soundEngine';
@@ -70,6 +78,7 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
 }) => {
   const [filter, setFilter] = useState<'All' | ProfessionCategory>('All');
   const [selectedId, setSelectedId] = useState<ProfessionId>('blacksmith');
+  const [dossierTab, setDossierTab] = useState<'dossier' | 'perks'>('dossier');
   const [previewFacing, setPreviewFacing] = useState<'down' | 'right' | 'up' | 'left'>('down');
   const [previewSwing, setPreviewSwing] = useState(0);
 
@@ -184,6 +193,11 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
     filter === 'All' ? PROFESSIONS : PROFESSIONS.filter((p) => p.category === filter);
 
   const legacyNotes = describeActiveLegacyModifiers(legacy);
+  const allPerks = evaluateAllLegacyPerks(legacy);
+  const aggBonuses = computeAggregateLegacyBonuses(legacy);
+  const selectedPerk = getPerkDefForProfession(selectedProf.id);
+  const selectedBestLv = legacy.highestProfessionLevels?.[selectedProf.id] || 0;
+  const selectedPerkTier = getPerkTierForLevel(selectedBestLv, selectedPerk.tierThresholds);
   const visualMeta = CLASS_VISUAL_META[selectedProf.id];
 
   return (
@@ -390,87 +404,250 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
             </div>
           </div>
 
-          {/* Profession Dossier */}
-          <div className="space-y-4">
-            <div>
-              <div className="text-xs text-amber-400 font-medium">
-                {selectedProf.spanishName} · {selectedProf.category} · Starts in {WORLD_MAPS[selectedProf.startZone].name}
-              </div>
-              <h2 className="font-display text-2xl font-bold text-white mt-1">
-                {selectedProf.name}
-              </h2>
-              <p className="text-sm text-slate-300 italic mt-1">
-                "{selectedProf.intention}"
-              </p>
-              <p className="text-sm text-slate-200 mt-2 leading-relaxed">
-                {selectedProf.summary}
-              </p>
-            </div>
+          {/* View Switcher: Profession Dossier vs Cross-Run Legacy Perks */}
+          <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
+            <button
+              onClick={() => {
+                soundEngine.playUiClick();
+                setDossierTab('dossier');
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                dossierTab === 'dossier'
+                  ? 'bg-amber-600 text-slate-950 font-semibold'
+                  : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
+              }`}
+            >
+              Profession Dossier
+            </button>
+            <button
+              onClick={() => {
+                soundEngine.playUiClick();
+                setDossierTab('perks');
+              }}
+              className={`px-3.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                dossierTab === 'perks'
+                  ? 'bg-amber-600 text-slate-950 font-semibold'
+                  : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
+              }`}
+            >
+              <Award className="w-3.5 h-3.5" />
+              <span>Legacy Perks ({aggBonuses.unlockedCount}/16)</span>
+            </button>
+          </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-slate-800 text-xs font-mono-num">
+          {dossierTab === 'dossier' ? (
+            <div className="space-y-4">
               <div>
-                <div className="text-slate-400">Starting HP</div>
-                <div className="text-sm font-semibold text-white">{selectedProf.baseStats.maxHp}</div>
-              </div>
-              <div>
-                <div className="text-slate-400">Stamina</div>
-                <div className="text-sm font-semibold text-white">{selectedProf.baseStats.maxStamina}</div>
-              </div>
-              <div>
-                <div className="text-slate-400">Starting Tool</div>
-                <div className="text-sm font-semibold text-amber-300 truncate">
-                  {getItem(selectedProf.startingToolId).name}
+                <div className="text-xs text-amber-400 font-medium">
+                  {selectedProf.spanishName} · {selectedProf.category} · Starts in {WORLD_MAPS[selectedProf.startZone].name}
                 </div>
-              </div>
-              <div>
-                <div className="text-slate-400">Primary Skill</div>
-                <div className="text-sm font-semibold text-emerald-300 capitalize">
-                  {selectedProf.primarySkill}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-xs font-semibold text-amber-300">
-                  Signature Skill (F): {selectedProf.cheatSkillName}
-                </div>
-                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                  {selectedProf.cheatSkillDesc}
+                <h2 className="font-display text-2xl font-bold text-white mt-1">
+                  {selectedProf.name}
+                </h2>
+                <p className="text-sm text-slate-300 italic mt-1">
+                  "{selectedProf.intention}"
+                </p>
+                <p className="text-sm text-slate-200 mt-2 leading-relaxed">
+                  {selectedProf.summary}
                 </p>
               </div>
-              <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-xs font-semibold text-sky-300">
-                  Cross-Run Legacy Impact
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-slate-800 text-xs font-mono-num">
+                <div>
+                  <div className="text-slate-400">Starting HP</div>
+                  <div className="text-sm font-semibold text-white">
+                    {selectedProf.baseStats.maxHp + aggBonuses.bonusMaxHp}
+                    {aggBonuses.bonusMaxHp > 0 && (
+                      <span className="text-emerald-400 text-xs ml-1">(+{aggBonuses.bonusMaxHp})</span>
+                    )}
+                  </div>
                 </div>
-                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                  {selectedProf.legacyEffectDesc}
-                </p>
+                <div>
+                  <div className="text-slate-400">Stamina</div>
+                  <div className="text-sm font-semibold text-white">
+                    {selectedProf.baseStats.maxStamina + aggBonuses.bonusMaxStamina}
+                    {aggBonuses.bonusMaxStamina > 0 && (
+                      <span className="text-emerald-400 text-xs ml-1">(+{aggBonuses.bonusMaxStamina})</span>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Starting Tool</div>
+                  <div className="text-sm font-semibold text-amber-300 truncate">
+                    {getItem(selectedProf.startingToolId).name}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-slate-400">Primary Skill</div>
+                  <div className="text-sm font-semibold text-emerald-300 capitalize">
+                    {selectedProf.primarySkill}
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div>
-              <h3 className="text-xs font-semibold text-slate-400 mb-2">Three-Act Progression</h3>
-              <ul className="space-y-1.5 text-xs text-slate-300">
-                {selectedProf.actGoals.map((goal, idx) => (
-                  <li key={idx}>{goal}</li>
-                ))}
-              </ul>
-            </div>
-
-            {legacyNotes.length > 0 && (
-              <div className="p-3.5 rounded-lg bg-amber-950/25 border border-amber-700/40">
-                <div className="text-xs font-semibold text-amber-200 mb-1">
-                  Active World Legacy From Past Runs
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800">
+                  <div className="text-xs font-semibold text-amber-300">
+                    Signature Skill (F): {selectedProf.cheatSkillName}
+                  </div>
+                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                    {selectedProf.cheatSkillDesc}
+                  </p>
                 </div>
-                <ul className="space-y-1 text-xs text-amber-100/80">
-                  {legacyNotes.map((n, i) => (
-                    <li key={i}>{n}</li>
+                <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800">
+                  <div className="text-xs font-semibold text-sky-300">
+                    Cross-Run Legacy Impact
+                  </div>
+                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                    {selectedProf.legacyEffectDesc}
+                  </p>
+                </div>
+              </div>
+
+              {/* Profession's Own Unlockable Legacy Perk */}
+              <div className="p-3.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5 shrink-0" />
+                    <span>Unlockable Legacy Perk: {selectedPerk.perkName}</span>
+                  </span>
+                  <span className="font-mono tabular-nums text-slate-400">
+                    {selectedBestLv > 0 ? `Peak Lv.${selectedBestLv} · Tier ${selectedPerkTier}/3` : 'Locked'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">{selectedPerk.summary}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px]">
+                  {selectedPerk.tierThresholds.map((reqLv, idx) => {
+                    const active = selectedPerkTier >= idx + 1;
+                    return (
+                      <div
+                        key={reqLv}
+                        className={`p-2 rounded border ${
+                          active
+                            ? 'bg-emerald-950/35 border-emerald-700/60 text-emerald-200'
+                            : 'bg-slate-950/60 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        <div className="font-mono tabular-nums font-semibold">
+                          Tier {idx + 1} · Lv.{reqLv}
+                        </div>
+                        <div className="mt-0.5">{selectedPerk.tierBonusLabels[idx]}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-semibold text-slate-400 mb-2">Three-Act Progression</h3>
+                <ul className="space-y-1.5 text-xs text-slate-300">
+                  {selectedProf.actGoals.map((goal, idx) => (
+                    <li key={idx}>{goal}</li>
                   ))}
                 </ul>
               </div>
-            )}
-          </div>
+
+              {legacyNotes.length > 0 && (
+                <div className="p-3.5 rounded-lg bg-amber-950/25 border border-amber-700/40">
+                  <div className="text-xs font-semibold text-amber-200 mb-1">
+                    Active World Legacy From Past Runs
+                  </div>
+                  <ul className="space-y-1 text-xs text-amber-100/80">
+                    {legacyNotes.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-200">
+                    Active Cross-Run Perks Summary ({aggBonuses.unlockedCount} / 16 Unlocked)
+                  </span>
+                  <span className="text-slate-400">Permanent bonuses apply to every new run</span>
+                </div>
+                {aggBonuses.unlockedCount === 0 ? (
+                  <p className="text-slate-400">
+                    Complete a run (or reach Lv.3+ in a profession&apos;s primary skill) to unlock permanent Legacy Perks for future characters.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 font-mono tabular-nums text-[11px] text-emerald-300">
+                    {aggBonuses.bonusMaxHp > 0 && <div>+{aggBonuses.bonusMaxHp} Max HP</div>}
+                    {aggBonuses.bonusMaxStamina > 0 && <div>+{aggBonuses.bonusMaxStamina} Max Stam</div>}
+                    {aggBonuses.bonusMaxFocus > 0 && <div>+{aggBonuses.bonusMaxFocus} Focus</div>}
+                    {aggBonuses.bonusGold > 0 && <div>+{aggBonuses.bonusGold}g Start</div>}
+                    {aggBonuses.bonusAttack > 0 && <div>+{aggBonuses.bonusAttack} Attack</div>}
+                    {aggBonuses.bonusDefense > 0 && <div>+{aggBonuses.bonusDefense} Defense</div>}
+                    {aggBonuses.bonusGatherPower > 0 && <div>+{aggBonuses.bonusGatherPower} Gather Pwr</div>}
+                    {aggBonuses.bonusSpeedMult > 1 && (
+                      <div>+{Math.round((aggBonuses.bonusSpeedMult - 1) * 100)}% Move Spd</div>
+                    )}
+                    {aggBonuses.bonusXpMult > 1 && (
+                      <div>+{Math.round((aggBonuses.bonusXpMult - 1) * 100)}% Skill XP</div>
+                    )}
+                    {aggBonuses.dashCooldownMult < 1 && (
+                      <div>-{Math.round((1 - aggBonuses.dashCooldownMult) * 100)}% Dash CD</div>
+                    )}
+                    {aggBonuses.bonusQiStage > 0 && <div>+{aggBonuses.bonusQiStage} Qi Stage</div>}
+                    {aggBonuses.bonusMoraleAndArmy > 0 && (
+                      <div>+{aggBonuses.bonusMoraleAndArmy}% Morale/Army</div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {allPerks.map(({ perk, highestLevel, unlockedTier, activeBonusText }) => {
+                  const profDef = PROFESSIONS.find((p) => p.id === perk.professionId);
+                  const unlocked = unlockedTier > 0;
+                  return (
+                    <div
+                      key={perk.professionId}
+                      className={`p-3 rounded-lg border text-xs ${
+                        unlocked
+                          ? 'bg-slate-900 border-emerald-700/50'
+                          : 'bg-slate-900/50 border-slate-800/90 opacity-80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`font-semibold ${unlocked ? 'text-amber-200' : 'text-slate-300'}`}>
+                          {perk.perkName}
+                        </span>
+                        <span
+                          className={`font-mono tabular-nums text-[11px] ${
+                            unlocked ? 'text-emerald-400' : 'text-slate-500 flex items-center gap-1'
+                          }`}
+                        >
+                          {unlocked ? (
+                            `Tier ${unlockedTier}/3 · Peak Lv.${highestLevel}`
+                          ) : (
+                            <>
+                              <Lock className="w-3 h-3" />
+                              <span>Lv.{perk.tierThresholds[0]}</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Source: {profDef?.name || perk.professionId}
+                      </div>
+                      <div className={`mt-1.5 font-medium ${unlocked ? 'text-emerald-300' : 'text-slate-500'}`}>
+                        {activeBonusText}
+                      </div>
+                      {(unlockedTier === 1 || unlockedTier === 2) && (
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          Next Tier (Lv.{perk.tierThresholds[unlockedTier]}): {perk.tierBonusLabels[unlockedTier]}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

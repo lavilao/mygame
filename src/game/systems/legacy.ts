@@ -6,6 +6,7 @@ export function getDefaultLegacy(): LegacyData {
   return {
     runsCompleted: 0,
     completedProfessions: [],
+    highestProfessionLevels: {},
     records: [],
     bestiary: {},
     forgedWeaponId: null,
@@ -37,6 +38,7 @@ export function loadLegacy(): LegacyData {
     return {
       ...defaults,
       ...parsed,
+      highestProfessionLevels: parsed.highestProfessionLevels || {},
       bestiary: parsed.bestiary || {},
     };
   } catch {
@@ -100,11 +102,20 @@ export function recordRunIntoLegacy(
     new Set([...current.secretsUnlocked, ...(updates.secretsUnlocked || [])])
   );
 
+  const mergedLevels: Partial<Record<ProfessionId, number>> = {
+    ...(current.highestProfessionLevels || {}),
+  };
+  if (typeof record.peakSkillLevel === 'number') {
+    const prevPeak = mergedLevels[record.professionId] || 0;
+    mergedLevels[record.professionId] = Math.max(prevPeak, record.peakSkillLevel);
+  }
+
   const next: LegacyData = {
     ...current,
     ...updates,
     runsCompleted: current.runsCompleted + 1,
     completedProfessions: Array.from(completedSet),
+    highestProfessionLevels: mergedLevels,
     records: [record, ...current.records].slice(0, 24),
     secretsUnlocked: mergedSecrets,
   };

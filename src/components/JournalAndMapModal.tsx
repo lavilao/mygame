@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Lock } from 'lucide-react';
+import { X, Lock, Award } from 'lucide-react';
 import { WORLD_MAPS } from '../game/data/maps';
 import { BESTIARY_DEFS, BestiaryDef } from '../game/data/bestiary';
 import { getItem } from '../game/data/itemsAndRecipes';
+import { PROFESSIONS } from '../game/data/professions';
+import { computeAggregateLegacyBonuses, evaluateAllLegacyPerks } from '../game/data/legacyPerks';
 import { getSkillRankInfo } from '../game/systems/ranks';
 import { GameEngine } from '../game/engine/GameEngine';
 import { drawDetailedEnemy } from '../game/engine/spriteRenderer';
@@ -408,39 +410,106 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
             </div>
           )}
 
-          {tab === 'legacy' && (
-            <div className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
-                <div className="font-semibold text-amber-200">Active Cross-Run Legacy Modifiers</div>
-                {hud.legacyActiveNotes.length === 0 ? (
-                  <p className="text-slate-400">
-                    No prior lives have completed yet. Your actions in this run will shape future runs.
-                  </p>
-                ) : (
-                  <ul className="space-y-1 text-slate-300">
-                    {hud.legacyActiveNotes.map((n, i) => (
-                      <li key={i}>{n}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+          {tab === 'legacy' && (() => {
+            const mergedLegacy = {
+              ...engine.legacy,
+              highestProfessionLevels: hud.highestProfessionLevels || engine.legacy.highestProfessionLevels || {},
+            };
+            const allPerks = evaluateAllLegacyPerks(mergedLegacy);
+            const aggPerks = computeAggregateLegacyBonuses(mergedLegacy);
 
-              <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-4">
-                <div>
-                  <div className="font-semibold text-slate-200">Conclude Life & Pass Legacy</div>
-                  <div className="text-slate-400 mt-0.5">
-                    Commit your current crafts, food reserves, Bestiary records, and discoveries to the world and begin a new profession.
+            return (
+              <div className="space-y-4 text-xs">
+                <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-200 flex items-center gap-1.5">
+                      <Award className="w-3.5 h-3.5 shrink-0" />
+                      <span>Cross-Run Legacy Perks ({aggPerks.unlockedCount}/16 Active)</span>
+                    </span>
+                    <span className="text-slate-400">Unlocked via peak primary skill level per profession</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    {allPerks.map(({ perk, highestLevel, unlockedTier, activeBonusText }) => {
+                      const profDef = PROFESSIONS.find((p) => p.id === perk.professionId);
+                      const unlocked = unlockedTier > 0;
+                      return (
+                        <div
+                          key={perk.professionId}
+                          className={`p-3 rounded-lg border ${
+                            unlocked
+                              ? 'bg-[#101922] border-emerald-700/50'
+                              : 'bg-slate-950/60 border-slate-800/80 opacity-80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-semibold ${unlocked ? 'text-amber-200' : 'text-slate-300'}`}>
+                              {perk.perkName}
+                            </span>
+                            <span
+                              className={`font-mono tabular-nums text-[11px] ${
+                                unlocked ? 'text-emerald-400' : 'text-slate-500 flex items-center gap-1'
+                              }`}
+                            >
+                              {unlocked ? (
+                                `Tier ${unlockedTier}/3 · Best Lv.${highestLevel}`
+                              ) : (
+                                <>
+                                  <Lock className="w-3 h-3" />
+                                  <span>Lv.{perk.tierThresholds[0]}</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {profDef?.name || perk.professionId} · {perk.summary}
+                          </div>
+                          <div className={`mt-1.5 font-medium ${unlocked ? 'text-emerald-300' : 'text-slate-500'}`}>
+                            {activeBonusText}
+                          </div>
+                          {(unlockedTier === 1 || unlockedTier === 2) && (
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              Next Tier (Lv.{perk.tierThresholds[unlockedTier]}): {perk.tierBonusLabels[unlockedTier]}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-                <button
-                  onClick={handleRetireEarly}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Record Legacy
-                </button>
+
+                <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1.5">
+                  <div className="font-semibold text-amber-200">Active World Legacy Modifiers</div>
+                  {hud.legacyActiveNotes.length === 0 ? (
+                    <p className="text-slate-400">
+                      No prior world modifiers have completed yet. Your actions in this run will shape future runs.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1 text-slate-300">
+                      {hud.legacyActiveNotes.map((n, i) => (
+                        <li key={i}>{n}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="font-semibold text-slate-200">Conclude Life & Pass Legacy</div>
+                    <div className="text-slate-400 mt-0.5">
+                      Commit your crafts, food reserves, Bestiary records, and peak profession level ({hud.primarySkillLevel}) to unlock Legacy Perks and begin a new profession.
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleRetireEarly}
+                    className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Record Legacy
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>
