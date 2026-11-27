@@ -195,6 +195,7 @@ export default function App() {
                 setScreen('PAUSED');
               }}
               onUseSkill={() => engine.activateCheatSkill()}
+              onDash={() => engine.performDash()}
               onRest={() => {
                 engine.advanceHours(4, true);
                 engine.pushToast('Rested 4 hours.', 'info');

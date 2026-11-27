@@ -1,4 +1,4 @@
-import { LegacyData, LegacyProfessionRecord, ProfessionId } from '../types';
+import { BestiaryRecord, EnemyKind, LegacyData, LegacyProfessionRecord, ProfessionId } from '../types';
 
 const LEGACY_KEY = 'walls_of_hope_legacy_v1';
 
@@ -7,6 +7,7 @@ export function getDefaultLegacy(): LegacyData {
     runsCompleted: 0,
     completedProfessions: [],
     records: [],
+    bestiary: {},
     forgedWeaponId: null,
     forgedWeaponQuality: 0,
     foodReserves: 50,
@@ -32,10 +33,45 @@ export function loadLegacy(): LegacyData {
     const raw = localStorage.getItem(LEGACY_KEY);
     if (!raw) return getDefaultLegacy();
     const parsed = JSON.parse(raw) as Partial<LegacyData>;
-    return { ...getDefaultLegacy(), ...parsed };
+    const defaults = getDefaultLegacy();
+    return {
+      ...defaults,
+      ...parsed,
+      bestiary: parsed.bestiary || {},
+    };
   } catch {
     return getDefaultLegacy();
   }
+}
+
+export function logBestiaryEvent(
+  current: LegacyData,
+  kind: EnemyKind,
+  day: number,
+  defeated: boolean
+): { next: LegacyData; isNewDiscovery: boolean } {
+  const existing: BestiaryRecord = current.bestiary?.[kind] || {
+    encountered: 0,
+    defeated: 0,
+    firstSeenDay: day,
+  };
+  const isNewDiscovery = existing.encountered === 0;
+  const updatedRecord: BestiaryRecord = {
+    encountered: existing.encountered + (defeated ? 0 : 1),
+    defeated: existing.defeated + (defeated ? 1 : 0),
+    firstSeenDay: existing.firstSeenDay || day,
+  };
+  if (updatedRecord.encountered === 0) updatedRecord.encountered = 1;
+
+  const next: LegacyData = {
+    ...current,
+    bestiary: {
+      ...(current.bestiary || {}),
+      [kind]: updatedRecord,
+    },
+  };
+  saveLegacy(next);
+  return { next, isNewDiscovery };
 }
 
 export function saveLegacy(legacy: LegacyData): void {

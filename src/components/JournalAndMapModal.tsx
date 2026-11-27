@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { X, Lock } from 'lucide-react';
 import { WORLD_MAPS } from '../game/data/maps';
+import { BESTIARY_DEFS, BestiaryDef } from '../game/data/bestiary';
 import { getItem } from '../game/data/itemsAndRecipes';
+import { getSkillRankInfo } from '../game/systems/ranks';
 import { GameEngine } from '../game/engine/GameEngine';
+import { drawDetailedEnemy } from '../game/engine/spriteRenderer';
 import { soundEngine } from '../game/audio/soundEngine';
-import { HUDSnapshot, SkillKey, ZoneId } from '../game/types';
+import { EnemyEntity, HUDSnapshot, SkillKey, ZoneId } from '../game/types';
 
 interface JournalAndMapModalProps {
   hud: HUDSnapshot;
@@ -23,12 +26,68 @@ const ZONE_FAST_TRAVEL: Record<ZoneId, { x: number; y: number; gridArea: string 
   market: { x: 15, y: 14, gridArea: 'Stalls · Morning Market' },
 };
 
+const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ def, discovered }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = 72 * dpr;
+    canvas.height = 72 * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, 72, 72);
+
+    const dummyEnemy: EnemyEntity = {
+      id: def.kind,
+      zone: def.habitats[0],
+      kind: def.kind,
+      name: def.name,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      hp: 100,
+      maxHp: 100,
+      damage: 10,
+      speed: 1,
+      color: def.color,
+      state: 'patrol',
+      stateTimer: 0,
+      hitFlash: 0,
+      attackAngle: 0,
+    };
+
+    drawDetailedEnemy(ctx, dummyEnemy, 36, 40, 1.2, {
+      silhouetteOnly: !discovered,
+      hideHp: true,
+      scale: def.kind === 'demon_king' ? 0.88 : 1.15,
+    });
+  }, [def, discovered]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      style={{ width: 72, height: 72 }}
+      className="shrink-0 rounded-lg bg-[#0a0e14] border border-slate-800"
+    />
+  );
+};
+
 export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
   hud,
   engine,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'map' | 'skills' | 'bag' | 'legacy'>('map');
+  const [tab, setTab] = useState<'map' | 'bestiary' | 'skills' | 'bag' | 'legacy'>('map');
+  const [selectedMonster, setSelectedMonster] = useState<BestiaryDef['kind']>('imp');
+
+  const discoveredCount = BESTIARY_DEFS.filter(
+    (b) => (hud.bestiary?.[b.kind]?.encountered || 0) > 0
+  ).length;
 
   const handleTravel = (z: ZoneId) => {
     const dest = ZONE_FAST_TRAVEL[z];
@@ -44,31 +103,49 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
     onClose();
   };
 
+  const activeEntry = BESTIARY_DEFS.find((b) => b.kind === selectedMonster) || BESTIARY_DEFS[0];
+  const activeRecord = hud.bestiary?.[activeEntry.kind];
+  const isDiscovered = (activeRecord?.encountered || 0) > 0;
+  const kills = activeRecord?.defeated || 0;
+  const runs = hud.runsCompleted || 0;
+
+  const weaknessUnlocked = isDiscovered && (kills >= 1 || runs >= 1);
+  const tacticsUnlocked = isDiscovered && (kills >= 2 || runs >= 1);
+  const loreStage1Unlocked = isDiscovered;
+  const loreStage2Unlocked = isDiscovered && (kills >= 3 || runs >= 1);
+  const loreStage3Unlocked = isDiscovered && (kills >= 5 || runs >= 2);
+
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-3xl bg-[#121720] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+      <div className="w-full max-w-4xl bg-[#121720] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-[#0d1118]">
-          <div className="flex items-center gap-2">
-            {(['map', 'skills', 'bag', 'legacy'] as const).map((t) => (
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-[#0d1118] gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {([
+              { id: 'map', label: 'World Map' },
+              { id: 'bestiary', label: `Bestiary (${discoveredCount}/${BESTIARY_DEFS.length})` },
+              { id: 'skills', label: 'Life Ranks' },
+              { id: 'bag', label: 'Inventory' },
+              { id: 'legacy', label: 'Legacy' },
+            ] as const).map((t) => (
               <button
-                key={t}
+                key={t.id}
                 onClick={() => {
                   soundEngine.playUiClick();
-                  setTab(t);
+                  setTab(t.id);
                 }}
-                className={`px-3.5 py-1.5 rounded-md text-xs font-medium capitalize cursor-pointer ${
-                  tab === t ? 'bg-amber-600 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+                className={`px-3.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  tab === t.id ? 'bg-amber-600 text-slate-950 font-semibold' : 'text-slate-300 hover:bg-slate-800'
                 }`}
               >
-                {t === 'map' ? 'World Map' : t === 'bag' ? 'Inventory' : t}
+                {t.label}
               </button>
             ))}
           </div>
           <button
             onClick={onClose}
             aria-label="Close journal"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -81,7 +158,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
               <div className="text-xs text-slate-300">
                 Click any district of <span className="text-amber-300 font-medium">Walls of Hope</span> to travel there immediately, or walk through village gates on foot.
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 {(['mine', 'farm', 'tower', 'smithy', 'plaza', 'forest', 'tavern', 'market'] as ZoneId[]).map(
                   (z) => {
                     const map = WORLD_MAPS[z];
@@ -107,7 +184,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                 )}
               </div>
 
-              <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800">
+              <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800">
                 <div className="text-xs font-semibold text-amber-200 mb-1.5">
                   {hud.profession.name} Act Progression
                 </div>
@@ -120,32 +197,178 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
             </div>
           )}
 
-          {tab === 'skills' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {(Object.keys(hud.skills) as SkillKey[]).map((k) => {
-                const s = hud.skills[k];
-                const pct = Math.min(100, Math.round((s.xp / s.nextXp) * 100));
-                const isPrimary = k === hud.profession.primarySkill;
-                return (
-                  <div
-                    key={k}
-                    className={`p-3 rounded-lg border ${
-                      isPrimary ? 'bg-slate-800/80 border-amber-500/60' : 'bg-slate-900 border-slate-800'
-                    }`}
-                  >
-                    <div className="flex justify-between text-xs">
-                      <span className="capitalize font-medium text-slate-100">{k}</span>
-                      <span className="font-mono-num text-amber-300">Lv.{s.level}</span>
+          {tab === 'bestiary' && (
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              {/* Roster List */}
+              <div className="md:col-span-5 space-y-2">
+                <div className="text-xs text-slate-400 pb-1">
+                  Encounter demons across runs to chart weaknesses and forbidden lore ({runs} completed {runs === 1 ? 'life' : 'lives'}).
+                </div>
+                {BESTIARY_DEFS.map((entry) => {
+                  const rec = hud.bestiary?.[entry.kind];
+                  const seen = (rec?.encountered || 0) > 0;
+                  const active = selectedMonster === entry.kind;
+                  return (
+                    <button
+                      key={entry.kind}
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setSelectedMonster(entry.kind);
+                      }}
+                      className={`w-full p-2.5 rounded-lg border flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-slate-800 border-amber-500/80'
+                          : 'bg-slate-900/80 hover:bg-slate-800/70 border-slate-800'
+                      }`}
+                    >
+                      <MonsterPortrait def={entry} discovered={seen} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-slate-100 truncate">
+                          {seen ? entry.name : 'Unknown Entity'}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {seen ? entry.epithet : entry.habitatLabel}
+                        </div>
+                        <div className="text-[11px] font-mono tabular-nums text-slate-400 mt-1">
+                          {seen
+                            ? `Seen ${rec?.encountered || 0} · Slain ${rec?.defeated || 0}`
+                            : 'Not yet encountered'}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Detail Chronicle Sheet */}
+              <div className="md:col-span-7 bg-[#0d1118] border border-slate-800 rounded-lg p-5 space-y-4">
+                <div className="flex items-start gap-4 border-b border-slate-800 pb-4">
+                  <MonsterPortrait def={activeEntry} discovered={isDiscovered} />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs text-slate-400">
+                      Threat: {activeEntry.threatRank} · {activeEntry.habitatLabel}
                     </div>
-                    <div className="w-full h-1.5 bg-slate-950 rounded-full mt-2 overflow-hidden">
-                      <div className="h-full bg-amber-500" style={{ width: `${pct}%` }} />
+                    <h3 className="font-display text-xl font-bold text-white mt-0.5">
+                      {isDiscovered ? activeEntry.name : 'Unrecorded Threat'}
+                    </h3>
+                    <div className="text-xs text-amber-300/90 mt-0.5">
+                      {isDiscovered ? activeEntry.epithet : 'Approach or engage in combat to log specimen'}
                     </div>
-                    <div className="text-[11px] text-slate-400 font-mono-num mt-1">
-                      {s.xp} / {s.nextXp} XP
-                    </div>
+                    {isDiscovered && (
+                      <div className="text-xs font-mono tabular-nums text-slate-400 mt-2">
+                        Encountered {activeRecord?.encountered || 0} · Slain {kills} · First logged Day {activeRecord?.firstSeenDay || 1}
+                      </div>
+                    )}
                   </div>
-                );
-              })}
+                </div>
+
+                {/* Weakness & Drops */}
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <div className="font-semibold text-amber-200 mb-1">Exploitable Weaknesses (+55% DMG)</div>
+                    {weaknessUnlocked ? (
+                      <div className="text-emerald-300 font-medium">{activeEntry.weaknessLabel}</div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-slate-500">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Defeat 1 specimen or complete 1 run to reveal weaknesses.</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="font-semibold text-slate-200 mb-1">Field Tactics & Drops</div>
+                    {tacticsUnlocked ? (
+                      <div className="space-y-1 text-slate-300">
+                        <p>{activeEntry.tacticsTip}</p>
+                        <p className="text-amber-300/90">Drops: {activeEntry.dropsLabel}</p>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-slate-500">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Slay 2 specimens or complete 1 run to unlock combat notes & drops.</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Multi-Run Progressive Lore */}
+                <div className="border-t border-slate-800 pt-4 space-y-2.5 text-xs">
+                  <div className="font-semibold text-slate-200">Chronicle & Multi-Run Lore</div>
+
+                  <div className={loreStage1Unlocked ? 'text-slate-300 leading-relaxed' : 'text-slate-600 flex items-center gap-1.5'}>
+                    {loreStage1Unlocked ? (
+                      activeEntry.loreStages[0]
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Encounter once to unlock Chapter I.</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className={loreStage2Unlocked ? 'text-slate-300 leading-relaxed border-t border-slate-800/70 pt-2' : 'text-slate-600 flex items-center gap-1.5 border-t border-slate-800/70 pt-2'}>
+                    {loreStage2Unlocked ? (
+                      activeEntry.loreStages[1]
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Slay 3 or complete 1 run to unlock Chapter II.</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className={loreStage3Unlocked ? 'text-amber-200/90 leading-relaxed border-t border-slate-800/70 pt-2' : 'text-slate-600 flex items-center gap-1.5 border-t border-slate-800/70 pt-2'}>
+                    {loreStage3Unlocked ? (
+                      activeEntry.loreStages[2]
+                    ) : (
+                      <>
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>Slay 5 or complete 2 runs to uncover Deep Legacy Truth.</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'skills' && (
+            <div className="space-y-4">
+              <div className="text-xs text-slate-300">
+                Current Calling: <span className="text-amber-300 font-semibold">{hud.primarySkillRank} {hud.profession.name}</span> · Higher ranks boost movement stride, combat power, and rank-up gold rewards.
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {(Object.keys(hud.skills) as SkillKey[]).map((k) => {
+                  const s = hud.skills[k];
+                  const rank = getSkillRankInfo(s.level);
+                  const pct = Math.min(100, Math.round((s.xp / s.nextXp) * 100));
+                  const isPrimary = k === hud.profession.primarySkill;
+                  return (
+                    <div
+                      key={k}
+                      className={`p-3 rounded-lg border ${
+                        isPrimary ? 'bg-slate-800/80 border-amber-500/60' : 'bg-slate-900 border-slate-800'
+                      }`}
+                    >
+                      <div className="flex justify-between items-baseline text-xs">
+                        <span className="capitalize font-semibold text-slate-100">{k}</span>
+                        <span className="font-mono tabular-nums text-amber-300">Lv.{s.level}</span>
+                      </div>
+                      <div className="text-[11px] mt-0.5 font-medium" style={{ color: rank.color }}>
+                        {rank.title}
+                        {rank.nextRankTitle ? ` · Next: ${rank.nextRankTitle} Lv.${rank.nextRankLevel}` : ' · Pinnacle'}
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-950 rounded-full mt-2 overflow-hidden">
+                        <div className="h-full bg-amber-500" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-1">
+                        {s.xp} / {s.nextXp} XP
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -175,7 +398,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                     >
                       <div className="flex justify-between text-xs font-semibold">
                         <span style={{ color: def.color }}>{def.name}</span>
-                        <span className="font-mono-num text-slate-300">x{stack.qty}</span>
+                        <span className="font-mono tabular-nums text-slate-300">x{stack.qty}</span>
                       </div>
                       <div className="text-[11px] text-slate-400 mt-1">{def.description}</div>
                     </button>
@@ -206,7 +429,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                 <div>
                   <div className="font-semibold text-slate-200">Conclude Life & Pass Legacy</div>
                   <div className="text-slate-400 mt-0.5">
-                    Commit your current crafts, food reserves, chronicle, and discoveries to the world and begin a new profession.
+                    Commit your current crafts, food reserves, Bestiary records, and discoveries to the world and begin a new profession.
                   </div>
                 </div>
                 <button

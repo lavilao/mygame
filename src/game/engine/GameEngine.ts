@@ -8,18 +8,23 @@ import {
 } from '../data/maps';
 import { createInitialNPCRuntimeStates, getNPCDef, NPCS } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
+import { isWeaknessHit } from '../data/bestiary';
 import {
   describeActiveLegacyModifiers,
   loadLegacy,
+  logBestiaryEvent,
   recordRunIntoLegacy,
 } from '../systems/legacy';
+import { getSkillRankInfo } from '../systems/ranks';
 import {
   ActivePanelType,
   AmbientObject,
   CharacterAppearance,
   CropPlot,
+  DashGhost,
   DestructibleNode,
   EnemyEntity,
+  EnemyKind,
   FloatingText,
   HUDSnapshot,
   InvasionPhase,
@@ -33,6 +38,7 @@ import {
   SkillProgress,
   TileKind,
   WeatherType,
+  WorldLootDrop,
   WorldRuntimeState,
   ZoneId,
 } from '../types';
@@ -86,6 +92,8 @@ export class GameEngine {
 
   private particles: Particle[] = [];
   private projectiles: ProjectileEntity[] = [];
+  private lootDrops: WorldLootDrop[] = [];
+  private dashGhosts: DashGhost[] = [];
   private floatingTexts: FloatingText[] = [];
   private toasts: { id: number; text: string; tone: 'info' | 'warn' | 'good' | 'danger'; ttl: number }[] = [];
   private nextId = 1;
@@ -99,6 +107,16 @@ export class GameEngine {
   private minuteAccumulator = 0;
   private visualHour = 7;
   private nearbyPrompt: string | null = null;
+
+  private dashTimer = 0;
+  private dashCooldown = 0;
+  private dashVx = 0;
+  private dashVy = 0;
+  private dashGhostAccum = 0;
+  private comboCount = 0;
+  private comboTimer = 0;
+  private readonly comboMaxTimer = 5.5;
+  private encounteredInSession = new Set<string>();
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
@@ -249,8 +267,15 @@ export class GameEngine {
     this.spawnEnemiesForPhase(1);
     this.particles = [];
     this.projectiles = [];
+    this.lootDrops = [];
+    this.dashGhosts = [];
     this.floatingTexts = [];
     this.toasts = [];
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.dashTimer = 0;
+    this.dashCooldown = 0;
+    this.encounteredInSession.clear();
 
     this.camX = this.player.x * TILE_SIZE;
     this.camY = this.player.y * TILE_SIZE;
@@ -287,7 +312,14 @@ export class GameEngine {
       this.ambientObjects = saved.ambientObjects || createInitialAmbientObjects();
       this.enemies = saved.enemies || [];
       this.projectiles = [];
+      this.lootDrops = [];
+      this.dashGhosts = [];
       this.particles = [];
+      this.comboCount = 0;
+      this.comboTimer = 0;
+      this.dashTimer = 0;
+      this.dashCooldown = 0;
+      this.encounteredInSession.clear();
       this.camX = this.player.x * TILE_SIZE;
       this.camY = this.player.y * TILE_SIZE;
       this.visualHour = this.world.hour + this.world.minute / 60;
@@ -361,6 +393,8 @@ export class GameEngine {
     if (!wasHeld) {
       if (k === ' ' || k === 'e') {
         this.performPrimaryAction();
+      } else if (k === 'shift') {
+        this.performDash();
       } else if (k === 'f') {
         this.activateCheatSkill();
       } else if (k === 't') {
@@ -417,68 +451,105 @@ export class GameEngine {
     if (this.player.invulnTimer > 0) this.player.invulnTimer -= dt;
     if (this.player.hitFlash > 0) this.player.hitFlash -= dt;
     if (this.shakeMag > 0) this.shakeMag = Math.max(0, this.shakeMag - dt * 28);
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
-    // 1. Player Movement
-    let moveX = 0;
-    let moveY = 0;
-    if (this.heldKeys.has('w') || this.heldKeys.has('arrowup')) moveY -= 1;
-    if (this.heldKeys.has('s') || this.heldKeys.has('arrowdown')) moveY += 1;
-    if (this.heldKeys.has('a') || this.heldKeys.has('arrowleft')) moveX -= 1;
-    if (this.heldKeys.has('d') || this.heldKeys.has('arrowright')) moveX += 1;
-
-    if (moveX !== 0 || moveY !== 0) {
-      const len = Math.hypot(moveX, moveY);
-      moveX /= len;
-      moveY /= len;
-
-      if (Math.abs(moveX) > Math.abs(moveY)) {
-        this.player.facing = moveX > 0 ? 'right' : 'left';
-      } else {
-        this.player.facing = moveY > 0 ? 'down' : 'up';
+    if (this.comboCount > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.comboCount = 0;
+        this.comboTimer = 0;
       }
+    }
 
-      const baseSpeed = this.player.isStealthed ? 7.2 : 5.1; // tiles per second
-      const speed = baseSpeed * this.getWeatherSpeedMultiplier();
-      const nextX = this.player.x + moveX * speed * dt;
-      const nextY = this.player.y + moveY * speed * dt;
-
+    // 1. Player Movement (Dash override or smooth directional stride)
+    if (this.dashTimer > 0) {
+      this.dashTimer = Math.max(0, this.dashTimer - dt);
+      const nextX = this.player.x + this.dashVx * dt;
+      const nextY = this.player.y + this.dashVy * dt;
       if (this.isPositionWalkable(this.player.zone, nextX, this.player.y)) {
         this.player.x = nextX;
       }
       if (this.isPositionWalkable(this.player.zone, this.player.x, nextY)) {
         this.player.y = nextY;
       }
-
-      this.player.walkFrame += dt * 16;
-      const surface = this.getPlayerSurface();
-      soundEngine.updateSurface(surface);
-
-      this.stepSoundTimer -= dt;
-      if (this.stepSoundTimer <= 0) {
-        soundEngine.playSurfaceStep(surface, { stealthed: this.player.isStealthed });
-        this.stepSoundTimer = this.player.isStealthed ? 0.21 : 0.27;
-
-        // Subtle surface-matched footprint dust/droplet particle
-        if (!this.player.isStealthed && surface !== 'stone' && surface !== 'wood') {
-          const stepCol =
-            surface === 'wet_soil' || surface === 'water' ? '#38bdf8' :
-            surface === 'abyss' ? '#c084fc' :
-            surface === 'grass' ? '#4ade80' :
-            surface === 'soil' ? '#78350f' : '#d6b68c';
-          this.particles.push({
-            x: this.player.x * TILE_SIZE + 21 + (Math.random() - 0.5) * 8,
-            y: this.player.y * TILE_SIZE + 34,
-            vx: -moveX * 14 + (Math.random() - 0.5) * 10,
-            vy: -8 - Math.random() * 6,
-            size: 2.5,
-            color: stepCol,
-            life: 0.28,
-            maxLife: 0.28,
-          });
-        }
+      this.dashGhostAccum -= dt;
+      if (this.dashGhostAccum <= 0) {
+        this.dashGhostAccum = 0.032;
+        const prof = getProfessionById(this.player.professionId);
+        this.dashGhosts.push({
+          x: this.player.x,
+          y: this.player.y,
+          color: this.comboCount >= 6 ? '#fde047' : prof.accentColor,
+          life: 0.22,
+          maxLife: 0.22,
+        });
       }
-
       this.checkPortals();
+    } else {
+      let moveX = 0;
+      let moveY = 0;
+      if (this.heldKeys.has('w') || this.heldKeys.has('arrowup')) moveY -= 1;
+      if (this.heldKeys.has('s') || this.heldKeys.has('arrowdown')) moveY += 1;
+      if (this.heldKeys.has('a') || this.heldKeys.has('arrowleft')) moveX -= 1;
+      if (this.heldKeys.has('d') || this.heldKeys.has('arrowright')) moveX += 1;
+
+      if (moveX !== 0 || moveY !== 0) {
+        const len = Math.hypot(moveX, moveY);
+        moveX /= len;
+        moveY /= len;
+
+        if (Math.abs(moveX) > Math.abs(moveY)) {
+          this.player.facing = moveX > 0 ? 'right' : 'left';
+        } else {
+          this.player.facing = moveY > 0 ? 'down' : 'up';
+        }
+
+        const prof = getProfessionById(this.player.professionId);
+        const rankBonus = getSkillRankInfo(this.player.skills[prof.primarySkill].level).powerBonus;
+        const comboBonus = this.getComboBonuses();
+        const baseSpeed = (this.player.isStealthed ? 7.2 : 5.1) * (1 + rankBonus * 0.015);
+        const speed = baseSpeed * this.getWeatherSpeedMultiplier() * comboBonus.speedMult;
+        const nextX = this.player.x + moveX * speed * dt;
+        const nextY = this.player.y + moveY * speed * dt;
+
+        if (this.isPositionWalkable(this.player.zone, nextX, this.player.y)) {
+          this.player.x = nextX;
+        }
+        if (this.isPositionWalkable(this.player.zone, this.player.x, nextY)) {
+          this.player.y = nextY;
+        }
+
+        this.player.walkFrame += dt * 16;
+        const surface = this.getPlayerSurface();
+        soundEngine.updateSurface(surface);
+
+        this.stepSoundTimer -= dt;
+        if (this.stepSoundTimer <= 0) {
+          soundEngine.playSurfaceStep(surface, { stealthed: this.player.isStealthed });
+          this.stepSoundTimer = (this.player.isStealthed ? 0.21 : 0.27) / comboBonus.speedMult;
+
+          // Subtle surface-matched footprint dust/droplet particle
+          if (!this.player.isStealthed && surface !== 'stone' && surface !== 'wood') {
+            const stepCol =
+              surface === 'wet_soil' || surface === 'water' ? '#38bdf8' :
+              surface === 'abyss' ? '#c084fc' :
+              surface === 'grass' ? '#4ade80' :
+              surface === 'soil' ? '#78350f' : '#d6b68c';
+            this.particles.push({
+              x: this.player.x * TILE_SIZE + 21 + (Math.random() - 0.5) * 8,
+              y: this.player.y * TILE_SIZE + 34,
+              vx: -moveX * 14 + (Math.random() - 0.5) * 10,
+              vy: -8 - Math.random() * 6,
+              size: 2.5,
+              color: stepCol,
+              life: 0.28,
+              maxLife: 0.28,
+            });
+          }
+        }
+
+        this.checkPortals();
+      }
     }
 
     // 2. Camera smooth follow
@@ -534,9 +605,16 @@ export class GameEngine {
     // 5c. Interactive Ambient Objects (proximity + gentle decay)
     this.updateAmbientObjects(dt);
 
-    // 6. Destructible hit flash decay
+    // 6. Destructible hit flash decay & Magnetic Loot Drops
     for (const d of this.destructibles) {
       if (d.hitFlash > 0) d.hitFlash -= dt;
+    }
+
+    this.updateLootDrops(dt);
+
+    for (let i = this.dashGhosts.length - 1; i >= 0; i--) {
+      this.dashGhosts[i].life -= dt;
+      if (this.dashGhosts[i].life <= 0) this.dashGhosts.splice(i, 1);
     }
 
     // 7. Particles & Floating Texts
@@ -612,6 +690,8 @@ export class GameEngine {
       ambientObjects: this.ambientObjects,
       enemies: this.enemies,
       projectiles: this.projectiles,
+      lootDrops: this.lootDrops,
+      dashGhosts: this.dashGhosts,
       particles: this.particles,
       floatingTexts: this.floatingTexts,
       camX: this.camX,
@@ -620,6 +700,7 @@ export class GameEngine {
       shakeY,
       timeSec: this.elapsedSec,
       visualHour: this.visualHour,
+      comboCount: this.comboCount,
       nearbyLabel: this.nearbyPrompt,
     });
   }
@@ -767,6 +848,8 @@ export class GameEngine {
     this.player.x = x;
     this.player.y = y;
     this.projectiles = [];
+    this.lootDrops = [];
+    this.dashGhosts = [];
     this.particles = [];
     this.camX = x * TILE_SIZE;
     this.camY = y * TILE_SIZE;
@@ -774,6 +857,7 @@ export class GameEngine {
       this.world.discoveredZones.push(zone);
       this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, 15);
     }
+    this.replenishFrontierDemons(zone);
     soundEngine.playUiClick();
     this.pushToast(`Entered ${WORLD_MAPS[zone].name}`, 'info');
     this.emitHud();
@@ -881,39 +965,48 @@ export class GameEngine {
     const weapon = getItem(this.player.equippedWeaponId);
     const buffAtk = this.player.activeBuff ? this.player.activeBuff.attackBonus : 0;
     const combatLvl = this.player.skills.combat.level;
-    const baseDmg = (weapon.attackBonus || 6) + buffAtk + Math.floor(combatLvl * 1.4);
+    const rankPower = getSkillRankInfo(this.player.skills[getProfessionById(profId).primarySkill].level).powerBonus;
+    const comboBonuses = this.getComboBonuses();
+    const baseDmg = (weapon.attackBonus || 6) + buffAtk + Math.floor(combatLvl * 1.4) + Math.floor(rankPower * 0.6);
     const wasStealthed = this.player.isStealthed;
 
     for (const enemy of this.enemies) {
       if (enemy.zone !== this.player.zone || enemy.hp <= 0) continue;
       if (Math.hypot(enemy.x - hitX, enemy.y - hitY) < hitRadius || Math.hypot(enemy.x - px, enemy.y - py) < 1.35) {
         hitAnyEnemy = true;
+        this.recordEnemyEncounter(enemy);
         this.player.isStealthed = false;
         const crit = profId === 'rogue' && wasStealthed ? 2 : 1;
+        const weak = isWeaknessHit(enemy.kind, profId, this.player.equippedWeaponId);
         const profBonus = profId === 'hero' ? 3 : profId === 'blacksmith' ? 2 : 0;
-        const dmg = Math.max(2, (baseDmg + profBonus) * crit);
+        const rawDmg = (baseDmg + profBonus) * crit * comboBonuses.dmgMult * (weak ? 1.55 : 1);
+        const dmg = Math.max(2, Math.round(rawDmg));
         enemy.hp -= dmg;
         enemy.hitFlash = 0.16;
         const kAngle = Math.atan2(enemy.y - py, enemy.x - px);
         const knock = profId === 'blacksmith' || profId === 'hero' ? 0.65 : 0.4;
         enemy.x += Math.cos(kAngle) * knock;
         enemy.y += Math.sin(kAngle) * knock;
-        this.hitstopTimer = profId === 'blacksmith' ? 0.06 : 0.045;
-        this.shakeMag = profId === 'blacksmith' || crit > 1 ? 8 : 5;
-        soundEngine.playHit(enemy.hp <= 0);
+        this.hitstopTimer = weak || profId === 'blacksmith' ? 0.065 : 0.045;
+        this.shakeMag = weak || profId === 'blacksmith' || crit > 1 ? 8 : 5;
+
+        this.registerComboHit(weak || crit > 1 ? 2 : 1);
+        if (weak) soundEngine.playWeaknessCrit();
+        else soundEngine.playHit(enemy.hp <= 0);
+
         this.spawnParticles(
           enemy.x * TILE_SIZE + 21,
           enemy.y * TILE_SIZE + 21,
-          profId === 'blacksmith' ? '#fbbf24' : crit > 1 ? '#e11d48' : '#f43f5e',
-          10
+          weak ? '#fde047' : profId === 'blacksmith' ? '#fbbf24' : crit > 1 ? '#e11d48' : '#f43f5e',
+          weak ? 14 : 10
         );
         this.spawnFloatingText(
           enemy.x * TILE_SIZE + 21,
           enemy.y * TILE_SIZE,
-          crit > 1 ? `CRIT -${dmg}!` : `-${dmg}`,
-          crit > 1 ? '#fde047' : '#fda4af'
+          weak ? `WEAKNESS -${dmg}!` : crit > 1 ? `CRIT -${dmg}!` : `-${dmg}`,
+          weak || crit > 1 ? '#fde047' : '#fda4af'
         );
-        this.grantSkillXp('combat', 14);
+        this.grantSkillXp('combat', weak ? 20 : 14);
 
         if (enemy.hp <= 0) {
           this.onEnemyDefeated(enemy);
@@ -1068,10 +1161,12 @@ export class GameEngine {
     const isWood = node.kind.startsWith('tree');
     const isOre = node.kind.startsWith('ore');
 
-    let power = 12;
-    if (isWood && this.player.professionId === 'lumberjack') power += 10;
-    if (isOre && this.player.professionId === 'miner') power += 10;
-    if (sweet) power = Math.floor(power * 1.8);
+    const comboBonuses = this.getComboBonuses();
+    let power = Math.round((12 + (isWood && this.player.professionId === 'lumberjack' ? 10 : 0) + (isOre && this.player.professionId === 'miner' ? 10 : 0)) * comboBonuses.dmgMult);
+    if (sweet) {
+      power = Math.floor(power * 1.8);
+      this.registerComboHit(1);
+    }
 
     node.hp -= power;
     node.hitFlash = 0.14;
@@ -1084,7 +1179,7 @@ export class GameEngine {
 
     const cx = node.x * TILE_SIZE + 21;
     const cy = node.y * TILE_SIZE + 21;
-    this.spawnParticles(cx, cy, isWood ? '#4ade80' : isOre ? '#94a3b8' : '#60a5fa', 6);
+    this.spawnParticles(cx, cy, isWood ? '#4ade80' : isOre ? '#94a3b8' : '#60a5fa', sweet ? 10 : 6);
     this.spawnFloatingText(cx, cy - 10, sweet ? `SWEET -${power}!` : `-${power}`, sweet ? '#fde047' : '#e2e8f0');
 
     if (node.hp <= 0) {
@@ -1561,9 +1656,11 @@ export class GameEngine {
         this.world.marketMultiplier > 1.2 ? 'Supply Routes Strained' : 'Steady Market';
     }
 
-    // Demon threat pressure
+    // Demon threat pressure & natural scout replenishment
     const threatStep = this.legacy.abyssSealed ? 0.45 : 0.75;
     this.world.demonThreat = Math.min(100, Number((this.world.demonThreat + threatStep).toFixed(1)));
+    this.replenishFrontierDemons('forest');
+    this.replenishFrontierDemons('mine');
 
     // Day 365 Climax Check!
     if (this.world.day >= 365 && !this.world.runEnded) {
@@ -1680,6 +1777,7 @@ export class GameEngine {
         }
         if (dist < aggroRange) {
           e.state = 'chase';
+          this.recordEnemyEncounter(e);
         }
       } else if (e.state === 'chase') {
         if (dist > aggroRange * 1.45) {
@@ -1760,32 +1858,44 @@ export class GameEngine {
         if (e.zone !== p.zone || e.hp <= 0) continue;
         if (Math.hypot(e.x - p.x, e.y - p.y) < 0.95) {
           hit = true;
+          const comboMult = this.getComboBonuses().dmgMult;
           const isSplash = p.kind === 'alchemy_flask' || p.kind === 'qi_crescent';
+          let anyWeak = false;
           if (isSplash) {
             for (const other of this.enemies) {
               if (other.zone === p.zone && other.hp > 0 && Math.hypot(other.x - p.x, other.y - p.y) < 2.1) {
-                other.hp -= p.damage;
+                this.recordEnemyEncounter(other);
+                const weak = isWeaknessHit(other.kind, this.player.professionId, this.player.equippedWeaponId);
+                if (weak) anyWeak = true;
+                const finalDmg = Math.max(2, Math.round(p.damage * comboMult * (weak ? 1.5 : 1)));
+                other.hp -= finalDmg;
                 other.hitFlash = 0.16;
-                this.spawnFloatingText(other.x * TILE_SIZE + 21, other.y * TILE_SIZE, `-${p.damage}`, p.color);
+                this.spawnFloatingText(other.x * TILE_SIZE + 21, other.y * TILE_SIZE, weak ? `WEAK -${finalDmg}!` : `-${finalDmg}`, weak ? '#fde047' : p.color);
                 if (other.hp <= 0) this.onEnemyDefeated(other);
               }
             }
           } else {
-            e.hp -= p.damage;
+            this.recordEnemyEncounter(e);
+            const weak = isWeaknessHit(e.kind, this.player.professionId, this.player.equippedWeaponId);
+            anyWeak = weak;
+            const finalDmg = Math.max(2, Math.round(p.damage * comboMult * (weak ? 1.55 : 1)));
+            e.hp -= finalDmg;
             e.hitFlash = 0.16;
-            this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE, `-${p.damage}`, p.color);
+            this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE, weak ? `WEAKNESS -${finalDmg}!` : `-${finalDmg}`, weak ? '#fde047' : p.color);
             if (e.hp <= 0) this.onEnemyDefeated(e);
           }
 
-          soundEngine.playHit(e.hp <= 0);
-          this.shakeMag = 4;
-          this.spawnParticles(p.x * TILE_SIZE + 21, p.y * TILE_SIZE + 21, p.color, 10);
+          this.registerComboHit(anyWeak ? 2 : 1);
+          if (anyWeak) soundEngine.playWeaknessCrit();
+          else soundEngine.playHit(e.hp <= 0);
+          this.shakeMag = anyWeak ? 6 : 4;
+          this.spawnParticles(p.x * TILE_SIZE + 21, p.y * TILE_SIZE + 21, anyWeak ? '#fde047' : p.color, anyWeak ? 14 : 10);
           this.grantSkillXp(
             p.kind === 'arcane_bolt' ? 'arcana' :
             p.kind === 'qi_crescent' ? 'cultivation' :
             p.kind === 'alchemy_flask' ? 'alchemy' :
             p.kind === 'sonic_note' ? 'lore' : 'combat',
-            12
+            anyWeak ? 18 : 12
           );
           this.emitHud();
           break;
@@ -2042,6 +2152,10 @@ export class GameEngine {
     this.player.invulnTimer = 0.65;
     this.player.hitFlash = 0.18;
     this.shakeMag = 8;
+    if (this.comboCount > 0) {
+      this.comboCount = Math.floor(this.comboCount / 2);
+      if (this.comboCount === 0) this.comboTimer = 0;
+    }
     if (this.player.professionId === 'soldier') {
       this.player.trauma = Math.min(100, this.player.trauma + 6);
     }
@@ -2056,11 +2170,34 @@ export class GameEngine {
   }
 
   private onEnemyDefeated(enemy: EnemyEntity) {
-    this.player.gold += enemy.kind === 'demon_king' ? 300 : 18;
-    this.addItem('demon_ichor', enemy.kind === 'demon_king' ? 5 : 1);
+    const res = logBestiaryEvent(this.legacy, enemy.kind, this.world.day, true);
+    this.legacy = res.next;
+
     this.world.demonThreat = Math.max(0, this.world.demonThreat - 4);
     soundEngine.playCoin();
-    this.pushToast(`Defeated ${enemy.name}! (+Demon Essence)`, 'good');
+
+    // Pop out magnetized glowing loot drops on the world floor!
+    const goldReward = enemy.kind === 'demon_king' ? 300 : enemy.kind === 'demon_vanguard' ? 34 : enemy.kind === 'abyss_golem' ? 28 : 18;
+    this.spawnLootDrop(enemy.zone, enemy.x - 0.25, enemy.y, 'gold', undefined, goldReward, '#fde047', `+${goldReward}g`);
+    this.spawnLootDrop(
+      enemy.zone,
+      enemy.x + 0.25,
+      enemy.y,
+      'item',
+      'demon_ichor',
+      enemy.kind === 'demon_king' ? 5 : 1,
+      '#e879f9',
+      'Demon Essence'
+    );
+    if (enemy.kind === 'corrupted_ent') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'spirit_wood', 1, '#34d399', 'Spirit Wood');
+    } else if (enemy.kind === 'abyss_golem') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'abyssal_ore', 1, '#818cf8', 'Abyssal Ore');
+    } else if (enemy.kind === 'shadow_stalker') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'mana_crystal', 1, '#60a5fa', 'Mana Shard');
+    }
+
+    this.pushToast(`Defeated ${enemy.name}! Collect drops & Bestiary updated.`, 'good');
 
     if (enemy.kind === 'demon_king') {
       this.world.demonKingDefeated = true;
@@ -2068,6 +2205,204 @@ export class GameEngine {
         'VICTORY_SLAYER',
         `On Day ${this.world.day}, you shattered Malakor at the Frontier Gate and saved Walls of Hope!`
       );
+    }
+  }
+
+  public performDash() {
+    if (!this.player || this.world.runEnded) return;
+    if (this.dashCooldown > 0 || this.dashTimer > 0) return;
+
+    const freeDash = this.comboCount >= 6;
+    if (!freeDash && this.player.stamina < 6) {
+      this.pushToast('Low stamina for dash! Build 6x Combo for free dashes.', 'warn');
+      return;
+    }
+    if (!freeDash) {
+      this.player.stamina = Math.max(0, this.player.stamina - 6);
+    }
+
+    let dx = 0;
+    let dy = 0;
+    if (this.heldKeys.has('w') || this.heldKeys.has('arrowup')) dy -= 1;
+    if (this.heldKeys.has('s') || this.heldKeys.has('arrowdown')) dy += 1;
+    if (this.heldKeys.has('a') || this.heldKeys.has('arrowleft')) dx -= 1;
+    if (this.heldKeys.has('d') || this.heldKeys.has('arrowright')) dx += 1;
+
+    if (dx === 0 && dy === 0) {
+      if (this.player.facing === 'right') dx = 1;
+      else if (this.player.facing === 'left') dx = -1;
+      else if (this.player.facing === 'up') dy = -1;
+      else dy = 1;
+    } else {
+      const len = Math.hypot(dx, dy);
+      dx /= len;
+      dy /= len;
+    }
+
+    const dashSpeed = 15.5;
+    this.dashVx = dx * dashSpeed;
+    this.dashVy = dy * dashSpeed;
+    this.dashTimer = 0.16;
+    this.dashCooldown = freeDash ? 0.55 : 0.85;
+    this.dashGhostAccum = 0;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.28);
+
+    soundEngine.playDash();
+    this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 24, '#e2e8f0', 7);
+    this.emitHud();
+  }
+
+  private registerComboHit(steps: number = 1) {
+    this.comboCount += steps;
+    this.comboTimer = this.comboMaxTimer;
+    soundEngine.playComboChime(this.comboCount);
+
+    if (this.comboCount >= 12) {
+      this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 2);
+      if (this.comboCount % 3 === 0 && this.player.cheatCooldownHours > 0) {
+        this.player.cheatCooldownHours = Math.max(0, this.player.cheatCooldownHours - 1);
+        this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 20, 'SKILL CD -1H!', '#fde047');
+      }
+    } else if (this.comboCount >= 6 && this.comboCount % 4 === 0 && this.player.cheatCooldownHours > 0) {
+      this.player.cheatCooldownHours = Math.max(0, this.player.cheatCooldownHours - 1);
+      this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 20, 'SKILL CD -1H!', '#fb923c');
+    }
+  }
+
+  private getComboBonuses(): { tier: string; speedMult: number; dmgMult: number; xpMult: number; summary: string } {
+    if (this.comboCount >= 12) {
+      return {
+        tier: 'Master Flow',
+        speedMult: 1.3,
+        dmgMult: 1.38,
+        xpMult: 1.6,
+        summary: '+30% Spd · +38% Pwr · Free Dash · -CD',
+      };
+    }
+    if (this.comboCount >= 6) {
+      return {
+        tier: 'Fierce Tempo',
+        speedMult: 1.2,
+        dmgMult: 1.24,
+        xpMult: 1.35,
+        summary: '+20% Spd · +24% Pwr · Free Dash',
+      };
+    }
+    if (this.comboCount >= 3) {
+      return {
+        tier: 'Warmed Up',
+        speedMult: 1.1,
+        dmgMult: 1.12,
+        xpMult: 1.15,
+        summary: '+10% Spd · +12% Pwr',
+      };
+    }
+    return {
+      tier: 'Chain Started',
+      speedMult: 1.0,
+      dmgMult: 1.0,
+      xpMult: 1.0,
+      summary: 'Chain 3+ hits for buffs',
+    };
+  }
+
+  private recordEnemyEncounter(enemy: EnemyEntity) {
+    if (this.encounteredInSession.has(enemy.id)) return;
+    this.encounteredInSession.add(enemy.id);
+    const res = logBestiaryEvent(this.legacy, enemy.kind, this.world.day, false);
+    this.legacy = res.next;
+    if (res.isNewDiscovery) {
+      this.pushToast(`Bestiary Discovered: ${enemy.name}! Press [J] to inspect.`, 'good');
+    }
+  }
+
+  private spawnLootDrop(
+    zone: ZoneId,
+    x: number,
+    y: number,
+    kind: 'gold' | 'item',
+    itemId: string | undefined,
+    qty: number,
+    color: string,
+    label: string
+  ) {
+    this.lootDrops.push({
+      id: this.nextId++,
+      zone,
+      x: Math.max(1.5, Math.min(WORLD_MAPS[zone].width - 2.5, x)),
+      y: Math.max(1.5, Math.min(WORLD_MAPS[zone].height - 2.5, y)),
+      vz: 45 + Math.random() * 20,
+      zOffset: 4,
+      kind,
+      itemId,
+      qty,
+      color,
+      label,
+      age: 0,
+    });
+  }
+
+  private updateLootDrops(dt: number) {
+    for (let i = this.lootDrops.length - 1; i >= 0; i--) {
+      const d = this.lootDrops[i];
+      d.age += dt;
+      if (d.zOffset > 0 || d.vz > 0) {
+        d.zOffset += d.vz * dt;
+        d.vz -= 180 * dt;
+        if (d.zOffset <= 0) {
+          d.zOffset = 0;
+          d.vz = 0;
+        }
+      }
+      if (d.zone !== this.player.zone) continue;
+
+      const dx = this.player.x - d.x;
+      const dy = this.player.y - d.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 3.2 && d.age > 0.25) {
+        const pull = 7.5 * dt;
+        d.x += (dx / Math.max(0.01, dist)) * pull;
+        d.y += (dy / Math.max(0.01, dist)) * pull;
+      }
+      if (dist < 0.65 && d.age > 0.25) {
+        if (d.kind === 'gold') {
+          this.player.gold += d.qty;
+          soundEngine.playCoin();
+        } else if (d.itemId) {
+          this.addItem(d.itemId, d.qty);
+          soundEngine.playCoin();
+        }
+        this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 14, d.label, d.color);
+        this.lootDrops.splice(i, 1);
+        this.emitHud();
+      }
+    }
+  }
+
+  private replenishFrontierDemons(zone: ZoneId) {
+    if (zone !== 'forest' && zone !== 'mine' && zone !== 'tower') return;
+    const aliveInZone = this.enemies.filter((e) => e.zone === zone && e.hp > 0).length;
+    const targetCap = zone === 'forest' ? 2 + this.world.phase : zone === 'mine' ? 2 + Math.floor(this.world.phase / 2) : this.world.phase >= 2 ? 1 : 0;
+    if (aliveInZone >= targetCap) return;
+
+    const candidates: Array<{ x: number; y: number; kind: EnemyKind }> =
+      zone === 'forest'
+        ? [
+            { x: 16, y: 12, kind: 'imp' },
+            { x: 24, y: 11, kind: this.world.phase >= 2 ? 'shadow_stalker' : 'imp' },
+            { x: 26, y: 14, kind: this.world.phase >= 3 ? 'demon_vanguard' : 'corrupted_ent' },
+          ]
+        : zone === 'mine'
+        ? [
+            { x: 16, y: 10, kind: 'imp' },
+            { x: 20, y: 6, kind: 'abyss_golem' },
+          ]
+        : [{ x: 14, y: 15, kind: 'shadow_stalker' }];
+
+    const needed = targetCap - aliveInZone;
+    for (let i = 0; i < needed; i++) {
+      const pick = candidates[i % candidates.length];
+      this.spawnEnemyNear(pick.kind, zone, pick.x + (Math.random() - 0.5) * 1.5, pick.y + (Math.random() - 0.5) * 1.5);
     }
   }
 
@@ -2221,19 +2556,35 @@ export class GameEngine {
 
   public grantSkillXp(skill: SkillKey, amount: number) {
     const prog = this.player.skills[skill];
-    prog.xp += amount;
+    const prevRank = getSkillRankInfo(prog.level).title;
+    const gained = Math.max(1, Math.round(amount * this.getComboBonuses().xpMult));
+    prog.xp += gained;
     while (prog.xp >= prog.nextXp) {
       prog.xp -= prog.nextXp;
       prog.level += 1;
       prog.nextXp = Math.floor(prog.level * 65);
+      const nextRank = getSkillRankInfo(prog.level).title;
       soundEngine.playLevelUp();
-      this.spawnFloatingText(
-        this.player.x * TILE_SIZE + 21,
-        this.player.y * TILE_SIZE - 24,
-        `${skill.toUpperCase()} LV.${prog.level}!`,
-        '#fde047'
-      );
-      this.pushToast(`${skill.charAt(0).toUpperCase() + skill.slice(1)} reached Level ${prog.level}!`, 'good');
+      if (nextRank !== prevRank) {
+        this.player.gold += 25;
+        this.player.stamina = this.player.maxStamina;
+        this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#fde047', 16);
+        this.spawnFloatingText(
+          this.player.x * TILE_SIZE + 21,
+          this.player.y * TILE_SIZE - 28,
+          `RANK UP: ${nextRank.toUpperCase()}!`,
+          '#fde047'
+        );
+        this.pushToast(`${nextRank} ${skill.charAt(0).toUpperCase() + skill.slice(1)} unlocked! (+25g, Full Stamina)`, 'good');
+      } else {
+        this.spawnFloatingText(
+          this.player.x * TILE_SIZE + 21,
+          this.player.y * TILE_SIZE - 24,
+          `${skill.toUpperCase()} LV.${prog.level}!`,
+          '#fde047'
+        );
+        this.pushToast(`${skill.charAt(0).toUpperCase() + skill.slice(1)} reached Level ${prog.level}!`, 'good');
+      }
     }
   }
 
@@ -2282,6 +2633,7 @@ export class GameEngine {
       this.world.phase === 2 ? 'The Wind' :
       this.world.phase === 3 ? 'The Storm' : 'The End';
 
+    const combo = this.getComboBonuses();
     this.callbacks.onHudUpdate({
       day: this.world.day,
       hour: this.world.hour,
@@ -2314,14 +2666,23 @@ export class GameEngine {
       qiStage: this.player.qiStage,
       trauma: this.player.trauma,
       primarySkillLevel: skill.level,
+      primarySkillRank: getSkillRankInfo(skill.level).title,
       primarySkillXp: skill.xp,
       primarySkillNextXp: skill.nextXp,
+      comboCount: this.comboCount,
+      comboTimer: this.comboTimer,
+      comboMaxTimer: this.comboMaxTimer,
+      comboTierLabel: combo.tier,
+      comboBonusLabel: combo.summary,
+      dashReady: this.dashCooldown <= 0,
       nearbyPrompt: this.nearbyPrompt,
       toasts: this.toasts.map((t) => ({ id: t.id, text: t.text, tone: t.tone })),
       inventory: this.player.inventory.map((s) => ({ ...s })),
       skills: { ...this.player.skills },
       discoveredZones: [...this.world.discoveredZones],
       legacyActiveNotes: describeActiveLegacyModifiers(this.legacy),
+      bestiary: { ...(this.legacy.bestiary || {}) },
+      runsCompleted: this.legacy.runsCompleted,
     });
   }
 }

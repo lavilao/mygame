@@ -11,6 +11,7 @@ interface GameHUDProps {
   onOpenJournal: () => void;
   onPause: () => void;
   onUseSkill: () => void;
+  onDash: () => void;
   onRest: () => void;
   onUseConsumable: (id: string) => void;
 }
@@ -23,6 +24,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenJournal,
   onPause,
   onUseSkill,
+  onDash,
   onRest,
   onUseConsumable,
 }) => {
@@ -101,8 +103,28 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         </div>
       </div>
 
-      {/* Bottom Row: Toasts (Left) + Nearby Prompt & Compact Player Strip (Center) */}
+      {/* Bottom Row: Combo Indicator + Nearby Prompt + Compact Player Strip */}
       <div className="flex flex-col items-center gap-2">
+        {/* Live Combo Flow Indicator */}
+        {hud.comboCount >= 1 && (
+          <div className="bg-[#0e1218]/92 border border-amber-500/70 rounded-lg px-3.5 py-1.5 shadow-lg min-w-[210px]">
+            <div className="flex items-center justify-between gap-3 text-xs font-mono tabular-nums">
+              <span className={hud.comboCount >= 12 ? 'text-amber-300 font-bold' : hud.comboCount >= 6 ? 'text-orange-300 font-bold' : 'text-slate-100 font-semibold'}>
+                {hud.comboCount}x {hud.comboTierLabel}
+              </span>
+              <span className="text-[11px] text-emerald-300">{hud.comboBonusLabel}</span>
+            </div>
+            <div className="w-full h-1 bg-slate-900 rounded-full mt-1 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-100 ${
+                  hud.comboCount >= 12 ? 'bg-amber-400' : hud.comboCount >= 6 ? 'bg-orange-400' : 'bg-emerald-400'
+                }`}
+                style={{ width: `${Math.min(100, Math.round((hud.comboTimer / Math.max(0.1, hud.comboMaxTimer)) * 100))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Nearby Interaction Prompt */}
         {hud.nearbyPrompt && (
           <div className="bg-[#0e1218]/95 border border-amber-500/60 px-3.5 py-1.5 rounded-md text-xs font-medium text-amber-200 shadow-md">
@@ -133,10 +155,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           {/* Center Status & Hotbar */}
           <div className="pointer-events-auto mx-auto bg-[#0e1218]/92 border border-slate-700/80 rounded-lg px-4 py-2.5 flex flex-wrap items-center gap-4 shadow-xl">
-            <div className="flex items-center gap-3 text-xs font-mono-num">
+            <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
               <div>
-                <div className="text-[11px] text-slate-400">
-                  {hud.appearance.name} · {hud.profession.name} Lv.{hud.primarySkillLevel}
+                <div className="text-[11px] text-slate-300 flex items-center gap-2">
+                  <span>
+                    {hud.appearance.name} · {hud.primarySkillRank} {hud.profession.name} Lv.{hud.primarySkillLevel}
+                  </span>
                 </div>
                 <div className="flex items-center gap-3 mt-0.5">
                   <span className="text-rose-300 font-semibold">
@@ -155,6 +179,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <span className="text-rose-400 font-semibold">Trauma {hud.trauma}%</span>
                   )}
                 </div>
+                <div className="w-full h-1 bg-slate-900 rounded-full mt-1.5 overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400/90"
+                    style={{ width: `${Math.min(100, Math.round((hud.primarySkillXp / Math.max(1, hud.primarySkillNextXp)) * 100))}%` }}
+                  />
+                </div>
               </div>
             </div>
 
@@ -162,12 +192,25 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
             <div className="flex items-center gap-1.5">
               <button
+                onClick={onDash}
+                disabled={!hud.dashReady}
+                title="Dodge Dash (Shift)"
+                className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  hud.dashReady
+                    ? 'bg-slate-800 hover:bg-slate-700 text-sky-200 border border-slate-700'
+                    : 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
+                }`}
+              >
+                [Shift] Dash
+              </button>
+
+              <button
                 onClick={onUseSkill}
                 disabled={!hud.cheatReady}
                 title={hud.profession.cheatSkillDesc}
                 className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   hud.cheatReady
-                    ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
+                    ? 'bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold'
                     : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                 }`}
               >
@@ -187,7 +230,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   key={c.id}
                   onClick={() => onUseConsumable(c.id)}
                   title={`Use ${getItem(c.id).name}`}
-                  className="px-2.5 py-1.5 rounded text-xs bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono-num whitespace-nowrap shrink-0 cursor-pointer"
+                  className="px-2.5 py-1.5 rounded text-xs bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   [{idx + 1}] {getItem(c.id).name.split(' ')[0]} x{c.qty}
                 </button>

@@ -200,6 +200,22 @@ class SoundEngine {
     });
   }
 
+  public playDash() {
+    this.playFilteredNoise(0.11, 'bandpass', 1100, 1.5, 0.06);
+    this.playTone(320, 0.1, 'sine', 0.05, 160);
+  }
+
+  public playWeaknessCrit() {
+    this.playTone(740, 0.1, 'triangle', 0.09, 1180);
+    this.playTone(1180, 0.14, 'sine', 0.07, 1560, 0.04);
+  }
+
+  public playComboChime(combo: number) {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
+    const freq = scale[Math.min(scale.length - 1, Math.max(0, combo - 1))];
+    this.playTone(freq, 0.09, 'sine', 0.045, freq * 1.06);
+  }
+
   public playStep() {
     this.playSurfaceStep(this.currentSurface);
   }

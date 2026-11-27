@@ -3,6 +3,7 @@ import { getProfessionById } from '../data/professions';
 import {
   AmbientObject,
   CropPlot,
+  DashGhost,
   DestructibleNode,
   EnemyEntity,
   FloatingText,
@@ -11,6 +12,7 @@ import {
   PlayerRuntimeState,
   ProjectileEntity,
   TileKind,
+  WorldLootDrop,
   WorldRuntimeState,
   ZoneId,
   ZoneMap,
@@ -51,6 +53,8 @@ export interface RenderContextData {
   ambientObjects: AmbientObject[];
   enemies: EnemyEntity[];
   projectiles: ProjectileEntity[];
+  lootDrops: WorldLootDrop[];
+  dashGhosts: DashGhost[];
   particles: Particle[];
   floatingTexts: FloatingText[];
   camX: number;
@@ -59,6 +63,7 @@ export interface RenderContextData {
   shakeY: number;
   timeSec: number;
   visualHour?: number;
+  comboCount: number;
   nearbyLabel: string | null;
 }
 
@@ -220,6 +225,35 @@ export function renderGameWorld(
     }
 
     drawDestructible(ctx, node, px, py, timeSec, lightSources);
+
+    // Visual Sweet-Spot timing ring when standing near harvestable resource!
+    if (Math.hypot(node.x - player.x, node.y - player.y) < 2.2) {
+      const ncx = px + TILE_SIZE / 2;
+      const ncy = py + TILE_SIZE / 2;
+      const phase = (timeSec * 1.4) % 1;
+      const isSweet = Math.abs(phase - node.sweetSpotAngle) < 0.24;
+      ctx.save();
+      ctx.strokeStyle = isSweet ? 'rgba(253, 224, 71, 0.95)' : 'rgba(226, 232, 240, 0.35)';
+      ctx.lineWidth = isSweet ? 3 : 1.5;
+      ctx.beginPath();
+      ctx.arc(ncx, ncy + 3, 21, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating sweet-spot indicator dot
+      const dotAng = phase * Math.PI * 2 - Math.PI / 2;
+      const targetAng = node.sweetSpotAngle * Math.PI * 2 - Math.PI / 2;
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(ncx, ncy + 3, 21, targetAng - 0.5, targetAng + 0.5);
+      ctx.stroke();
+
+      ctx.fillStyle = isSweet ? '#fef08a' : '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(ncx + Math.cos(dotAng) * 21, ncy + 3 + Math.sin(dotAng) * 21, isSweet ? 4 : 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // 5b. Interactive Ambient Objects (Lamps, Braziers, Swaying Trees, Chimes, Banners, Obelisks, Flowers)
@@ -302,10 +336,78 @@ export function renderGameWorld(
     }
   }
 
-  // 8. Player (Distinct Class Silhouette, Gear & Tool!)
+  // 7b. Magnetic Ground Loot Drops
+  for (const drop of data.lootDrops) {
+    if (drop.zone !== map.id) continue;
+    const lx = drop.x * TILE_SIZE + TILE_SIZE / 2;
+    const ly = drop.y * TILE_SIZE + TILE_SIZE / 2 - drop.zOffset;
+    if (ascii) {
+      ctx.fillStyle = drop.color;
+      ctx.fillText(drop.kind === 'gold' ? '$' : '*', lx, ly);
+      continue;
+    }
+    const pulse = 0.75 + Math.sin(timeSec * 6 + drop.id) * 0.25;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(lx, drop.y * TILE_SIZE + TILE_SIZE / 2 + 8, 6, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = drop.color;
+    ctx.globalAlpha = 0.28 * pulse;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = drop.color;
+    ctx.beginPath();
+    if (drop.kind === 'gold') {
+      ctx.arc(lx, ly, 5.2, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(lx, ly - 6);
+      ctx.lineTo(lx + 5, ly);
+      ctx.lineTo(lx, ly + 6);
+      ctx.lineTo(lx - 5, ly);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // 8. Dash Ghosts & Player (Distinct Class Silhouette, Gear, Combo Aura & Tool!)
   const prof = getProfessionById(player.professionId);
   const ppx = player.x * TILE_SIZE + TILE_SIZE / 2;
   const ppy = player.y * TILE_SIZE + TILE_SIZE / 2;
+
+  if (!ascii) {
+    for (const g of data.dashGhosts) {
+      const gx = g.x * TILE_SIZE + TILE_SIZE / 2;
+      const gy = g.y * TILE_SIZE + TILE_SIZE / 2;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (g.life / g.maxLife) * 0.45);
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy - 2, 10, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (data.comboCount >= 3) {
+      const auraColor =
+        data.comboCount >= 12 ? '#fde047' : data.comboCount >= 6 ? '#fb923c' : prof.accentColor;
+      const pulse = 1 + Math.sin(timeSec * 8) * 0.08;
+      ctx.save();
+      ctx.strokeStyle = auraColor;
+      ctx.globalAlpha = data.comboCount >= 12 ? 0.72 : 0.45;
+      ctx.lineWidth = data.comboCount >= 12 ? 2.8 : 2;
+      ctx.beginPath();
+      ctx.ellipse(ppx, ppy + 14, 18 * pulse, 7.5 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   if (ascii) {
     ctx.fillStyle = player.hitFlash > 0 ? '#ffffff' : prof.color;
@@ -402,10 +504,28 @@ export function renderGameWorld(
 
   ctx.restore();
 
-  // 13. Smooth Continuous Day-Night Transition, Dynamic Weather & Visibility
+  // 13. Smooth Continuous Day-Night Transition, Dynamic Weather, Sunbeams & Visibility
   if (!ascii) {
     const playerScreenX = width / 2 + (ppx - data.camX + data.shakeX);
     const playerScreenY = height / 2 + (ppy - data.camY + data.shakeY);
+
+    // Drifting outdoor cloud shadows / golden sunbeams for environmental depth
+    if (!map.isIndoor && world.weather === 'clear' && cycle.nightFactor < 0.35) {
+      ctx.save();
+      for (let i = 0; i < 4; i++) {
+        const cx = ((i * 420 + timeSec * 14 - data.camX * 0.25) % (width + 480) + (width + 480)) % (width + 480) - 240;
+        const cy = ((i * 230 - data.camY * 0.2) % height + height) % height;
+        const grad = ctx.createRadialGradient(cx, cy, 10, cx, cy, 180);
+        grad.addColorStop(0, 'rgba(255, 245, 200, 0.06)');
+        grad.addColorStop(1, 'rgba(255, 245, 200, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 180, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
     if (!map.isIndoor && world.weatherIntensity > 0.02 && world.weather !== 'clear') {
       drawWeatherEffects(
         ctx,

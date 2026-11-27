@@ -697,97 +697,275 @@ export function drawDetailedEnemy(
   enemy: EnemyEntity,
   cx: number,
   cy: number,
-  timeSec: number
+  timeSec: number,
+  options?: { silhouetteOnly?: boolean; hideHp?: boolean; scale?: number }
 ) {
   const isBoss = enemy.kind === 'demon_king';
   const r = isBoss ? 21 : enemy.kind === 'demon_vanguard' || enemy.kind === 'abyss_golem' ? 15 : 12;
-  const hover = Math.sin(timeSec * 5 + enemy.x) * 2;
+  const hover = Math.sin(timeSec * 4.5 + enemy.x) * 2;
   const flash = enemy.hitFlash > 0;
+  const sil = !!options?.silhouetteOnly;
 
   ctx.save();
   ctx.translate(cx, cy);
+  if (options?.scale) {
+    ctx.scale(options.scale, options.scale);
+  }
 
-  // Windup Attack Telegraph!
-  if (enemy.state === 'windup') {
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.9)';
-    ctx.lineWidth = 3;
+  // Radial windup attack telegraph!
+  if (enemy.state === 'windup' && !sil) {
+    const windupPct = Math.max(0, Math.min(1, 1 - enemy.stateTimer / 0.55));
+    ctx.fillStyle = `rgba(244, 63, 94, ${(0.12 + windupPct * 0.2).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
+    ctx.arc(0, 0, r + 14, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(251, 113, 133, 0.95)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * windupPct);
     ctx.stroke();
 
-    ctx.font = 'bold 15px "JetBrains Mono", monospace';
+    ctx.font = 'bold 14px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#fda4af';
-    ctx.fillText('!', 0, -r - 14);
+    ctx.fillStyle = '#fde047';
+    ctx.fillText('!', 0, -r - 16);
   }
 
   // Shadow
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.beginPath();
-  ctx.ellipse(0, r + 2, r * 0.9, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, r + 3, r * 0.95, 5, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Bat Wings for Imps & Demon King
-  if (enemy.kind === 'imp' || enemy.kind === 'demon_king' || enemy.kind === 'demon_vanguard') {
-    const flap = Math.sin(timeSec * 9) * 3;
-    ctx.fillStyle = flash ? '#fff' : '#4c0519';
+  const solidFill = (col: string) => (sil ? '#1e293b' : flash ? '#ffffff' : col);
+
+  if (enemy.kind === 'imp') {
+    const flap = Math.sin(timeSec * 12) * 4;
+    // Forked tail
+    ctx.strokeStyle = solidFill('#9f1239');
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(-4, -2 + hover);
+    ctx.moveTo(0, 4 + hover);
+    ctx.quadraticCurveTo(14, 8 + hover, 13, -3 + hover);
+    ctx.stroke();
+    // Bat wings
+    ctx.fillStyle = solidFill('#4c0519');
+    ctx.beginPath();
+    ctx.moveTo(-4, -1 + hover);
     ctx.lineTo(-r - 10, -10 + flap + hover);
-    ctx.lineTo(-r - 4, 5 + hover);
+    ctx.lineTo(-r - 3, 5 + hover);
     ctx.closePath();
     ctx.fill();
-
     ctx.beginPath();
-    ctx.moveTo(4, -2 + hover);
+    ctx.moveTo(4, -1 + hover);
     ctx.lineTo(r + 10, -10 + flap + hover);
-    ctx.lineTo(r + 4, 5 + hover);
+    ctx.lineTo(r + 3, 5 + hover);
     ctx.closePath();
     ctx.fill();
-  }
-
-  // Body
-  ctx.fillStyle = flash ? '#ffffff' : enemy.color;
-  if (enemy.kind === 'abyss_golem') {
-    ctx.fillRect(-r, -r + hover, r * 2, r * 2);
-    ctx.strokeStyle = '#a855f7';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-r + 3, -r + 3 + hover, r * 2 - 6, r * 2 - 6);
+    // Body
+    ctx.fillStyle = solidFill('#f43f5e');
+    ctx.beginPath();
+    ctx.arc(0, hover, r - 1, 0, Math.PI * 2);
+    ctx.fill();
+    // Curved horns
+    ctx.fillStyle = solidFill('#fecdd3');
+    ctx.beginPath();
+    ctx.moveTo(-6, -7 + hover);
+    ctx.lineTo(-10, -17 + hover);
+    ctx.lineTo(-2, -9 + hover);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -7 + hover);
+    ctx.lineTo(10, -17 + hover);
+    ctx.lineTo(2, -9 + hover);
+    ctx.fill();
+  } else if (enemy.kind === 'shadow_stalker') {
+    const wisp = Math.sin(timeSec * 7) * 3;
+    // Trailing spectral shroud
+    ctx.fillStyle = solidFill('#3b0764');
+    ctx.beginPath();
+    ctx.moveTo(-10, -4 + hover);
+    ctx.lineTo(10, -4 + hover);
+    ctx.lineTo(13 + wisp * 0.4, 15);
+    ctx.lineTo(4, 11);
+    ctx.lineTo(0, 16);
+    ctx.lineTo(-5, 11);
+    ctx.lineTo(-13 - wisp * 0.4, 15);
+    ctx.closePath();
+    ctx.fill();
+    // Pointed hood
+    ctx.fillStyle = solidFill('#6b21a8');
+    ctx.beginPath();
+    ctx.moveTo(0, -19 + hover);
+    ctx.lineTo(11, -3 + hover);
+    ctx.lineTo(-11, -3 + hover);
+    ctx.closePath();
+    ctx.fill();
+    // Twin void claws
+    if (!sil) {
+      ctx.strokeStyle = flash ? '#ffffff' : '#d8b4fe';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-9, 2 + hover);
+      ctx.lineTo(-16, 8 + hover);
+      ctx.moveTo(9, 2 + hover);
+      ctx.lineTo(16, 8 + hover);
+      ctx.stroke();
+    }
+  } else if (enemy.kind === 'corrupted_ent') {
+    // Bark trunk & root legs
+    ctx.fillStyle = solidFill('#3f2e21');
+    ctx.fillRect(-8, -8 + hover * 0.5, 16, 22);
+    ctx.fillRect(-11, 8, 5, 7);
+    ctx.fillRect(6, 8, 5, 7);
+    // Twisted branch antlers
+    ctx.strokeStyle = solidFill('#292018');
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-6, -8);
+    ctx.lineTo(-14, -18);
+    ctx.moveTo(6, -8);
+    ctx.lineTo(14, -18);
+    ctx.stroke();
+    // Blighted leaf crown & glowing corruption knot
+    ctx.fillStyle = solidFill('#166534');
+    ctx.beginPath();
+    ctx.arc(-6, -10 + hover * 0.4, 7, 0, Math.PI * 2);
+    ctx.arc(6, -10 + hover * 0.4, 7, 0, Math.PI * 2);
+    ctx.arc(0, -13 + hover * 0.4, 8, 0, Math.PI * 2);
+    ctx.fill();
+    if (!sil) {
+      ctx.fillStyle = flash ? '#ffffff' : '#a855f7';
+      ctx.beginPath();
+      ctx.arc(0, 2, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (enemy.kind === 'abyss_golem') {
+    // Hovering stone fists
+    const punch = Math.sin(timeSec * 4) * 2.5;
+    ctx.fillStyle = solidFill('#312e81');
+    ctx.fillRect(-r - 5, -2 + punch, 6, 11);
+    ctx.fillRect(r - 1, -2 - punch, 6, 11);
+    // Monolith torso
+    ctx.fillStyle = solidFill('#4338ca');
+    ctx.beginPath();
+    ctx.roundRect(-r, -r + hover * 0.6, r * 2, r * 1.9, 4);
+    ctx.fill();
+    if (!sil) {
+      ctx.strokeStyle = flash ? '#ffffff' : '#c084fc';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-r + 3, -r + 3 + hover * 0.6, r * 2 - 6, r * 1.9 - 6);
+      // Glowing rune core
+      ctx.fillStyle = '#e879f9';
+      ctx.beginPath();
+      ctx.moveTo(0, -5 + hover * 0.6);
+      ctx.lineTo(5, 1 + hover * 0.6);
+      ctx.lineTo(0, 7 + hover * 0.6);
+      ctx.lineTo(-5, 1 + hover * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (enemy.kind === 'demon_vanguard') {
+    // Crimson war cloak & spiked pauldrons
+    ctx.fillStyle = solidFill('#450a0a');
+    ctx.beginPath();
+    ctx.moveTo(-14, -4);
+    ctx.lineTo(14, -4);
+    ctx.lineTo(17, 14);
+    ctx.lineTo(-17, 14);
+    ctx.closePath();
+    ctx.fill();
+    // Armored torso
+    ctx.fillStyle = solidFill('#991b1b');
+    ctx.beginPath();
+    ctx.roundRect(-12, -10 + hover * 0.5, 24, 21, 4);
+    ctx.fill();
+    // Spiked shoulder pauldrons
+    ctx.fillStyle = solidFill('#dc2626');
+    ctx.beginPath();
+    ctx.arc(-12, -6 + hover * 0.5, 6.5, 0, Math.PI * 2);
+    ctx.arc(12, -6 + hover * 0.5, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Horned helm
+    ctx.fillStyle = solidFill('#f1f5f9');
+    ctx.beginPath();
+    ctx.moveTo(-7, -12 + hover * 0.5);
+    ctx.lineTo(-13, -23 + hover * 0.5);
+    ctx.lineTo(-3, -14 + hover * 0.5);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(7, -12 + hover * 0.5);
+    ctx.lineTo(13, -23 + hover * 0.5);
+    ctx.lineTo(3, -14 + hover * 0.5);
+    ctx.fill();
+    // Glaive blade
+    if (!sil) {
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(14, 12);
+      ctx.lineTo(17, -18);
+      ctx.stroke();
+    }
   } else {
+    // Demon King (Malakor)
+    const flap = Math.sin(timeSec * 6) * 5;
+    if (!sil) {
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, hover, r + 9, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // Sovereign wings
+    ctx.fillStyle = solidFill('#4c0519');
+    ctx.beginPath();
+    ctx.moveTo(-6, -4 + hover);
+    ctx.lineTo(-r - 16, -18 + flap + hover);
+    ctx.lineTo(-r - 7, 10 + hover);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -4 + hover);
+    ctx.lineTo(r + 16, -18 + flap + hover);
+    ctx.lineTo(r + 7, 10 + hover);
+    ctx.closePath();
+    ctx.fill();
+    // Armored sovereign body
+    ctx.fillStyle = solidFill('#9f1239');
     ctx.beginPath();
     ctx.arc(0, hover, r, 0, Math.PI * 2);
     ctx.fill();
-  }
-
-  // Horns / Crown
-  if (enemy.kind !== 'corrupted_ent') {
-    ctx.fillStyle = flash ? '#fff' : isBoss ? '#fbbf24' : '#fef2f2';
+    // Golden eclipse crown + horns
+    ctx.fillStyle = solidFill('#fbbf24');
     ctx.beginPath();
-    ctx.moveTo(-r * 0.55, -r * 0.5 + hover);
-    ctx.lineTo(-r * 0.95, -r * 1.3 + hover);
-    ctx.lineTo(-r * 0.15, -r * 0.7 + hover);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(r * 0.55, -r * 0.5 + hover);
-    ctx.lineTo(r * 0.95, -r * 1.3 + hover);
-    ctx.lineTo(r * 0.15, -r * 0.7 + hover);
+    ctx.moveTo(-12, -13 + hover);
+    ctx.lineTo(-17, -28 + hover);
+    ctx.lineTo(-6, -18 + hover);
+    ctx.lineTo(0, -29 + hover);
+    ctx.lineTo(6, -18 + hover);
+    ctx.lineTo(17, -28 + hover);
+    ctx.lineTo(12, -13 + hover);
+    ctx.closePath();
     ctx.fill();
   }
 
   // Glowing Eyes
-  ctx.fillStyle = isBoss ? '#fde047' : '#fef08a';
-  ctx.fillRect(-5, -3 + hover, 3.5, 3.5);
-  ctx.fillRect(1.5, -3 + hover, 3.5, 3.5);
+  if (!sil) {
+    ctx.fillStyle = isBoss ? '#fde047' : enemy.kind === 'abyss_golem' ? '#e879f9' : '#fef08a';
+    ctx.fillRect(-5, -4 + hover * 0.6, 3.5, 3.5);
+    ctx.fillRect(1.5, -4 + hover * 0.6, 3.5, 3.5);
+  }
 
   // HP Bar
-  if (enemy.hp < enemy.maxHp || isBoss) {
+  if (!options?.hideHp && !sil && (enemy.hp < enemy.maxHp || isBoss)) {
     const pct = Math.max(0, enemy.hp / enemy.maxHp);
-    const bw = isBoss ? 48 : 30;
+    const bw = isBoss ? 52 : 32;
     ctx.fillStyle = 'rgba(0,0,0,0.8)';
-    ctx.fillRect(-bw / 2, -r - 12, bw, 5);
+    ctx.fillRect(-bw / 2, -r - 14, bw, 5);
     ctx.fillStyle = '#e11d48';
-    ctx.fillRect(-bw / 2, -r - 12, bw * pct, 5);
+    ctx.fillRect(-bw / 2, -r - 14, bw * pct, 5);
   }
 
   ctx.restore();

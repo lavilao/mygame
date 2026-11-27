@@ -303,10 +303,18 @@ export interface NPCRuntimeState {
   speechTimer: number;
 }
 
+export type EnemyKind =
+  | 'imp'
+  | 'shadow_stalker'
+  | 'corrupted_ent'
+  | 'abyss_golem'
+  | 'demon_vanguard'
+  | 'demon_king';
+
 export interface EnemyEntity {
   id: string;
   zone: ZoneId;
-  kind: 'imp' | 'shadow_stalker' | 'corrupted_ent' | 'abyss_golem' | 'demon_vanguard' | 'demon_king';
+  kind: EnemyKind;
   name: string;
   x: number;
   y: number;
@@ -359,6 +367,29 @@ export interface ProjectileEntity {
   maxLife: number;
 }
 
+export interface WorldLootDrop {
+  id: number;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  vz: number;
+  zOffset: number;
+  kind: 'gold' | 'item';
+  itemId?: string;
+  qty: number;
+  color: string;
+  label: string;
+  age: number;
+}
+
+export interface DashGhost {
+  x: number;
+  y: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
 export interface LegacyProfessionRecord {
   professionId: ProfessionId;
   characterName: string;
@@ -367,10 +398,17 @@ export interface LegacyProfessionRecord {
   summary: string;
 }
 
+export interface BestiaryRecord {
+  encountered: number;
+  defeated: number;
+  firstSeenDay: number;
+}
+
 export interface LegacyData {
   runsCompleted: number;
   completedProfessions: ProfessionId[];
   records: LegacyProfessionRecord[];
+  bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
   forgedWeaponId: string | null; // e.g., 'ultima_esperanza' | 'broken_sword' | 'demon_slayer'
   forgedWeaponQuality: number; // 0..100
   foodReserves: number; // 0..100
@@ -480,12 +518,21 @@ export interface HUDSnapshot {
   qiStage: number;
   trauma: number;
   primarySkillLevel: number;
+  primarySkillRank: string;
   primarySkillXp: number;
   primarySkillNextXp: number;
+  comboCount: number;
+  comboTimer: number;
+  comboMaxTimer: number;
+  comboTierLabel: string;
+  comboBonusLabel: string;
+  dashReady: boolean;
   nearbyPrompt: string | null;
   toasts: { id: number; text: string; tone: 'info' | 'warn' | 'good' | 'danger' }[];
   inventory: ItemStack[];
   skills: Record<SkillKey, SkillProgress>;
   discoveredZones: ZoneId[];
   legacyActiveNotes: string[];
+  bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
+  runsCompleted: number;
 }

@@ -20,7 +20,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <div className="text-center">
           <h2 className="font-display text-2xl font-bold text-amber-200">Game Paused</h2>
           <p className="text-xs text-slate-400 mt-1">
-            WASD Move · Space/E Act · F Skill · T Rest · V ASCII · J Journal
+            WASD Move · Shift Dash · Space/E Act · F Skill · T Rest · V ASCII · J Journal
           </p>
         </div>
 
