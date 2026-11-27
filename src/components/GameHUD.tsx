@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, BookOpen, Pause, Eye } from 'lucide-react';
+import { Volume2, VolumeX, BookOpen, Pause, Eye, ClipboardList } from 'lucide-react';
 import { getItem } from '../game/data/itemsAndRecipes';
 import { HUDSnapshot } from '../game/types';
 
@@ -9,6 +9,7 @@ interface GameHUDProps {
   onToggleMute: () => void;
   onToggleAscii: () => void;
   onOpenJournal: () => void;
+  onOpenTaskBoard: () => void;
   onPause: () => void;
   onUseSkill: () => void;
   onDash: () => void;
@@ -22,6 +23,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onToggleMute,
   onToggleAscii,
   onOpenJournal,
+  onOpenTaskBoard,
   onPause,
   onUseSkill,
   onDash,
@@ -63,9 +65,27 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span aria-hidden="true">·</span>
             <span>Morale {Math.round(hud.villageMorale)}%</span>
           </div>
+          {hud.activeEvent.type !== 'none' && (
+            <div className="text-[11px] mt-1 font-medium truncate" style={{ color: hud.activeEvent.accentColor }}>
+              Event: {hud.activeEvent.title}
+              {hud.activeEvent.type === 'demon_incursion' && hud.incursionRemaining > 0
+                ? ` (${hud.incursionRemaining} Raiders Left)`
+                : ''}
+            </div>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            onClick={onOpenTaskBoard}
+            title="Village Task Board & Town Calendar (B)"
+            className="flex items-center gap-1.5 px-3 py-2 bg-[#0e1218]/90 hover:bg-slate-800 border border-slate-700/80 rounded-lg text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-emerald-400" />
+            <span>
+              Board{hud.readyTaskCount > 0 ? ` (${hud.readyTaskCount})` : ''}
+            </span>
+          </button>
           <button
             onClick={onOpenJournal}
             title="Journal & World Map (J)"

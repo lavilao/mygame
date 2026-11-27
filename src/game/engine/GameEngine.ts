@@ -9,6 +9,8 @@ import {
 import { createInitialNPCRuntimeStates, getNPCDef, NPCS } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import { isWeaknessHit } from '../data/bestiary';
+import { getTownEventForDay } from '../data/calendarEvents';
+import { TASK_BOARD_QUESTS } from '../data/taskBoard';
 import { computeAggregateLegacyBonuses } from '../data/legacyPerks';
 import {
   describeActiveLegacyModifiers,
@@ -37,7 +39,9 @@ import {
   ProjectileEntity,
   SkillKey,
   SkillProgress,
+  TaskBoardQuest,
   TileKind,
+  TownEventDef,
   WeatherType,
   WorldLootDrop,
   WorldRuntimeState,
@@ -274,6 +278,11 @@ export class GameEngine {
       songsPerformed: 0,
       chronicleWritten: 'none',
       demonKingDefeated: false,
+      demonsSlainThisRun: 0,
+      acceptedTaskIds: [],
+      completedTaskIds: [],
+      eventResolvedDay: 0,
+      incursionEnemiesRemaining: 0,
       runEnded: false,
       endingType: null,
       endingReason: '',
@@ -333,6 +342,13 @@ export class GameEngine {
       }
       if (typeof this.world.weatherIntensity !== 'number') {
         this.world.weatherIntensity = this.world.weather === 'clear' ? 0 : 0.7;
+      }
+      if (!Array.isArray(this.world.acceptedTaskIds)) this.world.acceptedTaskIds = [];
+      if (!Array.isArray(this.world.completedTaskIds)) this.world.completedTaskIds = [];
+      if (typeof this.world.demonsSlainThisRun !== 'number') this.world.demonsSlainThisRun = 0;
+      if (typeof this.world.eventResolvedDay !== 'number') this.world.eventResolvedDay = 0;
+      if (typeof this.world.incursionEnemiesRemaining !== 'number') {
+        this.world.incursionEnemiesRemaining = 0;
       }
       this.npcs = saved.npcs;
       this.destructibles = saved.destructibles;
@@ -438,6 +454,8 @@ export class GameEngine {
         this.emitHud();
       } else if (k === 'j' || k === 'm') {
         this.callbacks.onOpenPanel('JOURNAL_MAP');
+      } else if (k === 'b') {
+        this.callbacks.onOpenPanel('TASK_BOARD');
       } else if (k === '1' || k === '2' || k === '3' || k === '4') {
         this.useConsumableHotkey(parseInt(k, 10) - 1);
       }
@@ -910,6 +928,12 @@ export class GameEngine {
     const map = WORLD_MAPS[this.player.zone];
     for (const st of map.stations) {
       if (Math.hypot(st.x - px, st.y - py) < 1.8) {
+        if (st.kind === 'notice_board') {
+          const ready = this.getReadyTaskCount();
+          return ready > 0
+            ? `[Space/E] ${st.label} · ${ready} Ready`
+            : `[Space/E] ${st.label}`;
+        }
         return `[Space/E] ${st.label}`;
       }
     }
@@ -1264,9 +1288,15 @@ export class GameEngine {
       this.grantSkillXp('alchemy', 18);
       this.pushToast(`Foraged +${2 + bonus} Moonleaf Herb`, 'good');
     } else if (node.kind === 'crystal_mana') {
-      this.addItem('mana_crystal', 1 + bonus);
-      this.grantSkillXp('arcana', 28);
-      this.pushToast(`Harvested +${1 + bonus} Mana Shard`, 'good');
+      const eventBonus = this.getCurrentTownEvent().type === 'arcane_night' ? 1 : 0;
+      this.addItem('mana_crystal', 1 + bonus + eventBonus);
+      this.grantSkillXp('arcana', 28 + eventBonus * 12);
+      this.pushToast(
+        eventBonus > 0
+          ? `Ley Convergence! Harvested +${1 + bonus + eventBonus} Mana Shard`
+          : `Harvested +${1 + bonus} Mana Shard`,
+        'good'
+      );
     } else if (node.kind === 'crate') {
       const goldFound = 12 + Math.floor(Math.random() * 18);
       this.player.gold += goldFound;
@@ -1368,7 +1398,7 @@ export class GameEngine {
         break;
       case 'notice_board':
         this.setPaused(true);
-        this.callbacks.onOpenPanel('JOURNAL_MAP');
+        this.callbacks.onOpenPanel('TASK_BOARD');
         break;
       case 'bed':
         this.sleepUntilMorning();
@@ -1411,7 +1441,8 @@ export class GameEngine {
       if (qty > 0) {
         this.removeItem(id, qty);
         const item = getItem(id);
-        const val = Math.round(item.basePrice * qty * this.world.marketMultiplier);
+        const { sellMult } = this.getEffectiveMarketMultiplier();
+        const val = Math.round(item.basePrice * qty * sellMult);
         earned += val;
         delivered += qty;
         if (item.category === 'crop') {
@@ -1708,10 +1739,285 @@ export class GameEngine {
     this.replenishFrontierDemons('forest');
     this.replenishFrontierDemons('mine');
 
+    // Resolve lingering yesterday incursion if ignored, then trigger today's Town Calendar Event
+    if (this.world.incursionEnemiesRemaining > 0) {
+      this.world.demonThreat = Math.min(100, this.world.demonThreat + 6);
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - 4);
+      this.enemies = this.enemies.filter((e) => !e.id.startsWith('incursion_'));
+      this.world.incursionEnemiesRemaining = 0;
+      this.pushToast('Yesterday’s unrepelled demon raiders withdrew (+6% Threat, -4 Morale).', 'warn');
+    }
+
+    const todayEvent = getTownEventForDay(this.world.day, this.world.phase);
+    if (todayEvent.type === 'demon_incursion') {
+      this.spawnIncursionWave(this.world.day, this.world.phase);
+      soundEngine.playHit(true);
+      this.pushToast(`EVENT · ${todayEvent.title}: Raiders spotted near Plaza & Forest!`, 'danger');
+    } else if (todayEvent.type === 'market_day') {
+      soundEngine.playCoin();
+      this.pushToast(`EVENT · ${todayEvent.title}: +35% sell prices & -15% buys today!`, 'good');
+    } else if (todayEvent.type === 'festival') {
+      soundEngine.playLevelUp();
+      this.pushToast(`EVENT · ${todayEvent.title}: Open Board [B] to join the festival!`, 'good');
+    } else if (todayEvent.type === 'arcane_night') {
+      soundEngine.playSpell();
+      this.pushToast(`EVENT · ${todayEvent.title}: Tower Mana Shards yield double drops!`, 'info');
+    }
+
     // Day 365 Climax Check!
     if (this.world.day >= 365 && !this.world.runEnded) {
       this.resolveDay365Climax();
     }
+  }
+
+  public getCurrentTownEvent(): TownEventDef {
+    return getTownEventForDay(this.world.day, this.world.phase);
+  }
+
+  public getEffectiveMarketMultiplier(): { buyMult: number; sellMult: number } {
+    const base = this.world.marketMultiplier;
+    if (this.getCurrentTownEvent().type === 'market_day') {
+      return {
+        buyMult: Number((base * 0.85).toFixed(2)),
+        sellMult: Number((base * 1.35).toFixed(2)),
+      };
+    }
+    return { buyMult: base, sellMult: base };
+  }
+
+  private spawnIncursionWave(day: number, phase: InvasionPhase) {
+    const waveSpecs: Array<{ kind: EnemyKind; zone: ZoneId; x: number; y: number }> = [
+      { kind: phase >= 3 ? 'shadow_stalker' : 'imp', zone: 'plaza', x: 27, y: 12 },
+      { kind: phase >= 4 ? 'demon_vanguard' : phase >= 2 ? 'shadow_stalker' : 'imp', zone: 'plaza', x: 29, y: 14 },
+    ];
+    if (phase >= 2) {
+      waveSpecs.push({ kind: phase >= 3 ? 'abyss_golem' : 'imp', zone: 'forest', x: 10, y: 12 });
+    }
+    if (phase >= 4) {
+      waveSpecs.push({ kind: 'demon_vanguard', zone: 'farm', x: 16, y: 12 });
+    }
+
+    for (let i = 0; i < waveSpecs.length; i++) {
+      const s = waveSpecs[i];
+      const stats =
+        s.kind === 'imp' ? { name: 'Incursion Imp', hp: 34, dmg: 6, spd: 2.3, col: '#f43f5e' } :
+        s.kind === 'shadow_stalker' ? { name: 'Raider Stalker', hp: 58, dmg: 10, spd: 2.9, col: '#a855f7' } :
+        s.kind === 'abyss_golem' ? { name: 'Breach Golem', hp: 88, dmg: 14, spd: 1.5, col: '#6366f1' } :
+        { name: 'Raid Vanguard', hp: 125, dmg: 17, spd: 2.1, col: '#dc2626' };
+
+      this.enemies.push({
+        id: `incursion_${day}_${i}_${this.nextId++}`,
+        zone: s.zone,
+        kind: s.kind,
+        name: stats.name,
+        x: s.x,
+        y: s.y,
+        vx: 0,
+        vy: 0,
+        hp: stats.hp,
+        maxHp: stats.hp,
+        damage: stats.dmg,
+        speed: stats.spd,
+        color: stats.col,
+        state: 'patrol',
+        stateTimer: 1,
+        hitFlash: 0,
+        attackAngle: 0,
+      });
+    }
+    this.world.incursionEnemiesRemaining = waveSpecs.length;
+  }
+
+  public triggerTownEventAction(): string | null {
+    const ev = this.getCurrentTownEvent();
+    if (ev.type === 'none') return 'No special town event active today.';
+    if (this.world.eventResolvedDay === this.world.day) {
+      return 'Today’s special event action has already been claimed.';
+    }
+
+    if (ev.type === 'festival') {
+      this.world.eventResolvedDay = this.world.day;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+      this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 30);
+      this.player.gold += 25;
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
+      this.player.activeBuff = {
+        name: `${ev.title} Spirit`,
+        attackBonus: 7,
+        defenseBonus: 5,
+        hoursLeft: 14,
+      };
+      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, 35);
+      soundEngine.playLevelUp();
+      this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#fbbf24', 18);
+      this.pushToast(`${ev.title}: Claimed +25g, +6 Morale & +7 ATK/+5 DEF Boon!`, 'good');
+      this.emitHud();
+      return 'Festival boon claimed!';
+    }
+
+    if (ev.type === 'market_day') {
+      if (this.player.gold < 20) return 'Need 20 gold for the Caravan Parcel.';
+      this.player.gold -= 20;
+      this.world.eventResolvedDay = this.world.day;
+      this.addItem('herbal_tonic', 1);
+      this.addItem('mana_crystal', 1);
+      this.addItem('iron_ore', 2);
+      this.grantSkillXp('commerce', 25);
+      soundEngine.playCoin();
+      this.pushToast('Grand Market Parcel claimed: Tonic, Mana Shard & Iron Ore x2!', 'good');
+      this.emitHud();
+      return 'Caravan Parcel acquired!';
+    }
+
+    if (ev.type === 'arcane_night') {
+      if (this.player.stamina < 8) return 'Need at least 8 Stamina to channel leylines.';
+      this.player.stamina -= 8;
+      this.world.eventResolvedDay = this.world.day;
+      this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 35);
+      this.addItem('mana_crystal', 1);
+      this.grantSkillXp('arcana', 40);
+      soundEngine.playSpell();
+      this.pushToast('Leyline Convergence channeled (+35 Focus, +1 Mana Shard)!', 'good');
+      this.emitHud();
+      return 'Leyline channeled!';
+    }
+
+    if (ev.type === 'demon_incursion') {
+      if (this.world.incursionEnemiesRemaining <= 0) {
+        return 'All incursion raiders have already been repelled today.';
+      }
+      if (this.player.gold < 25) return 'Need 25 gold to fund a Garrison Volley.';
+      this.player.gold -= 25;
+      this.world.eventResolvedDay = this.world.day;
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
+      for (const e of this.enemies) {
+        if (e.id.startsWith('incursion_') && e.hp > 0) {
+          e.hp -= 45;
+          e.hitFlash = 0.25;
+          if (e.hp <= 0) this.onEnemyDefeated(e);
+        }
+      }
+      soundEngine.playAnvil(true);
+      this.pushToast('Garrison Volley fired across the breach! Raiders heavily damaged.', 'good');
+      this.emitHud();
+      return 'Garrison volley launched!';
+    }
+
+    return null;
+  }
+
+  public getBoardTasksForProfession(): TaskBoardQuest[] {
+    const pid = this.player.professionId;
+    return TASK_BOARD_QUESTS.filter(
+      (q) => q.professionId === pid || q.professionId === 'any'
+    );
+  }
+
+  public isTaskRequirementMet(task: TaskBoardQuest): boolean {
+    if (this.world.completedTaskIds.includes(task.id)) return false;
+    switch (task.reqType) {
+      case 'item':
+        return task.reqItemId ? this.getItemCount(task.reqItemId) >= task.reqQty : false;
+      case 'demon_kills':
+        return this.world.demonsSlainThisRun >= task.reqQty;
+      case 'gold':
+        return this.player.gold >= task.reqQty;
+      case 'qi_stage':
+        return this.player.qiStage >= task.reqQty;
+      case 'skill_level': {
+        const primary = getProfessionById(this.player.professionId).primarySkill;
+        return this.player.skills[primary].level >= task.reqQty;
+      }
+    }
+  }
+
+  public getTaskProgressLabel(task: TaskBoardQuest): string {
+    switch (task.reqType) {
+      case 'item': {
+        const item = getItem(task.reqItemId || '');
+        const have = task.reqItemId ? this.getItemCount(task.reqItemId) : 0;
+        return `${item.name}: ${have}/${task.reqQty}`;
+      }
+      case 'demon_kills':
+        return `Demons Slain: ${this.world.demonsSlainThisRun}/${task.reqQty}`;
+      case 'gold':
+        return `Gold: ${this.player.gold}/${task.reqQty}g`;
+      case 'qi_stage':
+        return `Qi Stage: ${this.player.qiStage}/${task.reqQty}`;
+      case 'skill_level': {
+        const primary = getProfessionById(this.player.professionId).primarySkill;
+        return `Skill Lv: ${this.player.skills[primary].level}/${task.reqQty}`;
+      }
+    }
+  }
+
+  public getReadyTaskCount(): number {
+    return this.getBoardTasksForProfession().filter(
+      (t) => this.world.phase >= t.minPhase && this.isTaskRequirementMet(t)
+    ).length;
+  }
+
+  public acceptTask(taskId: string) {
+    if (
+      this.world.acceptedTaskIds.includes(taskId) ||
+      this.world.completedTaskIds.includes(taskId)
+    ) {
+      return;
+    }
+    this.world.acceptedTaskIds.push(taskId);
+    soundEngine.playUiClick();
+    this.emitHud();
+  }
+
+  public completeTask(taskId: string): boolean {
+    const task = TASK_BOARD_QUESTS.find((t) => t.id === taskId);
+    if (!task || this.world.completedTaskIds.includes(taskId)) return false;
+    if (this.world.phase < task.minPhase || !this.isTaskRequirementMet(task)) return false;
+
+    if (task.reqType === 'item' && task.reqItemId) {
+      this.removeItem(task.reqItemId, task.reqQty);
+    } else if (task.reqType === 'gold') {
+      this.player.gold -= task.reqQty;
+    }
+
+    this.world.completedTaskIds.push(taskId);
+    this.world.acceptedTaskIds = this.world.acceptedTaskIds.filter((id) => id !== taskId);
+
+    if (task.rewardGold > 0) this.player.gold += task.rewardGold;
+    if (task.rewardItems) {
+      for (const st of task.rewardItems) {
+        this.addItem(st.id, st.qty);
+      }
+    }
+    if (task.rewardBuff) {
+      this.player.activeBuff = { ...task.rewardBuff };
+    }
+    if (task.rewardTownStats) {
+      if (task.rewardTownStats.army) {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + task.rewardTownStats.army);
+      }
+      if (task.rewardTownStats.morale) {
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + task.rewardTownStats.morale);
+      }
+      if (task.rewardTownStats.food) {
+        this.world.foodReserves = Math.min(100, this.world.foodReserves + task.rewardTownStats.food);
+      }
+    }
+    if (task.rewardSkillXp) {
+      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, task.rewardSkillXp);
+    }
+
+    const issuer = this.npcs.find((n) => n.id === task.issuerNpcId);
+    if (issuer) {
+      issuer.trust = Math.min(100, issuer.trust + 12);
+      issuer.respect = Math.min(100, issuer.respect + 10);
+    }
+
+    soundEngine.playLevelUp();
+    this.pushToast(`Task Completed: "${task.title}"! Rewards granted.`, 'good');
+    this.saveActiveRun();
+    this.emitHud();
+    return true;
   }
 
   private resolveDay365Climax() {
@@ -2222,6 +2528,7 @@ export class GameEngine {
     const res = logBestiaryEvent(this.legacy, enemy.kind, this.world.day, true);
     this.legacy = res.next;
 
+    this.world.demonsSlainThisRun += 1;
     this.world.demonThreat = Math.max(0, this.world.demonThreat - 4);
     soundEngine.playCoin();
 
@@ -2246,7 +2553,22 @@ export class GameEngine {
       this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'mana_crystal', 1, '#60a5fa', 'Mana Shard');
     }
 
-    this.pushToast(`Defeated ${enemy.name}! Collect drops & Bestiary updated.`, 'good');
+    if (enemy.id.startsWith('incursion_')) {
+      const aliveRaiders = this.enemies.filter((e) => e.id.startsWith('incursion_') && e.hp > 0).length;
+      this.world.incursionEnemiesRemaining = aliveRaiders;
+      if (aliveRaiders === 0) {
+        this.player.gold += 45;
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + 8);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
+        this.addItem(this.world.phase >= 3 ? 'abyssal_ore' : 'spirit_wood', 1);
+        soundEngine.playLevelUp();
+        this.pushToast('Demon Incursion Repelled! (+45g, +8 Army, +6 Morale, Rare Catalyst)', 'good');
+      } else {
+        this.pushToast(`Raider defeated! ${aliveRaiders} incursion fiends left.`, 'warn');
+      }
+    } else {
+      this.pushToast(`Defeated ${enemy.name}! Collect drops & Bestiary updated.`, 'good');
+    }
 
     if (enemy.kind === 'demon_king') {
       this.world.demonKingDefeated = true;
@@ -2744,6 +3066,12 @@ export class GameEngine {
       legacyActiveNotes: describeActiveLegacyModifiers(this.legacy),
       bestiary: { ...(this.legacy.bestiary || {}) },
       highestProfessionLevels: { ...(this.legacy.highestProfessionLevels || {}) },
+      activeEvent: this.getCurrentTownEvent(),
+      eventActionClaimed: this.world.eventResolvedDay === this.world.day,
+      incursionRemaining: this.world.incursionEnemiesRemaining,
+      readyTaskCount: this.getReadyTaskCount(),
+      acceptedTaskCount: this.world.acceptedTaskIds.length,
+      demonsSlainThisRun: this.world.demonsSlainThisRun,
       runsCompleted: this.legacy.runsCompleted,
     });
   }

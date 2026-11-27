@@ -53,7 +53,41 @@ export type ActivePanelType =
   | 'MERCHANT_LEDGER'
   | 'CULTIVATOR_SHRINE'
   | 'ARMY_SUPPLY'
+  | 'TASK_BOARD'
   | 'JOURNAL_MAP';
+
+export type TownEventType = 'none' | 'market_day' | 'festival' | 'demon_incursion' | 'arcane_night';
+
+export interface TownEventDef {
+  id: string;
+  day: number;
+  type: TownEventType;
+  title: string;
+  subtitle: string;
+  description: string;
+  effectSummary: string;
+  actionLabel?: string;
+  accentColor: string;
+}
+
+export interface TaskBoardQuest {
+  id: string;
+  professionId: ProfessionId | 'any';
+  tier: 1 | 2 | 3;
+  minPhase: InvasionPhase;
+  issuerNpcId: string;
+  title: string;
+  summary: string;
+  reqType: 'item' | 'demon_kills' | 'skill_level' | 'gold' | 'qi_stage';
+  reqItemId?: string;
+  reqQty: number;
+  rewardSummary: string;
+  rewardGold: number;
+  rewardItems?: Array<{ id: string; qty: number }>;
+  rewardBuff?: { name: string; attackBonus: number; defenseBonus: number; hoursLeft: number };
+  rewardTownStats?: { army?: number; morale?: number; food?: number };
+  rewardSkillXp?: number;
+}
 
 export type TileKind =
   | 'grass'
@@ -483,6 +517,11 @@ export interface WorldRuntimeState {
   songsPerformed: number;
   chronicleWritten: 'none' | 'heroic_myth' | 'raw_truth' | 'propaganda';
   demonKingDefeated: boolean;
+  demonsSlainThisRun: number;
+  acceptedTaskIds: string[];
+  completedTaskIds: string[];
+  eventResolvedDay: number;
+  incursionEnemiesRemaining: number;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
@@ -537,5 +576,11 @@ export interface HUDSnapshot {
   legacyActiveNotes: string[];
   bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
+  activeEvent: TownEventDef;
+  eventActionClaimed: boolean;
+  incursionRemaining: number;
+  readyTaskCount: number;
+  acceptedTaskCount: number;
+  demonsSlainThisRun: number;
   runsCompleted: number;
 }

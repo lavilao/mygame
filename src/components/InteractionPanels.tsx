@@ -25,7 +25,7 @@ export const InteractionPanels: React.FC<InteractionPanelsProps> = ({
     engine.emitHud();
   };
 
-  if (!panel || panel === 'JOURNAL_MAP') return null;
+  if (!panel || panel === 'JOURNAL_MAP' || panel === 'TASK_BOARD') return null;
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
@@ -848,10 +848,11 @@ const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ en
 // 10. MERCHANT MARKET LEDGER
 const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
   const TRADE_IDS = ['wheat', 'iron_ore', 'coal', 'wood_common', 'wild_herb', 'linen_cloth', 'river_fish', 'mana_crystal'];
-  const mult = engine.world.marketMultiplier;
+  const { buyMult, sellMult } = engine.getEffectiveMarketMultiplier();
+  const isMarketDay = engine.getCurrentTownEvent().type === 'market_day';
 
   const buy = (id: string) => {
-    const price = Math.max(2, Math.round(getItem(id).basePrice * mult));
+    const price = Math.max(2, Math.round(getItem(id).basePrice * buyMult));
     if (engine.player.gold >= price) {
       engine.player.gold -= price;
       engine.addItem(id, 1);
@@ -864,7 +865,7 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
   const sell = (id: string) => {
     if (engine.removeItem(id, 1)) {
       const skillBonus = 1 + engine.player.skills.commerce.level * 0.04;
-      const price = Math.max(2, Math.round(getItem(id).basePrice * mult * 0.85 * skillBonus));
+      const price = Math.max(2, Math.round(getItem(id).basePrice * sellMult * 0.85 * skillBonus));
       engine.player.gold += price;
       engine.grantSkillXp('commerce', 18);
       soundEngine.playCoin();
@@ -875,14 +876,16 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
   return (
     <div className="space-y-3 text-xs">
       <div className="flex justify-between text-slate-300 font-mono-num">
-        <span>{engine.world.marketEventLabel} (Price x{mult})</span>
+        <span>
+          {isMarketDay ? 'Grand Market Day (-15% Buy · +35% Sell)' : `${engine.world.marketEventLabel} (Price x${buyMult})`}
+        </span>
         <span className="text-amber-300 font-semibold">Purse: {engine.player.gold}g</span>
       </div>
       <div className="divide-y divide-slate-800 border border-slate-800 rounded-lg overflow-hidden">
         {TRADE_IDS.map((id) => {
           const item = getItem(id);
-          const buyP = Math.max(2, Math.round(item.basePrice * mult));
-          const sellP = Math.max(2, Math.round(item.basePrice * mult * 0.85));
+          const buyP = Math.max(2, Math.round(item.basePrice * buyMult));
+          const sellP = Math.max(2, Math.round(item.basePrice * sellMult * 0.85));
           const owned = engine.getItemCount(id);
           return (
             <div key={id} className="flex items-center justify-between px-3 py-2 bg-slate-900/60">

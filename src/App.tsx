@@ -16,6 +16,7 @@ import { CharacterCreatorModal } from './components/CharacterCreatorModal';
 import { GameHUD } from './components/GameHUD';
 import { InteractionPanels } from './components/InteractionPanels';
 import { JournalAndMapModal } from './components/JournalAndMapModal';
+import { TaskBoardAndCalendarModal } from './components/TaskBoardAndCalendarModal';
 import {
   LegacyViewerModal,
   PauseModal,
@@ -190,6 +191,10 @@ export default function App() {
                 engine.setPaused(true);
                 setActivePanel('JOURNAL_MAP');
               }}
+              onOpenTaskBoard={() => {
+                engine.setPaused(true);
+                setActivePanel('TASK_BOARD');
+              }}
               onPause={() => {
                 engine.setPaused(true);
                 setScreen('PAUSED');
@@ -212,7 +217,15 @@ export default function App() {
             />
           )}
 
-          {activePanel && activePanel !== 'JOURNAL_MAP' && (
+          {activePanel === 'TASK_BOARD' && hud && (
+            <TaskBoardAndCalendarModal
+              hud={hud}
+              engine={engine}
+              onClose={closeActivePanel}
+            />
+          )}
+
+          {activePanel && activePanel !== 'JOURNAL_MAP' && activePanel !== 'TASK_BOARD' && (
             <InteractionPanels
               panel={activePanel}
               contextId={panelContextId}

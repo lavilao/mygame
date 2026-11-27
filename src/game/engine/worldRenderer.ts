@@ -1206,6 +1206,32 @@ function drawStation(
       ctx.arc(cx, cy + 4, 6, 0, Math.PI * 2);
       ctx.fill();
       break;
+    case 'notice_board': {
+      // Wooden bulletin frame with roof eaves & pinned quest scrolls
+      ctx.fillStyle = '#5c3317';
+      ctx.fillRect(px + 9, py + 24, 5, 13);
+      ctx.fillRect(px + 28, py + 24, 5, 13);
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.roundRect(px + 5, py + 5, 32, 23, 3);
+      ctx.fill();
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(px + 8, py + 8, 26, 17);
+      // Three pinned parchments
+      ctx.fillStyle = '#fef3c7';
+      ctx.fillRect(px + 10, py + 10, 7, 9);
+      ctx.fillRect(px + 18, py + 11, 7, 10);
+      ctx.fillRect(px + 26, py + 10, 6, 8);
+      // Wax seals (amber/rose/emerald)
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(px + 12, py + 10, 2, 2);
+      ctx.fillStyle = '#10b981';
+      ctx.fillRect(px + 20, py + 11, 2, 2);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(px + 28, py + 10, 2, 2);
+      lightSources.push({ x: cx, y: cy - 4, r: 78, color: 'rgba(251, 191, 36, 0.25)' });
+      break;
+    }
     default:
       ctx.fillStyle = '#92400e';
       ctx.beginPath();
