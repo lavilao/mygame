@@ -1,4 +1,4 @@
-import { soundEngine } from '../audio/soundEngine';
+import { soundEngine, SurfaceType, tileToSurfaceType } from '../audio/soundEngine';
 import { getItem } from '../data/itemsAndRecipes';
 import {
   createInitialAmbientObjects,
@@ -439,10 +439,32 @@ export class GameEngine {
       }
 
       this.player.walkFrame += dt * 16;
+      const surface = this.getPlayerSurface();
+      soundEngine.updateSurface(surface);
+
       this.stepSoundTimer -= dt;
       if (this.stepSoundTimer <= 0) {
-        soundEngine.playStep();
-        this.stepSoundTimer = 0.28;
+        soundEngine.playSurfaceStep(surface, { stealthed: this.player.isStealthed });
+        this.stepSoundTimer = this.player.isStealthed ? 0.21 : 0.27;
+
+        // Subtle surface-matched footprint dust/droplet particle
+        if (!this.player.isStealthed && surface !== 'stone' && surface !== 'wood') {
+          const stepCol =
+            surface === 'wet_soil' || surface === 'water' ? '#38bdf8' :
+            surface === 'abyss' ? '#c084fc' :
+            surface === 'grass' ? '#4ade80' :
+            surface === 'soil' ? '#78350f' : '#d6b68c';
+          this.particles.push({
+            x: this.player.x * TILE_SIZE + 21 + (Math.random() - 0.5) * 8,
+            y: this.player.y * TILE_SIZE + 34,
+            vx: -moveX * 14 + (Math.random() - 0.5) * 10,
+            vy: -8 - Math.random() * 6,
+            size: 2.5,
+            color: stepCol,
+            life: 0.28,
+            maxLife: 0.28,
+          });
+        }
       }
 
       this.checkPortals();
@@ -613,6 +635,21 @@ export class GameEngine {
       }
     }
     return true;
+  }
+
+  private getPlayerSurface(): SurfaceType {
+    const map = WORLD_MAPS[this.player.zone];
+    const col = Math.max(0, Math.min(map.width - 1, Math.round(this.player.x)));
+    const row = Math.max(0, Math.min(map.height - 1, Math.round(this.player.y)));
+    const tile = map.tiles[row][col];
+    const wateredPlot = this.crops.some(
+      (c) =>
+        c.zone === this.player.zone &&
+        c.wateredToday &&
+        Math.abs(c.x - this.player.x) < 0.6 &&
+        Math.abs(c.y - this.player.y) < 0.6
+    );
+    return tileToSurfaceType(tile, wateredPlot);
   }
 
   private checkPortals() {
