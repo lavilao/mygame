@@ -45,6 +45,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span>{clockStr}</span>
             <span aria-hidden="true">·</span>
             <span className="text-slate-200">{hud.zoneName}</span>
+            <span aria-hidden="true">·</span>
+            <span className={hud.weather === 'ash_fall' ? 'text-rose-300' : hud.weather === 'rain' ? 'text-sky-300' : hud.weather === 'mist' ? 'text-slate-300' : 'text-amber-200'}>
+              {hud.weatherLabel}
+            </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 mt-1 font-mono-num">
             <span className={hud.phase >= 3 ? 'text-rose-400 font-semibold' : 'text-emerald-300'}>

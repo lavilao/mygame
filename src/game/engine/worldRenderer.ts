@@ -402,14 +402,27 @@ export function renderGameWorld(
 
   ctx.restore();
 
-  // 13. Smooth Continuous Day-Night Transition & Invasion Phase Atmosphere
+  // 13. Smooth Continuous Day-Night Transition, Dynamic Weather & Visibility
   if (!ascii) {
     const playerScreenX = width / 2 + (ppx - data.camX + data.shakeX);
     const playerScreenY = height / 2 + (ppy - data.camY + data.shakeY);
+    if (!map.isIndoor && world.weatherIntensity > 0.02 && world.weather !== 'clear') {
+      drawWeatherEffects(
+        ctx,
+        width,
+        height,
+        world.weather,
+        world.weatherIntensity,
+        data.camX,
+        data.camY,
+        timeSec
+      );
+    }
     drawAtmosphericOverlay(
       ctx,
       width,
       height,
+      map.isIndoor,
       world,
       cycle,
       playerScreenX,
@@ -1378,10 +1391,95 @@ function computeDayNightCycle(
   return sample;
 }
 
+function drawWeatherEffects(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  weather: WorldRuntimeState['weather'],
+  intensity: number,
+  camX: number,
+  camY: number,
+  timeSec: number
+) {
+  const t = Math.max(0, Math.min(1, intensity));
+  ctx.save();
+
+  if (weather === 'mist') {
+    // Cool valley haze + drifting soft fog banks
+    ctx.fillStyle = `rgba(186, 206, 224, ${(0.18 * t).toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
+
+    const bankCount = 9;
+    for (let i = 0; i < bankCount; i++) {
+      const driftX = ((i * 237 + timeSec * (18 + (i % 3) * 8) - camX * 0.35) % (width + 420) + (width + 420)) % (width + 420) - 210;
+      const driftY = ((i * 149 - camY * 0.25 + Math.sin(timeSec * 0.4 + i) * 24) % height + height) % height;
+      const radius = 150 + (i % 3) * 55;
+      const grad = ctx.createRadialGradient(driftX, driftY, 12, driftX, driftY, radius);
+      grad.addColorStop(0, `rgba(218, 232, 245, ${(0.22 * t).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(218, 232, 245, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(driftX, driftY, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (weather === 'rain') {
+    // Cool overcast wash + slanted rain streaks & ground splashes
+    ctx.fillStyle = `rgba(15, 32, 58, ${(0.18 * t).toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
+
+    const dropCount = Math.floor(85 * t);
+    ctx.strokeStyle = `rgba(186, 230, 253, ${(0.45 * t).toFixed(3)})`;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let i = 0; i < dropCount; i++) {
+      const seed = i * 97.31;
+      const rx = ((seed * 19 - timeSec * 240 - camX * 0.9) % (width + 120) + (width + 120)) % (width + 120) - 60;
+      const ry = ((seed * 41 + timeSec * 690 - camY * 0.9) % (height + 80) + (height + 80)) % (height + 80) - 40;
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 7, ry + 18);
+    }
+    ctx.stroke();
+
+    // Subtle puddle splash rings
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(0.35 * t).toFixed(3)})`;
+    ctx.lineWidth = 1;
+    const splashCount = Math.floor(16 * t);
+    for (let i = 0; i < splashCount; i++) {
+      const cyclePos = (timeSec * 2.2 + i * 0.37) % 1;
+      const sx = ((i * 193.7 - camX * 0.8) % width + width) % width;
+      const sy = ((i * 131.3 - camY * 0.8) % height + height) % height;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 2 + cyclePos * 7, 1 + cyclePos * 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (weather === 'ash_fall') {
+    // Smoky volcanic/demon ash haze + drifting grey & ember flakes
+    ctx.fillStyle = `rgba(38, 18, 24, ${(0.22 * t).toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
+
+    const flakeCount = Math.floor(70 * t);
+    for (let i = 0; i < flakeCount; i++) {
+      const seed = i * 53.7;
+      const ax = ((seed * 23 - timeSec * (48 + (i % 4) * 14) + Math.sin(timeSec * 1.8 + i) * 20 - camX * 0.7) % (width + 60) + (width + 60)) % (width + 60) - 30;
+      const ay = ((seed * 37 + timeSec * (62 + (i % 3) * 18) - camY * 0.7) % (height + 60) + (height + 60)) % (height + 60) - 30;
+      const isEmber = i % 7 === 0;
+      ctx.fillStyle = isEmber
+        ? `rgba(251, 146, 60, ${(0.75 * t).toFixed(3)})`
+        : `rgba(203, 213, 225, ${(0.58 * t).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(ax, ay, isEmber ? 2.1 : 1.6 + (i % 2) * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
 function drawAtmosphericOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
+  isIndoor: boolean,
   world: WorldRuntimeState,
   cycle: DayNightSample,
   playerScreenX: number,
@@ -1393,21 +1491,33 @@ function drawAtmosphericOverlay(
     ctx.fillRect(0, 0, width, height);
   }
 
-  // Deepening midnight radial vignette centered around the player
-  if (cycle.nightFactor > 0.08) {
-    const outerR = Math.max(width, height) * 0.72;
-    const innerR = Math.min(width, height) * (0.22 - cycle.nightFactor * 0.06);
+  // Combined night + outdoor weather visibility restriction vignette
+  const wt = !isIndoor && world.weather !== 'clear' ? Math.max(0, Math.min(1, world.weatherIntensity)) : 0;
+  const weatherDarkness =
+    world.weather === 'mist' ? 0.34 * wt :
+    world.weather === 'rain' ? 0.24 * wt :
+    world.weather === 'ash_fall' ? 0.40 * wt : 0;
+
+  if (cycle.nightFactor > 0.08 || weatherDarkness > 0.02) {
+    const outerR = Math.max(width, height) * (0.72 - weatherDarkness * 0.28);
+    const baseInner = Math.min(width, height) * (0.24 - cycle.nightFactor * 0.06 - weatherDarkness * 0.16);
     const vig = ctx.createRadialGradient(
       playerScreenX,
       playerScreenY,
-      Math.max(40, innerR),
+      Math.max(36, baseInner),
       playerScreenX,
       playerScreenY,
-      outerR
+      Math.max(120, outerR)
     );
-    const edgeAlpha = cycle.nightFactor * 0.38;
-    vig.addColorStop(0, 'rgba(4, 6, 20, 0)');
-    vig.addColorStop(1, `rgba(4, 6, 20, ${edgeAlpha.toFixed(3)})`);
+    const edgeAlpha = Math.min(0.84, cycle.nightFactor * 0.38 + weatherDarkness * 0.75);
+    const edgeRgb =
+      world.weather === 'mist' && cycle.nightFactor < 0.35
+        ? '180, 198, 214'
+        : world.weather === 'ash_fall'
+        ? '18, 10, 16'
+        : '4, 6, 20';
+    vig.addColorStop(0, `rgba(${edgeRgb}, 0)`);
+    vig.addColorStop(1, `rgba(${edgeRgb}, ${edgeAlpha.toFixed(3)})`);
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, width, height);
   }

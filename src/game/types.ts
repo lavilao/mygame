@@ -30,6 +30,8 @@ export type ZoneId =
 
 export type InvasionPhase = 1 | 2 | 3 | 4;
 
+export type WeatherType = 'clear' | 'mist' | 'rain' | 'ash_fall';
+
 export type ScreenState =
   | 'TITLE_MENU'
   | 'CHARACTER_SELECT'
@@ -425,6 +427,8 @@ export interface WorldRuntimeState {
   hour: number; // 0..23
   minute: number; // 0..59
   phase: InvasionPhase;
+  weather: WeatherType;
+  weatherIntensity: number; // 0..1
   armySupplies: number; // 0..100
   villageMorale: number; // 0..100
   foodReserves: number; // 0..100
@@ -450,6 +454,8 @@ export interface HUDSnapshot {
   minute: number;
   phase: InvasionPhase;
   phaseName: string;
+  weather: WeatherType;
+  weatherLabel: string;
   zone: ZoneId;
   zoneName: string;
   profession: ProfessionDef;

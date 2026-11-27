@@ -32,6 +32,7 @@ import {
   SkillKey,
   SkillProgress,
   TileKind,
+  WeatherType,
   WorldRuntimeState,
   ZoneId,
 } from '../types';
@@ -212,11 +213,14 @@ export class GameEngine {
       asciiVision: false,
     };
 
+    const initialWeather = this.computeWeatherForTime(1, 7, 1);
     this.world = {
       day: 1,
       hour: 7,
       minute: 0,
       phase: 1,
+      weather: initialWeather,
+      weatherIntensity: initialWeather === 'clear' ? 0 : 0.75,
       armySupplies: baseSupplies,
       villageMorale: baseMorale,
       foodReserves: Math.max(30, this.legacy.foodReserves),
@@ -271,6 +275,12 @@ export class GameEngine {
       this.legacy = loadLegacy();
       this.player = saved.player;
       this.world = saved.world;
+      if (!this.world.weather) {
+        this.world.weather = this.computeWeatherForTime(this.world.day, this.world.hour, this.world.phase);
+      }
+      if (typeof this.world.weatherIntensity !== 'number') {
+        this.world.weatherIntensity = this.world.weather === 'clear' ? 0 : 0.7;
+      }
       this.npcs = saved.npcs;
       this.destructibles = saved.destructibles;
       this.crops = saved.crops;
@@ -427,7 +437,8 @@ export class GameEngine {
         this.player.facing = moveY > 0 ? 'down' : 'up';
       }
 
-      const speed = this.player.isStealthed ? 7.2 : 5.1; // tiles per second
+      const baseSpeed = this.player.isStealthed ? 7.2 : 5.1; // tiles per second
+      const speed = baseSpeed * this.getWeatherSpeedMultiplier();
       const nextX = this.player.x + moveX * speed * dt;
       const nextY = this.player.y + moveY * speed * dt;
 
@@ -493,6 +504,10 @@ export class GameEngine {
         : Math.min(forwardDelta, Math.max(forwardDelta * dt * 4.5, dt * 0.25));
       this.visualHour = (this.visualHour + step) % 24;
     }
+
+    // Smooth weather intensity interpolation (fades out indoors, builds smoothly outdoors)
+    const targetWeatherIntensity = this.getTargetWeatherIntensity();
+    this.world.weatherIntensity += (targetWeatherIntensity - this.world.weatherIntensity) * Math.min(1, dt * 1.4);
 
     // 4. NPC movement toward scheduled spots
     for (const npc of this.npcs) {
@@ -642,14 +657,97 @@ export class GameEngine {
     const col = Math.max(0, Math.min(map.width - 1, Math.round(this.player.x)));
     const row = Math.max(0, Math.min(map.height - 1, Math.round(this.player.y)));
     const tile = map.tiles[row][col];
-    const wateredPlot = this.crops.some(
-      (c) =>
-        c.zone === this.player.zone &&
-        c.wateredToday &&
-        Math.abs(c.x - this.player.x) < 0.6 &&
-        Math.abs(c.y - this.player.y) < 0.6
-    );
+    const rainWet =
+      !map.isIndoor &&
+      this.world.weather === 'rain' &&
+      this.world.weatherIntensity > 0.35 &&
+      (tile === 'path' || tile === 'soil');
+    const wateredPlot =
+      rainWet ||
+      this.crops.some(
+        (c) =>
+          c.zone === this.player.zone &&
+          c.wateredToday &&
+          Math.abs(c.x - this.player.x) < 0.6 &&
+          Math.abs(c.y - this.player.y) < 0.6
+      );
     return tileToSurfaceType(tile, wateredPlot);
+  }
+
+  private computeWeatherForTime(day: number, hour: number, phase: InvasionPhase): WeatherType {
+    if (
+      (phase >= 3 && (hour >= 19 || hour < 5)) ||
+      (phase >= 2 && hour >= 21 && (day + hour) % 4 === 0)
+    ) {
+      return 'ash_fall';
+    }
+    if (hour >= 5 && hour <= 8) {
+      if ((day + Math.floor(hour / 4)) % 2 === 0 || phase >= 2) {
+        return 'mist';
+      }
+    }
+    if (hour >= 13 && hour <= 20) {
+      if ((day + Math.floor((hour - 13) / 4)) % 3 === 1) {
+        return 'rain';
+      }
+    }
+    if (phase >= 3 && (day + Math.floor(hour / 6)) % 3 === 2) {
+      return 'ash_fall';
+    }
+    return 'clear';
+  }
+
+  private getWeatherLabel(weather: WeatherType): string {
+    switch (weather) {
+      case 'mist':
+        return 'Mist';
+      case 'rain':
+        return 'Rain';
+      case 'ash_fall':
+        return 'Ash-Fall';
+      default:
+        return 'Clear';
+    }
+  }
+
+  private getTargetWeatherIntensity(): number {
+    if (!this.player || !this.world) return 0;
+    if (WORLD_MAPS[this.player.zone].isIndoor) return 0;
+    switch (this.world.weather) {
+      case 'mist':
+        return 0.6 + Math.max(0, 1 - Math.abs(this.visualHour - 6.5) / 3) * 0.35;
+      case 'rain':
+        return 0.72 + Math.sin(this.world.day * 1.9 + this.world.hour * 0.5) * 0.18;
+      case 'ash_fall':
+        return this.world.phase === 4 ? 0.96 : 0.74;
+      default:
+        return 0;
+    }
+  }
+
+  private getWeatherSpeedMultiplier(): number {
+    if (!this.player || !this.world) return 1;
+    if (WORLD_MAPS[this.player.zone].isIndoor) return 1;
+    const t = Math.max(0, Math.min(1, this.world.weatherIntensity));
+    if (t <= 0.02 || this.world.weather === 'clear') return 1;
+
+    const prof = this.player.professionId;
+    switch (this.world.weather) {
+      case 'mist': {
+        const penalty = prof === 'mage' || prof === 'cultivator' ? 0.04 : 0.1;
+        return 1 - penalty * t;
+      }
+      case 'rain': {
+        const penalty = prof === 'fisher' || prof === 'alchemist' ? 0.05 : 0.16;
+        return 1 - penalty * t;
+      }
+      case 'ash_fall': {
+        const penalty = prof === 'hero' || prof === 'soldier' ? 0.1 : 0.2;
+        return 1 - penalty * t;
+      }
+      default:
+        return 1;
+    }
   }
 
   private checkPortals() {
@@ -1367,6 +1465,7 @@ export class GameEngine {
   }
 
   public advanceHours(hours: number, recoverStamina: boolean) {
+    const prevWeather = this.world.weather;
     for (let i = 0; i < hours; i++) {
       this.world.hour += 1;
       if (this.player.cheatCooldownHours > 0) this.player.cheatCooldownHours -= 1;
@@ -1386,7 +1485,30 @@ export class GameEngine {
         this.world.hour = 0;
         this.onNewDay();
       }
+
+      const hourWeather = this.computeWeatherForTime(this.world.day, this.world.hour, this.world.phase);
+      if (hourWeather === 'rain') {
+        for (const plot of this.crops) {
+          if (plot.cropType && !plot.wateredToday) {
+            plot.wateredToday = true;
+          }
+        }
+      }
+      this.world.weather = hourWeather;
     }
+
+    if (this.world.weather !== prevWeather && !WORLD_MAPS[this.player.zone].isIndoor) {
+      const msg =
+        this.world.weather === 'mist'
+          ? 'Cool mist rolls gently over the valley.'
+          : this.world.weather === 'rain'
+          ? 'Steady rain begins to fall, watering the fields.'
+          : this.world.weather === 'ash_fall'
+          ? 'Dark ash-fall drifts across the horizon.'
+          : 'The skies clear above the frontier.';
+      this.pushToast(msg, this.world.weather === 'ash_fall' ? 'warn' : 'info');
+    }
+
     this.syncNPCSchedules(false);
     this.emitHud();
   }
@@ -2166,6 +2288,8 @@ export class GameEngine {
       minute: this.world.minute,
       phase: this.world.phase,
       phaseName,
+      weather: this.world.weather,
+      weatherLabel: this.getWeatherLabel(this.world.weather),
       zone: this.player.zone,
       zoneName: WORLD_MAPS[this.player.zone].name,
       profession: prof,
