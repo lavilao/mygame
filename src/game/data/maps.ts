@@ -1,0 +1,640 @@
+import { AmbientObject, AmbientObjectKind, CropPlot, DestructibleNode, TileKind, ZoneId, ZoneMap } from '../types';
+
+function createGrid(w: number, h: number, fill: TileKind): TileKind[][] {
+  return Array.from({ length: h }, () => Array.from({ length: w }, () => fill));
+}
+
+function paintRect(grid: TileKind[][], x: number, y: number, w: number, h: number, kind: TileKind) {
+  for (let row = y; row < y + h; row++) {
+    for (let col = x; col < x + w; col++) {
+      if (row >= 0 && row < grid.length && col >= 0 && col < grid[0].length) {
+        grid[row][col] = kind;
+      }
+    }
+  }
+}
+
+function paintBuilding(
+  grid: TileKind[][],
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  doorX: number,
+  doorY: number
+) {
+  paintRect(grid, x, y, w, Math.max(1, Math.floor(h / 2)), 'roof');
+  paintRect(grid, x, y + Math.floor(h / 2), w, h - Math.floor(h / 2), 'wall_stone');
+  if (doorY >= 0 && doorY < grid.length && doorX >= 0 && doorX < grid[0].length) {
+    grid[doorY][doorX] = 'portal';
+  }
+}
+
+function buildPlaza(): ZoneMap {
+  const w = 36;
+  const h = 26;
+  const tiles = createGrid(w, h, 'grass');
+
+  // Outer stone walls around town perimeter with wide cardinal gates
+  paintRect(tiles, 0, 0, w, 1, 'wall_stone');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_stone');
+  paintRect(tiles, 0, 0, 1, h, 'wall_stone');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_stone');
+
+  // Main cobblestone plaza & roads
+  paintRect(tiles, 12, 9, 12, 8, 'cobble');
+  paintRect(tiles, 16, 1, 4, h - 2, 'path'); // N-S avenue
+  paintRect(tiles, 1, 12, w - 2, 3, 'path'); // W-E avenue
+
+  // Central Fountain water
+  paintRect(tiles, 17, 12, 2, 2, 'water');
+
+  // Buildings in Plaza: Tavern (NW), Market Gate (NE), Noble Manor (SW), Barracks (SE)
+  paintBuilding(tiles, 4, 3, 7, 5, 7, 7); // Tavern building
+  paintBuilding(tiles, 25, 3, 7, 5, 28, 7); // Market Gatehouse
+  paintBuilding(tiles, 4, 16, 7, 5, 7, 20); // Noble Manor / Town Hall
+  paintBuilding(tiles, 25, 16, 7, 5, 28, 20); // Garrison Barracks
+
+  // Southern Harbor Water & Wooden Pier
+  paintRect(tiles, 1, 22, w - 2, 3, 'water');
+  paintRect(tiles, 16, 20, 4, 4, 'bridge'); // Pier jutting into water
+
+  // Gate openings on borders
+  paintRect(tiles, 16, 0, 4, 1, 'portal'); // North -> Farmstead
+  paintRect(tiles, 0, 12, 1, 3, 'portal'); // West -> Smithy
+  paintRect(tiles, w - 1, 12, 1, 3, 'portal'); // East -> Old Forest
+  // Northwest corner road -> Mine
+  paintRect(tiles, 1, 2, 2, 2, 'path');
+  tiles[1][1] = 'portal';
+  // Northeast corner road -> Wizard Tower & Peaks
+  paintRect(tiles, w - 3, 2, 2, 2, 'path');
+  tiles[1][w - 2] = 'portal';
+
+  return {
+    id: 'plaza',
+    name: 'Plaza Mayor',
+    subtitle: 'Walls of Hope · Central Square',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 17, y: 0, targetZone: 'farm', targetX: 15, targetY: 22, label: 'To Family Farm' },
+      { x: 18, y: 0, targetZone: 'farm', targetX: 15, targetY: 22, label: 'To Family Farm' },
+      { x: 16, y: 0, targetZone: 'farm', targetX: 15, targetY: 22, label: 'To Family Farm' },
+      { x: 19, y: 0, targetZone: 'farm', targetX: 15, targetY: 22, label: 'To Family Farm' },
+      { x: 0, y: 12, targetZone: 'smithy', targetX: 28, targetY: 13, label: 'To Master Smithy' },
+      { x: 0, y: 13, targetZone: 'smithy', targetX: 28, targetY: 13, label: 'To Master Smithy' },
+      { x: 0, y: 14, targetZone: 'smithy', targetX: 28, targetY: 13, label: 'To Master Smithy' },
+      { x: w - 1, y: 12, targetZone: 'forest', targetX: 2, targetY: 12, label: 'To Old Forest' },
+      { x: w - 1, y: 13, targetZone: 'forest', targetX: 2, targetY: 12, label: 'To Old Forest' },
+      { x: w - 1, y: 14, targetZone: 'forest', targetX: 2, targetY: 12, label: 'To Old Forest' },
+      { x: 7, y: 7, targetZone: 'tavern', targetX: 15, targetY: 19, label: 'Enter Cracked Cup Tavern' },
+      { x: 28, y: 7, targetZone: 'market', targetX: 15, targetY: 20, label: 'Enter Morning Market' },
+      { x: 1, y: 1, targetZone: 'mine', targetX: 16, targetY: 20, label: 'To Abyssal Mine' },
+      { x: w - 2, y: 1, targetZone: 'tower', targetX: 15, targetY: 21, label: 'To Wizard Tower & Peaks' },
+    ],
+    stations: [
+      { id: 'plaza_notice', x: 15, y: 10, kind: 'notice_board', label: 'Town Chronicle & Invasion Board' },
+      { id: 'plaza_noble', x: 7, y: 20, kind: 'noble_desk', label: 'Town Hall Decree Ledger' },
+      { id: 'plaza_army', x: 28, y: 20, kind: 'army_banner', label: 'Garrison Supply Banner' },
+      { id: 'plaza_pier', x: 17, y: 23, kind: 'fishing_pier', label: 'Southern Harbor Fishing Pier' },
+      { id: 'plaza_pier2', x: 18, y: 23, kind: 'fishing_pier', label: 'Southern Harbor Fishing Pier' },
+    ],
+  };
+}
+
+function buildSmithy(): ZoneMap {
+  const w = 30;
+  const h = 22;
+  const tiles = createGrid(w, h, 'grass');
+
+  // Outer fences
+  paintRect(tiles, 0, 0, w, 1, 'wall_wood');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_wood');
+  paintRect(tiles, 0, 0, 1, h, 'wall_wood');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
+
+  // Courtyard path from East Plaza gate
+  paintRect(tiles, 8, 11, 21, 4, 'path');
+  paintRect(tiles, w - 1, 12, 1, 3, 'portal');
+
+  // Smithy Workshop floor (West half)
+  paintRect(tiles, 4, 4, 15, 13, 'stone_floor');
+  // Workshop walls
+  paintRect(tiles, 4, 4, 15, 1, 'wall_stone');
+  paintRect(tiles, 4, 16, 15, 1, 'wall_stone');
+  paintRect(tiles, 4, 4, 1, 13, 'wall_stone');
+  paintRect(tiles, 18, 4, 1, 13, 'wall_stone');
+  // Wide workshop doorway
+  paintRect(tiles, 18, 12, 1, 3, 'stone_floor');
+
+  // Bedroom corner
+  paintRect(tiles, 5, 5, 5, 4, 'wood_floor');
+
+  return {
+    id: 'smithy',
+    name: "Master's Smithy",
+    subtitle: 'Forge Courtyard & Anvil',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: w - 1, y: 12, targetZone: 'plaza', targetX: 2, targetY: 13, label: 'Back to Plaza' },
+      { x: w - 1, y: 13, targetZone: 'plaza', targetX: 2, targetY: 13, label: 'Back to Plaza' },
+      { x: w - 1, y: 14, targetZone: 'plaza', targetX: 2, targetY: 13, label: 'Back to Plaza' },
+    ],
+    stations: [
+      { id: 'smithy_anvil', x: 11, y: 10, kind: 'anvil', label: 'Master Anvil (Forge Weapons)' },
+      { id: 'smithy_furnace', x: 7, y: 10, kind: 'furnace', label: 'Smelting Furnace' },
+      { id: 'smithy_bed', x: 6, y: 6, kind: 'bed', label: 'Artisan Bed (Rest & Save)' },
+      { id: 'smithy_bin', x: 22, y: 9, kind: 'shipping_bin', label: 'Army Forge Delivery Crate' },
+    ],
+  };
+}
+
+function buildFarm(): ZoneMap {
+  const w = 32;
+  const h = 24;
+  const tiles = createGrid(w, h, 'grass');
+
+  paintRect(tiles, 0, 0, w, 1, 'wall_wood');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_wood');
+  paintRect(tiles, 0, 0, 1, h, 'wall_wood');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
+
+  // Main farm path
+  paintRect(tiles, 13, 12, 5, 11, 'path');
+  paintRect(tiles, 13, h - 1, 5, 1, 'portal');
+
+  // Rich fertile crop soil field
+  paintRect(tiles, 4, 3, 24, 8, 'soil');
+
+  // Farmhouse interior patch (SE)
+  paintRect(tiles, 21, 14, 7, 6, 'wood_floor');
+  paintRect(tiles, 21, 14, 7, 1, 'wall_wood');
+  paintRect(tiles, 21, 19, 7, 1, 'wall_wood');
+  paintRect(tiles, 21, 14, 1, 6, 'wall_wood');
+  paintRect(tiles, 27, 14, 1, 6, 'wall_wood');
+  paintRect(tiles, 21, 16, 1, 2, 'wood_floor'); // Doorway
+
+  // Barn & Well (SW)
+  paintRect(tiles, 5, 14, 6, 5, 'wood_floor');
+  paintRect(tiles, 12, 16, 1, 1, 'water'); // Well
+
+  return {
+    id: 'farm',
+    name: 'Family Farmstead',
+    subtitle: 'Fertile Plots, Barn & Farmhouse',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 13, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+      { x: 14, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+      { x: 17, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+    ],
+    stations: [
+      { id: 'farm_well', x: 12, y: 15, kind: 'well', label: 'Farm Well (Refill Water)' },
+      { id: 'farm_bin', x: 8, y: 15, kind: 'shipping_bin', label: 'Granary Harvest Bin' },
+      { id: 'farm_hearth', x: 24, y: 15, kind: 'hearth', label: 'Farmhouse Hearth (Cook)' },
+      { id: 'farm_bed', x: 25, y: 17, kind: 'bed', label: 'Farmhouse Bed (Sleep)' },
+    ],
+  };
+}
+
+function buildTavern(): ZoneMap {
+  const w = 30;
+  const h = 21;
+  const tiles = createGrid(w, h, 'wood_floor');
+
+  paintRect(tiles, 0, 0, w, 1, 'wall_stone');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_stone');
+  paintRect(tiles, 0, 0, 1, h, 'wall_stone');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_stone');
+
+  // Bar counter area
+  paintRect(tiles, 10, 4, 10, 2, 'wall_wood');
+  // Stage in SW corner
+  paintRect(tiles, 3, 14, 6, 4, 'cobble');
+  // Kitchen area in SE corner
+  paintRect(tiles, 21, 13, 7, 6, 'stone_floor');
+  // Exit door
+  paintRect(tiles, 14, h - 1, 3, 1, 'portal');
+
+  return {
+    id: 'tavern',
+    name: 'The Cracked Cup',
+    subtitle: 'Tavern, Bard Stage & Kitchen',
+    width: w,
+    height: h,
+    isIndoor: true,
+    tiles,
+    portals: [
+      { x: 14, y: h - 1, targetZone: 'plaza', targetX: 7, targetY: 8, label: 'Exit to Plaza' },
+      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 7, targetY: 8, label: 'Exit to Plaza' },
+      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 7, targetY: 8, label: 'Exit to Plaza' },
+    ],
+    stations: [
+      { id: 'tavern_bar', x: 15, y: 6, kind: 'bar_counter', label: 'Tavern Bar (Drinks & Rumors)' },
+      { id: 'tavern_stage', x: 5, y: 15, kind: 'bard_stage', label: 'Chronicle Stage (Perform & Write Canon)' },
+      { id: 'tavern_hearth', x: 24, y: 15, kind: 'hearth', label: 'Tavern Kitchen Hearth (Cook War Buffs)' },
+      { id: 'tavern_bed', x: 3, y: 3, kind: 'bed', label: 'Inn Room Bed (Rest)' },
+    ],
+  };
+}
+
+function buildMarket(): ZoneMap {
+  const w = 30;
+  const h = 22;
+  const tiles = createGrid(w, h, 'cobble');
+
+  paintRect(tiles, 0, 0, w, 1, 'wall_stone');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_stone');
+  paintRect(tiles, 0, 0, 1, h, 'wall_stone');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_stone');
+
+  // Market stalls (top & side alcoves)
+  paintRect(tiles, 4, 4, 4, 2, 'wall_wood');
+  paintRect(tiles, 12, 4, 4, 2, 'wall_wood');
+  paintRect(tiles, 20, 4, 4, 2, 'wall_wood');
+  // Central Market Well
+  paintRect(tiles, 14, 10, 2, 2, 'water');
+
+  // Alchemist corner (SW) & Tailor corner (SE)
+  paintRect(tiles, 3, 14, 7, 5, 'stone_floor');
+  paintRect(tiles, 20, 14, 7, 5, 'wood_floor');
+
+  paintRect(tiles, 14, h - 1, 3, 1, 'portal');
+
+  return {
+    id: 'market',
+    name: 'Morning Market',
+    subtitle: 'Trade Stalls, Apothecary & Tailor',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 14, y: h - 1, targetZone: 'plaza', targetX: 28, targetY: 8, label: 'Exit to Plaza' },
+      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 28, targetY: 8, label: 'Exit to Plaza' },
+      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 28, targetY: 8, label: 'Exit to Plaza' },
+    ],
+    stations: [
+      { id: 'market_ledger', x: 14, y: 7, kind: 'market_ledger', label: 'Merchant Trade Ledger (Buy & Sell)' },
+      { id: 'market_alchemy', x: 6, y: 16, kind: 'alchemy_bench', label: 'Apothecary Lab (Diagnose & Brew)' },
+      { id: 'market_tailor', x: 23, y: 16, kind: 'tailor_loom', label: 'Tailor Loom (Sew Outfits & Cloaks)' },
+    ],
+  };
+}
+
+function buildForest(): ZoneMap {
+  const w = 36;
+  const h = 24;
+  const tiles = createGrid(w, h, 'grass');
+
+  paintRect(tiles, 0, 0, w, 1, 'wall_wood');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_wood');
+  paintRect(tiles, 0, 0, 1, h, 'wall_wood');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
+
+  // Winding forest trail
+  paintRect(tiles, 1, 11, 20, 3, 'path');
+  paintRect(tiles, 18, 5, 4, 14, 'path');
+  paintRect(tiles, 21, 11, 13, 3, 'path');
+
+  // Forest stream on south edge
+  paintRect(tiles, 10, 19, 16, 3, 'water');
+  paintRect(tiles, 18, 19, 2, 3, 'bridge');
+
+  // West portal back to Plaza
+  paintRect(tiles, 0, 11, 1, 3, 'portal');
+  // East Demon Frontier Gate
+  paintRect(tiles, w - 1, 11, 1, 3, 'abyss_rock');
+
+  return {
+    id: 'forest',
+    name: 'Old Forest & Frontier',
+    subtitle: 'Spirit Grove, River & Demon Border',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 0, y: 11, targetZone: 'plaza', targetX: 33, targetY: 13, label: 'Back to Plaza' },
+      { x: 0, y: 12, targetZone: 'plaza', targetX: 33, targetY: 13, label: 'Back to Plaza' },
+      { x: 0, y: 13, targetZone: 'plaza', targetX: 33, targetY: 13, label: 'Back to Plaza' },
+    ],
+    stations: [
+      { id: 'forest_fishing', x: 16, y: 18, kind: 'fishing_pier', label: 'Forest Stream Fishing Spot' },
+      { id: 'forest_gate', x: 33, y: 12, kind: 'demon_gate', label: 'Demon Frontier Gate (Final Confrontation)' },
+    ],
+  };
+}
+
+function buildMine(): ZoneMap {
+  const w = 32;
+  const h = 23;
+  const tiles = createGrid(w, h, 'stone_floor');
+
+  paintRect(tiles, 0, 0, w, 1, 'mountain');
+  paintRect(tiles, 0, h - 1, w, 1, 'mountain');
+  paintRect(tiles, 0, 0, 1, h, 'mountain');
+  paintRect(tiles, w - 1, 0, 1, h, 'mountain');
+
+  // Rock pillars
+  paintRect(tiles, 7, 5, 3, 3, 'mountain');
+  paintRect(tiles, 22, 5, 3, 3, 'mountain');
+  paintRect(tiles, 13, 12, 5, 2, 'mountain');
+
+  // Deep Abyssal chasm floor on northern shaft
+  paintRect(tiles, 8, 2, 16, 4, 'abyss_rock');
+
+  paintRect(tiles, 15, h - 1, 3, 1, 'portal');
+
+  return {
+    id: 'mine',
+    name: 'Abyssal Mine',
+    subtitle: 'Upper Iron Seams & Deep Shaft',
+    width: w,
+    height: h,
+    isIndoor: true,
+    tiles,
+    portals: [
+      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
+      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
+      { x: 17, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
+    ],
+    stations: [
+      { id: 'mine_shrine', x: 15, y: 3, kind: 'demon_gate', label: 'Abyssal Core Seal (Mine Depths)' },
+    ],
+  };
+}
+
+function buildTower(): ZoneMap {
+  const w = 30;
+  const h = 23;
+  const tiles = createGrid(w, h, 'grass');
+
+  // Mountain ridges framing the peaks
+  paintRect(tiles, 0, 0, w, 3, 'mountain');
+  paintRect(tiles, 0, 0, 2, h, 'mountain');
+  paintRect(tiles, w - 2, 0, 2, h, 'mountain');
+  paintRect(tiles, 0, h - 1, w, 1, 'mountain');
+
+  // Stone path up to Tower & Shrine
+  paintRect(tiles, 14, 12, 3, 10, 'path');
+  paintRect(tiles, 6, 8, 18, 2, 'path');
+
+  // Wizard Tower interior sanctuary (East)
+  paintRect(tiles, 18, 5, 9, 9, 'stone_floor');
+  paintRect(tiles, 18, 5, 9, 1, 'wall_stone');
+  paintRect(tiles, 18, 13, 9, 1, 'wall_stone');
+  paintRect(tiles, 18, 5, 1, 9, 'wall_stone');
+  paintRect(tiles, 26, 5, 1, 9, 'wall_stone');
+  paintRect(tiles, 18, 8, 1, 2, 'stone_floor'); // Doorway
+
+  // Cultivator Meditation Peak (NW)
+  paintRect(tiles, 5, 5, 6, 5, 'cobble');
+
+  paintRect(tiles, 14, h - 1, 3, 1, 'portal');
+
+  return {
+    id: 'tower',
+    name: 'Wizard Tower & Peaks',
+    subtitle: 'Arcane Library & Cultivator Summit',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 14, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
+      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
+      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
+    ],
+    stations: [
+      { id: 'tower_rune', x: 22, y: 9, kind: 'rune_altar', label: 'Arcane Grimoire & Rune Altar' },
+      { id: 'tower_shrine', x: 7, y: 7, kind: 'meditation_shrine', label: 'Summit Meditation Shrine (Qi)' },
+      { id: 'tower_bed', x: 24, y: 7, kind: 'bed', label: 'Scholar Cot (Rest)' },
+    ],
+  };
+}
+
+export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
+  plaza: buildPlaza(),
+  smithy: buildSmithy(),
+  farm: buildFarm(),
+  tavern: buildTavern(),
+  market: buildMarket(),
+  forest: buildForest(),
+  mine: buildMine(),
+  tower: buildTower(),
+};
+
+export function createInitialDestructibles(): DestructibleNode[] {
+  const nodes: DestructibleNode[] = [];
+  let id = 1;
+
+  // Old Forest trees & herbs
+  const forestTrees: Array<[number, number, DestructibleNode['kind'], number]> = [
+    [5, 4, 'tree_young', 30],
+    [8, 6, 'tree_young', 30],
+    [12, 4, 'tree_mature', 55],
+    [15, 7, 'tree_mature', 55],
+    [24, 5, 'tree_mature', 55],
+    [28, 6, 'tree_ancient', 95],
+    [30, 16, 'tree_ancient', 95],
+    [26, 18, 'tree_mature', 55],
+    [7, 16, 'tree_young', 30],
+    [11, 15, 'tree_young', 30],
+    [10, 8, 'herb_wild', 15],
+    [23, 8, 'herb_wild', 15],
+    [14, 16, 'herb_wild', 15],
+    [29, 9, 'herb_wild', 15],
+    [25, 13, 'barricade', 45],
+  ];
+  for (const [x, y, kind, hp] of forestTrees) {
+    nodes.push({
+      id: `node_${id++}`,
+      zone: 'forest',
+      x,
+      y,
+      kind,
+      hp,
+      maxHp: hp,
+      sweetSpotAngle: (id * 0.27) % 1,
+      respawnDay: 0,
+      hitFlash: 0,
+    });
+  }
+
+  // Abyssal Mine ore veins
+  const mineNodes: Array<[number, number, DestructibleNode['kind'], number]> = [
+    [4, 9, 'ore_iron', 40],
+    [5, 14, 'ore_iron', 40],
+    [10, 17, 'ore_iron', 40],
+    [24, 14, 'ore_iron', 40],
+    [26, 10, 'ore_coal', 35],
+    [11, 9, 'ore_coal', 35],
+    [19, 10, 'ore_coal', 35],
+    [10, 3, 'ore_abyssal', 85],
+    [21, 3, 'ore_abyssal', 85],
+    [15, 6, 'ore_abyssal', 85],
+    [7, 18, 'crate', 20],
+  ];
+  for (const [x, y, kind, hp] of mineNodes) {
+    nodes.push({
+      id: `node_${id++}`,
+      zone: 'mine',
+      x,
+      y,
+      kind,
+      hp,
+      maxHp: hp,
+      sweetSpotAngle: (id * 0.31) % 1,
+      respawnDay: 0,
+      hitFlash: 0,
+    });
+  }
+
+  // Tower Mana Crystals & Peak Herbs
+  const towerNodes: Array<[number, number, DestructibleNode['kind'], number]> = [
+    [10, 14, 'crystal_mana', 45],
+    [6, 17, 'crystal_mana', 45],
+    [22, 16, 'crystal_mana', 45],
+    [8, 12, 'herb_wild', 15],
+    [19, 18, 'herb_wild', 15],
+  ];
+  for (const [x, y, kind, hp] of towerNodes) {
+    nodes.push({
+      id: `node_${id++}`,
+      zone: 'tower',
+      x,
+      y,
+      kind,
+      hp,
+      maxHp: hp,
+      sweetSpotAngle: (id * 0.23) % 1,
+      respawnDay: 0,
+      hitFlash: 0,
+    });
+  }
+
+  // Smithy coal/crate stash & Plaza crates for Rogue
+  nodes.push(
+    { id: `node_${id++}`, zone: 'smithy', x: 24, y: 18, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'plaza', x: 12, y: 18, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'market', x: 26, y: 9, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 }
+  );
+
+  return nodes;
+}
+
+export function createInitialCropPlots(): CropPlot[] {
+  const plots: CropPlot[] = [];
+  let idx = 1;
+  // 4x3 fertile plots inside Family Farm soil patch
+  for (let row = 4; row <= 8; row += 2) {
+    for (let col = 6; col <= 24; col += 3) {
+      const prePlanted = idx <= 3;
+      plots.push({
+        id: `plot_${idx++}`,
+        zone: 'farm',
+        x: col,
+        y: row,
+        cropType: prePlanted ? 'wheat' : null,
+        stage: prePlanted ? 2 : 0,
+        daysGrown: prePlanted ? 4 : 0,
+        daysRequired: prePlanted ? 6 : 0,
+        wateredToday: false,
+      });
+    }
+  }
+  return plots;
+}
+
+export function createInitialAmbientObjects(): AmbientObject[] {
+  const specs: Array<{
+    zone: ZoneId;
+    kind: AmbientObjectKind;
+    x: number;
+    y: number;
+    label: string;
+    lit?: boolean;
+  }> = [
+    // Plaza Mayor
+    { zone: 'plaza', kind: 'street_lamp', x: 12, y: 9, label: 'Plaza Lantern', lit: true },
+    { zone: 'plaza', kind: 'street_lamp', x: 19, y: 9, label: 'Plaza Lantern', lit: true },
+    { zone: 'plaza', kind: 'street_lamp', x: 12, y: 16, label: 'Plaza Lantern', lit: true },
+    { zone: 'plaza', kind: 'street_lamp', x: 19, y: 16, label: 'Plaza Lantern', lit: true },
+    { zone: 'plaza', kind: 'prayer_banner', x: 11, y: 18, label: 'Town Hall Banner' },
+    { zone: 'plaza', kind: 'prayer_banner', x: 24, y: 18, label: 'Garrison War Banner' },
+    { zone: 'plaza', kind: 'swaying_tree', x: 3, y: 10, label: 'Plaza Elm Tree' },
+    { zone: 'plaza', kind: 'swaying_tree', x: 32, y: 10, label: 'East Gate Oak' },
+    { zone: 'plaza', kind: 'flower_patch', x: 14, y: 7, label: 'Courtyard Wildflowers' },
+    { zone: 'plaza', kind: 'flower_patch', x: 21, y: 19, label: 'Harbor Blossoms' },
+
+    // Master's Smithy
+    { zone: 'smithy', kind: 'forge_brazier', x: 6, y: 13, label: 'Ember Brazier', lit: true },
+    { zone: 'smithy', kind: 'forge_brazier', x: 15, y: 8, label: 'Quench Brazier', lit: true },
+    { zone: 'smithy', kind: 'swaying_tree', x: 23, y: 5, label: 'Smithy Maple' },
+    { zone: 'smithy', kind: 'swaying_tree', x: 25, y: 16, label: 'Courtyard Ash Tree' },
+
+    // Family Farmstead
+    { zone: 'farm', kind: 'swaying_tree', x: 4, y: 19, label: 'Orchard Apple Tree' },
+    { zone: 'farm', kind: 'swaying_tree', x: 28, y: 11, label: 'Farmstead Willow' },
+    { zone: 'farm', kind: 'flower_patch', x: 11, y: 12, label: 'Sunpetal Clump' },
+    { zone: 'farm', kind: 'flower_patch', x: 19, y: 12, label: 'Clover Patch' },
+    { zone: 'farm', kind: 'wind_chime', x: 20, y: 16, label: 'Porch Wind Chimes' },
+
+    // Tavern
+    { zone: 'tavern', kind: 'street_lamp', x: 8, y: 6, label: 'Tavern Brass Lamp', lit: true },
+    { zone: 'tavern', kind: 'street_lamp', x: 21, y: 6, label: 'Hearthside Lamp', lit: true },
+    { zone: 'tavern', kind: 'wind_chime', x: 8, y: 15, label: 'Bardic Stage Chimes' },
+
+    // Market
+    { zone: 'market', kind: 'street_lamp', x: 10, y: 8, label: 'Market Stall Lantern', lit: true },
+    { zone: 'market', kind: 'street_lamp', x: 19, y: 8, label: 'Merchant Lantern', lit: true },
+    { zone: 'market', kind: 'flower_patch', x: 4, y: 11, label: 'Apothecary Herb Planter' },
+    { zone: 'market', kind: 'flower_patch', x: 25, y: 11, label: 'Dye Blossom Box' },
+
+    // Old Forest
+    { zone: 'forest', kind: 'swaying_tree', x: 6, y: 9, label: 'Whispering Pine' },
+    { zone: 'forest', kind: 'swaying_tree', x: 15, y: 15, label: 'Mossy Elder Tree' },
+    { zone: 'forest', kind: 'swaying_tree', x: 22, y: 7, label: 'Spiritwood Canopy' },
+    { zone: 'forest', kind: 'swaying_tree', x: 27, y: 15, label: 'Frontier Oak' },
+    { zone: 'forest', kind: 'prayer_banner', x: 26, y: 10, label: 'Frontier Ward Pennant' },
+    { zone: 'forest', kind: 'wind_chime', x: 17, y: 17, label: 'Riverside Reed Chimes' },
+
+    // Abyssal Mine
+    { zone: 'mine', kind: 'forge_brazier', x: 14, y: 19, label: 'Shaft Torch Brazier', lit: true },
+    { zone: 'mine', kind: 'forge_brazier', x: 12, y: 11, label: 'Deep Seam Lamp', lit: true },
+    { zone: 'mine', kind: 'forge_brazier', x: 20, y: 11, label: 'East Drift Brazier', lit: true },
+    { zone: 'mine', kind: 'mana_obelisk', x: 16, y: 7, label: 'Resonant Crystal Pillar' },
+
+    // Wizard Tower & Peaks
+    { zone: 'tower', kind: 'mana_obelisk', x: 16, y: 8, label: 'Arcane Ley Obelisk' },
+    { zone: 'tower', kind: 'mana_obelisk', x: 23, y: 11, label: 'Sanctum Conduit' },
+    { zone: 'tower', kind: 'prayer_banner', x: 10, y: 6, label: 'Cultivator Silk Banner' },
+    { zone: 'tower', kind: 'prayer_banner', x: 5, y: 8, label: 'Summit Wind Banner' },
+  ];
+
+  return specs.map((s, idx) => ({
+    id: `amb_${idx + 1}`,
+    zone: s.zone,
+    kind: s.kind,
+    x: s.x,
+    y: s.y,
+    label: s.label,
+    lit: s.lit ?? true,
+    energy: 0.15,
+    resonanceTimer: 0,
+    resonanceTone: '#fbbf24',
+    cooldownHours: 0,
+  }));
+}
+

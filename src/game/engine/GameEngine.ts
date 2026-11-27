@@ -1,0 +1,2152 @@
+import { soundEngine } from '../audio/soundEngine';
+import { getItem } from '../data/itemsAndRecipes';
+import {
+  createInitialAmbientObjects,
+  createInitialCropPlots,
+  createInitialDestructibles,
+  WORLD_MAPS,
+} from '../data/maps';
+import { createInitialNPCRuntimeStates, getNPCDef, NPCS } from '../data/npcs';
+import { getProfessionById } from '../data/professions';
+import {
+  describeActiveLegacyModifiers,
+  loadLegacy,
+  recordRunIntoLegacy,
+} from '../systems/legacy';
+import {
+  ActivePanelType,
+  AmbientObject,
+  CharacterAppearance,
+  CropPlot,
+  DestructibleNode,
+  EnemyEntity,
+  FloatingText,
+  HUDSnapshot,
+  InvasionPhase,
+  LegacyData,
+  NPCRuntimeState,
+  Particle,
+  PlayerRuntimeState,
+  ProfessionId,
+  ProjectileEntity,
+  SkillKey,
+  SkillProgress,
+  TileKind,
+  WorldRuntimeState,
+  ZoneId,
+} from '../types';
+import { renderGameWorld, TILE_SIZE } from './worldRenderer';
+
+const ACTIVE_RUN_KEY = 'walls_of_hope_active_run_v1';
+
+const ALL_SKILL_KEYS: SkillKey[] = [
+  'combat',
+  'smithing',
+  'farming',
+  'arcana',
+  'cultivation',
+  'commerce',
+  'stealth',
+  'alchemy',
+  'cooking',
+  'tailoring',
+  'fishing',
+  'woodcutting',
+  'mining',
+  'lore',
+  'politics',
+];
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HUDSnapshot) => void;
+  onOpenPanel: (panel: ActivePanelType, contextId?: string) => void;
+  onRunEnded: (world: WorldRuntimeState, legacy: LegacyData) => void;
+}
+
+export class GameEngine {
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private rafId: number | null = null;
+  private lastTime = 0;
+  private elapsedSec = 0;
+  private paused = false;
+
+  private heldKeys = new Set<string>();
+  private callbacks: EngineCallbacks;
+
+  public legacy: LegacyData;
+  public player!: PlayerRuntimeState;
+  public world!: WorldRuntimeState;
+  public npcs: NPCRuntimeState[] = [];
+  public destructibles: DestructibleNode[] = [];
+  public crops: CropPlot[] = [];
+  public ambientObjects: AmbientObject[] = [];
+  public enemies: EnemyEntity[] = [];
+
+  private particles: Particle[] = [];
+  private projectiles: ProjectileEntity[] = [];
+  private floatingTexts: FloatingText[] = [];
+  private toasts: { id: number; text: string; tone: 'info' | 'warn' | 'good' | 'danger'; ttl: number }[] = [];
+  private nextId = 1;
+
+  private camX = 0;
+  private camY = 0;
+  private shakeMag = 0;
+  private hitstopTimer = 0;
+  private stepSoundTimer = 0;
+  private hudSyncTimer = 0;
+  private minuteAccumulator = 0;
+  private nearbyPrompt: string | null = null;
+
+  constructor(callbacks: EngineCallbacks) {
+    this.callbacks = callbacks;
+    this.legacy = loadLegacy();
+  }
+
+  public attachCanvas(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.resizeCanvas();
+  }
+
+  public resizeCanvas() {
+    if (!this.canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = this.canvas.getBoundingClientRect();
+    this.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    this.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    if (this.ctx) {
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  public hasSavedRun(): boolean {
+    try {
+      return !!localStorage.getItem(ACTIVE_RUN_KEY);
+    } catch {
+      return false;
+    }
+  }
+
+  public startNewRun(professionId: ProfessionId, appearance: CharacterAppearance) {
+    this.legacy = loadLegacy();
+    const prof = getProfessionById(professionId);
+
+    const skills = {} as Record<SkillKey, SkillProgress>;
+    for (const k of ALL_SKILL_KEYS) {
+      const startLv = k === prof.primarySkill ? 3 : 1;
+      skills[k] = { level: startLv, xp: 0, nextXp: startLv * 60 };
+    }
+
+    const inventory = [{ id: prof.startingToolId, qty: 1 }];
+    let equippedWeaponId = prof.startingToolId;
+    let equippedOutfitId = 'peasant_tunic';
+    let startGold = professionId === 'merchant' ? 140 : professionId === 'noble' ? 120 : 45;
+
+    // Starting class supplies for immediate cozy loop
+    if (professionId === 'blacksmith') {
+      inventory.push({ id: 'iron_ore', qty: 4 }, { id: 'coal', qty: 4 }, { id: 'wood_common', qty: 2 });
+    } else if (professionId === 'farmer') {
+      inventory.push({ id: 'wheat', qty: 4 }, { id: 'carrot', qty: 3 });
+    } else if (professionId === 'cook') {
+      inventory.push({ id: 'wheat', qty: 3 }, { id: 'river_fish', qty: 2 }, { id: 'wild_herb', qty: 2 });
+    } else if (professionId === 'alchemist') {
+      inventory.push({ id: 'wild_herb', qty: 5 }, { id: 'herbal_tonic', qty: 2 });
+    } else if (professionId === 'tailor') {
+      inventory.push({ id: 'linen_cloth', qty: 5 });
+    } else if (professionId === 'mage') {
+      inventory.push({ id: 'mana_crystal', qty: 3 });
+    } else if (professionId === 'hero' || professionId === 'soldier') {
+      inventory.push({ id: 'herbal_tonic', qty: 2 });
+    }
+
+    // Apply Legacy Cross-Run Effects!
+    if (professionId === 'hero' && this.legacy.forgedWeaponId) {
+      inventory.push({ id: this.legacy.forgedWeaponId, qty: 1 });
+      equippedWeaponId = this.legacy.forgedWeaponId;
+    }
+    if (this.legacy.officialChronicle === 'raw_truth') {
+      startGold += 25;
+    }
+    if (this.legacy.cultivatorAwakened && professionId === 'hero') {
+      inventory.push({ id: 'plague_panacea', qty: 1 });
+    }
+
+    const baseMorale =
+      this.legacy.officialChronicle === 'heroic_myth' ? 75 :
+      this.legacy.officialChronicle === 'propaganda' ? 68 : 60;
+
+    const baseSupplies = this.legacy.soldierTrainedRecruits ? 65 : 50;
+    const marketMult = this.legacy.foodReserves < 30 ? 1.5 : this.legacy.foodReserves >= 75 ? 0.85 : 1.0;
+
+    this.player = {
+      appearance,
+      professionId,
+      zone: prof.startZone,
+      x: prof.startX,
+      y: prof.startY,
+      facing: 'down',
+      walkFrame: 0,
+      hp: prof.baseStats.maxHp,
+      maxHp: prof.baseStats.maxHp,
+      stamina: prof.baseStats.maxStamina,
+      maxStamina: prof.baseStats.maxStamina,
+      focus: prof.baseStats.maxFocus,
+      maxFocus: prof.baseStats.maxFocus,
+      gold: startGold,
+      trauma: 0,
+      qiStage: 0,
+      equippedWeaponId,
+      equippedOutfitId,
+      inventory,
+      skills,
+      discoveredSpells: professionId === 'mage' ? ['Fire Spark'] : [],
+      activeBuff: null,
+      cheatCooldownHours: 0,
+      attackSwingTimer: 0,
+      attackAngle: 0,
+      invulnTimer: 0,
+      hitFlash: 0,
+      isStealthed: false,
+      asciiVision: false,
+    };
+
+    this.world = {
+      day: 1,
+      hour: 7,
+      minute: 0,
+      phase: 1,
+      armySupplies: baseSupplies,
+      villageMorale: baseMorale,
+      foodReserves: Math.max(30, this.legacy.foodReserves),
+      demonThreat: 12,
+      marketMultiplier: marketMult,
+      marketEventLabel: marketMult > 1.1 ? 'Famine Legacy (+50% food cost)' : 'Stable Spring Markets',
+      discoveredZones: [prof.startZone, 'plaza'],
+      testimoniesCollected: [],
+      secretsFound: [...this.legacy.secretsUnlocked],
+      decreesResolved: 0,
+      patientsHealed: 0,
+      songsPerformed: 0,
+      chronicleWritten: 'none',
+      demonKingDefeated: false,
+      runEnded: false,
+      endingType: null,
+      endingReason: '',
+    };
+
+    this.npcs = createInitialNPCRuntimeStates();
+    this.syncNPCSchedules(true);
+    this.destructibles = createInitialDestructibles();
+    this.crops = createInitialCropPlots();
+    this.ambientObjects = createInitialAmbientObjects();
+    this.enemies = [];
+    this.spawnEnemiesForPhase(1);
+    this.particles = [];
+    this.projectiles = [];
+    this.floatingTexts = [];
+    this.toasts = [];
+
+    this.camX = this.player.x * TILE_SIZE;
+    this.camY = this.player.y * TILE_SIZE;
+    this.paused = false;
+
+    this.pushToast(`Day 1 · Began life as ${prof.name} in ${WORLD_MAPS[prof.startZone].name}.`, 'good');
+    const legacyNotes = describeActiveLegacyModifiers(this.legacy);
+    if (legacyNotes.length > 0) {
+      this.pushToast(legacyNotes[0], 'info');
+    }
+
+    this.saveActiveRun();
+    this.emitHud();
+  }
+
+  public loadSavedRun(): boolean {
+    try {
+      const raw = localStorage.getItem(ACTIVE_RUN_KEY);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      this.legacy = loadLegacy();
+      this.player = saved.player;
+      this.world = saved.world;
+      this.npcs = saved.npcs;
+      this.destructibles = saved.destructibles;
+      this.crops = saved.crops;
+      this.ambientObjects = saved.ambientObjects || createInitialAmbientObjects();
+      this.enemies = saved.enemies || [];
+      this.projectiles = [];
+      this.particles = [];
+      this.camX = this.player.x * TILE_SIZE;
+      this.camY = this.player.y * TILE_SIZE;
+      this.paused = false;
+      this.pushToast(`Resumed Day ${this.world.day} · ${getProfessionById(this.player.professionId).name}`, 'info');
+      this.emitHud();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public saveActiveRun() {
+    if (!this.player || !this.world || this.world.runEnded) return;
+    try {
+      localStorage.setItem(
+        ACTIVE_RUN_KEY,
+        JSON.stringify({
+          player: this.player,
+          world: this.world,
+          npcs: this.npcs,
+          destructibles: this.destructibles,
+          crops: this.crops,
+          ambientObjects: this.ambientObjects,
+          enemies: this.enemies,
+        })
+      );
+    } catch {
+      // Ignore quota
+    }
+  }
+
+  public startLoop() {
+    if (this.rafId !== null) return;
+    this.lastTime = performance.now();
+    const tick = (now: number) => {
+      const rawDt = (now - this.lastTime) / 1000;
+      this.lastTime = now;
+      const dt = Math.min(Math.max(rawDt, 0), 0.05);
+
+      this.update(dt);
+      this.render();
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  public stopLoop() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  public setPaused(val: boolean) {
+    this.paused = val;
+    if (val) this.heldKeys.clear();
+  }
+
+  public clearHeldKeys() {
+    this.heldKeys.clear();
+  }
+
+  public handleKeyDown(key: string) {
+    const k = key.toLowerCase();
+    const wasHeld = this.heldKeys.has(k);
+    this.heldKeys.add(k);
+
+    if (this.paused || !this.player || this.world.runEnded) return;
+
+    if (!wasHeld) {
+      if (k === ' ' || k === 'e') {
+        this.performPrimaryAction();
+      } else if (k === 'f') {
+        this.activateCheatSkill();
+      } else if (k === 't') {
+        this.advanceHours(4, true);
+        this.pushToast('Rested 4 hours. Stamina recovered.', 'info');
+      } else if (k === 'v') {
+        this.player.asciiVision = !this.player.asciiVision;
+        soundEngine.playUiClick();
+        this.pushToast(
+          this.player.asciiVision ? 'ASCII Chronicle Vision enabled.' : 'Painted 2D Vision restored.',
+          'info'
+        );
+        this.emitHud();
+      } else if (k === 'j' || k === 'm') {
+        this.callbacks.onOpenPanel('JOURNAL_MAP');
+      } else if (k === '1' || k === '2' || k === '3' || k === '4') {
+        this.useConsumableHotkey(parseInt(k, 10) - 1);
+      }
+    }
+  }
+
+  public handleKeyUp(key: string) {
+    this.heldKeys.delete(key.toLowerCase());
+  }
+
+  public handleCanvasClick(clientX: number, clientY: number) {
+    if (this.paused || !this.canvas || !this.player || this.world.runEnded) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const screenX = clientX - rect.left;
+    const screenY = clientY - rect.top;
+    const worldX = screenX - rect.width / 2 + this.camX;
+    const worldY = screenY - rect.height / 2 + this.camY;
+    const dx = worldX - (this.player.x * TILE_SIZE + TILE_SIZE / 2);
+    const dy = worldY - (this.player.y * TILE_SIZE + TILE_SIZE / 2);
+    if (Math.abs(dx) > Math.abs(dy)) {
+      this.player.facing = dx > 0 ? 'right' : 'left';
+    } else {
+      this.player.facing = dy > 0 ? 'down' : 'up';
+    }
+    this.performPrimaryAction();
+  }
+
+  private update(dt: number) {
+    this.elapsedSec += dt;
+    if (this.paused || !this.player || this.world.runEnded) return;
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      return;
+    }
+
+    // Decay timers
+    if (this.player.attackSwingTimer > 0) this.player.attackSwingTimer -= dt;
+    if (this.player.invulnTimer > 0) this.player.invulnTimer -= dt;
+    if (this.player.hitFlash > 0) this.player.hitFlash -= dt;
+    if (this.shakeMag > 0) this.shakeMag = Math.max(0, this.shakeMag - dt * 28);
+
+    // 1. Player Movement
+    let moveX = 0;
+    let moveY = 0;
+    if (this.heldKeys.has('w') || this.heldKeys.has('arrowup')) moveY -= 1;
+    if (this.heldKeys.has('s') || this.heldKeys.has('arrowdown')) moveY += 1;
+    if (this.heldKeys.has('a') || this.heldKeys.has('arrowleft')) moveX -= 1;
+    if (this.heldKeys.has('d') || this.heldKeys.has('arrowright')) moveX += 1;
+
+    if (moveX !== 0 || moveY !== 0) {
+      const len = Math.hypot(moveX, moveY);
+      moveX /= len;
+      moveY /= len;
+
+      if (Math.abs(moveX) > Math.abs(moveY)) {
+        this.player.facing = moveX > 0 ? 'right' : 'left';
+      } else {
+        this.player.facing = moveY > 0 ? 'down' : 'up';
+      }
+
+      const speed = this.player.isStealthed ? 7.2 : 5.1; // tiles per second
+      const nextX = this.player.x + moveX * speed * dt;
+      const nextY = this.player.y + moveY * speed * dt;
+
+      if (this.isPositionWalkable(this.player.zone, nextX, this.player.y)) {
+        this.player.x = nextX;
+      }
+      if (this.isPositionWalkable(this.player.zone, this.player.x, nextY)) {
+        this.player.y = nextY;
+      }
+
+      this.player.walkFrame += dt * 16;
+      this.stepSoundTimer -= dt;
+      if (this.stepSoundTimer <= 0) {
+        soundEngine.playStep();
+        this.stepSoundTimer = 0.28;
+      }
+
+      this.checkPortals();
+    }
+
+    // 2. Camera smooth follow
+    const targetCamX = this.player.x * TILE_SIZE + TILE_SIZE / 2;
+    const targetCamY = this.player.y * TILE_SIZE + TILE_SIZE / 2;
+    this.camX += (targetCamX - this.camX) * Math.min(1, dt * 10);
+    this.camY += (targetCamY - this.camY) * Math.min(1, dt * 10);
+
+    // 3. Time Progression (~1 game hour every 12 real seconds)
+    this.minuteAccumulator += dt * 5;
+    if (this.minuteAccumulator >= 1) {
+      const mins = Math.floor(this.minuteAccumulator);
+      this.minuteAccumulator -= mins;
+      this.advanceMinutes(mins);
+    }
+
+    // 4. NPC movement toward scheduled spots
+    for (const npc of this.npcs) {
+      if (npc.speechTimer > 0) npc.speechTimer -= dt;
+      if (npc.zone !== this.player.zone || npc.status === 'dead') continue;
+      const dx = npc.targetX - npc.x;
+      const dy = npc.targetY - npc.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.15) {
+        const spd = 2.0 * dt;
+        npc.x += (dx / dist) * Math.min(spd, dist);
+        npc.y += (dy / dist) * Math.min(spd, dist);
+        npc.walkFrame += dt * 10;
+        npc.facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      }
+    }
+
+    // 5. Enemies (in current zone)
+    this.updateEnemies(dt);
+
+    // 5b. Projectiles
+    this.updateProjectiles(dt);
+
+    // 5c. Interactive Ambient Objects (proximity + gentle decay)
+    this.updateAmbientObjects(dt);
+
+    // 6. Destructible hit flash decay
+    for (const d of this.destructibles) {
+      if (d.hitFlash > 0) d.hitFlash -= dt;
+    }
+
+    // 7. Particles & Floating Texts
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.y += ft.vy * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      this.toasts[i].ttl -= dt;
+      if (this.toasts[i].ttl <= 0) this.toasts.splice(i, 1);
+    }
+
+    // 8. Ambient atmosphere particles (fireflies/pollen in Phase 1-2 outdoors, embers in Phase 3-4)
+    const curMap = WORLD_MAPS[this.player.zone];
+    if (this.world.phase >= 3 && Math.random() < (this.world.phase === 4 ? 0.3 : 0.12)) {
+      this.particles.push({
+        x: this.camX + (Math.random() - 0.5) * 800,
+        y: this.camY + (Math.random() - 0.5) * 500,
+        vx: -18 - Math.random() * 20,
+        vy: -14 - Math.random() * 18,
+        size: 3,
+        color: this.world.phase === 4 ? '#f43f5e' : '#fb923c',
+        life: 1.8,
+        maxLife: 1.8,
+      });
+    } else if (!curMap.isIndoor && this.world.phase <= 2 && Math.random() < 0.08) {
+      const isNight = this.world.hour >= 19 || this.world.hour < 5;
+      this.particles.push({
+        x: this.camX + (Math.random() - 0.5) * 760,
+        y: this.camY + (Math.random() - 0.5) * 480,
+        vx: (Math.random() - 0.5) * 14,
+        vy: -6 - Math.random() * 8,
+        size: isNight ? 3 : 2,
+        color: isNight ? '#fef08a' : '#bbf7d0',
+        life: 2.2,
+        maxLife: 2.2,
+      });
+    }
+
+    // 9. Nearby prompt & HUD sync
+    this.nearbyPrompt = this.computeNearbyPrompt();
+    this.hudSyncTimer -= dt;
+    if (this.hudSyncTimer <= 0) {
+      this.hudSyncTimer = 0.12;
+      this.emitHud();
+    }
+  }
+
+  private render() {
+    if (!this.canvas || !this.ctx || !this.player) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const map = WORLD_MAPS[this.player.zone];
+
+    const shakeX = (Math.random() - 0.5) * this.shakeMag;
+    const shakeY = (Math.random() - 0.5) * this.shakeMag;
+
+    renderGameWorld(this.ctx, rect.width, rect.height, {
+      map,
+      world: this.world,
+      player: this.player,
+      npcs: this.npcs,
+      destructibles: this.destructibles,
+      crops: this.crops,
+      ambientObjects: this.ambientObjects,
+      enemies: this.enemies,
+      projectiles: this.projectiles,
+      particles: this.particles,
+      floatingTexts: this.floatingTexts,
+      camX: this.camX,
+      camY: this.camY,
+      shakeX,
+      shakeY,
+      timeSec: this.elapsedSec,
+      nearbyLabel: this.nearbyPrompt,
+    });
+  }
+
+  private isPositionWalkable(zone: ZoneId, tx: number, ty: number): boolean {
+    const map = WORLD_MAPS[zone];
+    const margin = 0.28;
+    const corners = [
+      [tx - margin, ty - margin],
+      [tx + margin, ty - margin],
+      [tx - margin, ty + margin],
+      [tx + margin, ty + margin],
+    ];
+    for (const [cx, cy] of corners) {
+      const col = Math.round(cx);
+      const row = Math.round(cy);
+      if (row < 0 || row >= map.height || col < 0 || col >= map.width) return false;
+      const t = map.tiles[row][col];
+      if (
+        t === 'wall_stone' ||
+        t === 'wall_wood' ||
+        t === 'roof' ||
+        t === 'water' ||
+        t === 'deep_water' ||
+        t === 'mountain'
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private checkPortals() {
+    const map = WORLD_MAPS[this.player.zone];
+    const px = Math.round(this.player.x);
+    const py = Math.round(this.player.y);
+    for (const portal of map.portals) {
+      if (Math.abs(portal.x - px) <= 0 && Math.abs(portal.y - py) <= 0) {
+        this.teleportToZone(portal.targetZone, portal.targetX, portal.targetY);
+        return;
+      }
+    }
+  }
+
+  public teleportToZone(zone: ZoneId, x: number, y: number) {
+    this.player.zone = zone;
+    this.player.x = x;
+    this.player.y = y;
+    this.projectiles = [];
+    this.particles = [];
+    this.camX = x * TILE_SIZE;
+    this.camY = y * TILE_SIZE;
+    if (!this.world.discoveredZones.includes(zone)) {
+      this.world.discoveredZones.push(zone);
+      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, 15);
+    }
+    soundEngine.playUiClick();
+    this.pushToast(`Entered ${WORLD_MAPS[zone].name}`, 'info');
+    this.emitHud();
+  }
+
+  private computeNearbyPrompt(): string | null {
+    const px = this.player.x;
+    const py = this.player.y;
+
+    for (const npc of this.npcs) {
+      if (npc.zone === this.player.zone && npc.status !== 'dead') {
+        if (Math.hypot(npc.x - px, npc.y - py) < 1.8) {
+          return `[Space/E] Talk to ${getNPCDef(npc.id).name}`;
+        }
+      }
+    }
+
+    const map = WORLD_MAPS[this.player.zone];
+    for (const st of map.stations) {
+      if (Math.hypot(st.x - px, st.y - py) < 1.8) {
+        return `[Space/E] ${st.label}`;
+      }
+    }
+
+    for (const plot of this.crops) {
+      if (plot.zone === this.player.zone && Math.hypot(plot.x - px, plot.y - py) < 1.3) {
+        if (!plot.cropType) return '[Space/E] Plant Crop';
+        if (plot.stage >= 3) return '[Space/E] Harvest Ripe Crop!';
+        if (!plot.wateredToday) return '[Space/E] Water Crop';
+        return 'Crop growing...';
+      }
+    }
+
+    for (const node of this.destructibles) {
+      if (node.zone === this.player.zone && node.respawnDay === 0) {
+        if (Math.hypot(node.x - px, node.y - py) < 1.8) {
+          return `[Space/E] Harvest ${node.kind.replace('_', ' ')}`;
+        }
+      }
+    }
+
+    for (const obj of this.ambientObjects) {
+      if (obj.zone === this.player.zone && Math.hypot(obj.x - px, obj.y - py) < 1.65) {
+        return `[Space/E] ${this.getAmbientActionLabel(obj)}`;
+      }
+    }
+
+    return null;
+  }
+
+  public performPrimaryAction() {
+    if (!this.player || this.world.runEnded) return;
+    const px = this.player.x;
+    const py = this.player.y;
+
+    // 1. Check NPCs nearby
+    for (const npc of this.npcs) {
+      if (npc.zone === this.player.zone && npc.status !== 'dead') {
+        if (Math.hypot(npc.x - px, npc.y - py) < 1.85) {
+          soundEngine.playUiClick();
+          this.setPaused(true);
+          this.callbacks.onOpenPanel('NPC_DIALOG', npc.id);
+          return;
+        }
+      }
+    }
+
+    // 2. Check Interactive Stations nearby
+    const map = WORLD_MAPS[this.player.zone];
+    for (const st of map.stations) {
+      if (Math.hypot(st.x - px, st.y - py) < 1.85) {
+        this.triggerStation(st.kind, st.id);
+        return;
+      }
+    }
+
+    // 3. Check Farm Crop Plot
+    for (const plot of this.crops) {
+      if (plot.zone === this.player.zone && Math.hypot(plot.x - px, plot.y - py) < 1.35) {
+        this.interactCropPlot(plot);
+        return;
+      }
+    }
+
+    // 4. Swing Attack / Class Action!
+    const angle =
+      this.player.facing === 'right' ? 0 :
+      this.player.facing === 'down' ? Math.PI / 2 :
+      this.player.facing === 'left' ? Math.PI : -Math.PI / 2;
+    this.player.attackAngle = angle;
+    this.player.attackSwingTimer = 0.24;
+
+    const profId = this.player.professionId;
+    const reach =
+      profId === 'soldier' ? 1.85 :
+      profId === 'hero' || profId === 'lumberjack' ? 1.3 : 1.1;
+    const hitRadius =
+      profId === 'hero' || profId === 'lumberjack' || profId === 'blacksmith' ? 1.85 : 1.5;
+
+    const hitX = px + Math.cos(angle) * reach;
+    const hitY = py + Math.sin(angle) * reach;
+
+    // Hit Enemies first
+    let hitAnyEnemy = false;
+    const weapon = getItem(this.player.equippedWeaponId);
+    const buffAtk = this.player.activeBuff ? this.player.activeBuff.attackBonus : 0;
+    const combatLvl = this.player.skills.combat.level;
+    const baseDmg = (weapon.attackBonus || 6) + buffAtk + Math.floor(combatLvl * 1.4);
+    const wasStealthed = this.player.isStealthed;
+
+    for (const enemy of this.enemies) {
+      if (enemy.zone !== this.player.zone || enemy.hp <= 0) continue;
+      if (Math.hypot(enemy.x - hitX, enemy.y - hitY) < hitRadius || Math.hypot(enemy.x - px, enemy.y - py) < 1.35) {
+        hitAnyEnemy = true;
+        this.player.isStealthed = false;
+        const crit = profId === 'rogue' && wasStealthed ? 2 : 1;
+        const profBonus = profId === 'hero' ? 3 : profId === 'blacksmith' ? 2 : 0;
+        const dmg = Math.max(2, (baseDmg + profBonus) * crit);
+        enemy.hp -= dmg;
+        enemy.hitFlash = 0.16;
+        const kAngle = Math.atan2(enemy.y - py, enemy.x - px);
+        const knock = profId === 'blacksmith' || profId === 'hero' ? 0.65 : 0.4;
+        enemy.x += Math.cos(kAngle) * knock;
+        enemy.y += Math.sin(kAngle) * knock;
+        this.hitstopTimer = profId === 'blacksmith' ? 0.06 : 0.045;
+        this.shakeMag = profId === 'blacksmith' || crit > 1 ? 8 : 5;
+        soundEngine.playHit(enemy.hp <= 0);
+        this.spawnParticles(
+          enemy.x * TILE_SIZE + 21,
+          enemy.y * TILE_SIZE + 21,
+          profId === 'blacksmith' ? '#fbbf24' : crit > 1 ? '#e11d48' : '#f43f5e',
+          10
+        );
+        this.spawnFloatingText(
+          enemy.x * TILE_SIZE + 21,
+          enemy.y * TILE_SIZE,
+          crit > 1 ? `CRIT -${dmg}!` : `-${dmg}`,
+          crit > 1 ? '#fde047' : '#fda4af'
+        );
+        this.grantSkillXp('combat', 14);
+
+        if (enemy.hp <= 0) {
+          this.onEnemyDefeated(enemy);
+        }
+      }
+    }
+    if (hitAnyEnemy) {
+      this.emitHud();
+      return;
+    }
+
+    // Hit Destructibles (Trees, Ores, Herbs, Crystals, Crates)
+    for (const node of this.destructibles) {
+      if (node.zone !== this.player.zone || node.respawnDay !== 0) continue;
+      if (Math.hypot(node.x - hitX, node.y - hitY) < 1.45 || Math.hypot(node.x - px, node.y - py) < 1.5) {
+        this.strikeDestructible(node);
+        return;
+      }
+    }
+
+    // Interact with or Resonate Nearby Ambient Object!
+    for (const obj of this.ambientObjects) {
+      if (obj.zone !== this.player.zone) continue;
+      if (Math.hypot(obj.x - px, obj.y - py) < 1.65) {
+        this.reactAmbientObject(obj, 'direct');
+        return;
+      }
+      if (Math.hypot(obj.x - hitX, obj.y - hitY) < 1.35) {
+        this.reactAmbientObject(obj, 'skill');
+      }
+    }
+
+    // Class-Specific Ranged / Flourish Casts when swinging into open space!
+    const muzzleX = px + Math.cos(angle) * 0.55;
+    const muzzleY = py + Math.sin(angle) * 0.55;
+    const muzzlePx = muzzleX * TILE_SIZE + 21;
+    const muzzlePy = muzzleY * TILE_SIZE + 21;
+
+    if (profId === 'mage') {
+      const boltDmg = baseDmg + Math.floor(this.player.skills.arcana.level * 1.8);
+      this.projectiles.push({
+        id: this.nextId++,
+        zone: this.player.zone,
+        kind: 'arcane_bolt',
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(angle) * 10.5,
+        vy: Math.sin(angle) * 10.5,
+        damage: boltDmg,
+        color: '#60a5fa',
+        life: 0.9,
+        maxLife: 0.9,
+      });
+      this.spawnParticles(muzzlePx, muzzlePy, '#93c5fd', 6);
+      soundEngine.playSpell();
+      return;
+    }
+    if (profId === 'cultivator') {
+      const qiDmg = baseDmg + this.player.qiStage * 2 + Math.floor(this.player.skills.cultivation.level * 1.5);
+      this.projectiles.push({
+        id: this.nextId++,
+        zone: this.player.zone,
+        kind: 'qi_crescent',
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(angle) * 9.5,
+        vy: Math.sin(angle) * 9.5,
+        damage: qiDmg,
+        color: '#c084fc',
+        life: 0.85,
+        maxLife: 0.85,
+      });
+      this.spawnParticles(muzzlePx, muzzlePy, '#34d399', 6);
+      soundEngine.playSpell();
+      return;
+    }
+    if (profId === 'alchemist') {
+      this.projectiles.push({
+        id: this.nextId++,
+        zone: this.player.zone,
+        kind: 'alchemy_flask',
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(angle) * 8.2,
+        vy: Math.sin(angle) * 8.2,
+        damage: baseDmg + Math.floor(this.player.skills.alchemy.level * 1.3),
+        color: '#22d3ee',
+        life: 0.75,
+        maxLife: 0.75,
+      });
+      this.spawnParticles(muzzlePx, muzzlePy, '#4ade80', 5);
+      soundEngine.playSplash();
+      return;
+    }
+    if (profId === 'rogue') {
+      this.projectiles.push({
+        id: this.nextId++,
+        zone: this.player.zone,
+        kind: 'throwing_knife',
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(angle) * 13.0,
+        vy: Math.sin(angle) * 13.0,
+        damage: Math.max(4, baseDmg - 1),
+        color: '#f43f5e',
+        life: 0.55,
+        maxLife: 0.55,
+      });
+      soundEngine.playSlash();
+      return;
+    }
+    if (profId === 'bard') {
+      this.projectiles.push({
+        id: this.nextId++,
+        zone: this.player.zone,
+        kind: 'sonic_note',
+        x: muzzleX,
+        y: muzzleY,
+        vx: Math.cos(angle) * 7.8,
+        vy: Math.sin(angle) * 7.8,
+        damage: Math.max(4, baseDmg),
+        color: '#f472b6',
+        life: 0.85,
+        maxLife: 0.85,
+      });
+      this.spawnParticles(muzzlePx, muzzlePy, '#fde047', 4);
+      soundEngine.playLevelUp();
+      return;
+    }
+
+    // Visual flourish particles for martial/craft swings
+    const prof = getProfessionById(profId);
+    this.spawnParticles(
+      hitX * TILE_SIZE + 21,
+      hitY * TILE_SIZE + 21,
+      profId === 'fisher' ? '#38bdf8' : profId === 'blacksmith' ? '#fbbf24' : prof.accentColor,
+      4
+    );
+    soundEngine.playSlash();
+  }
+
+  private strikeDestructible(node: DestructibleNode) {
+    if (this.player.stamina < 3) {
+      this.pushToast('Too exhausted! Eat food or press [T] to rest.', 'warn');
+      return;
+    }
+    this.player.stamina = Math.max(0, this.player.stamina - 3);
+
+    // Sweet Spot timing check (oscillates cleanly)
+    const phase = (this.elapsedSec * 1.4) % 1;
+    const sweet = Math.abs(phase - node.sweetSpotAngle) < 0.24;
+    const isWood = node.kind.startsWith('tree');
+    const isOre = node.kind.startsWith('ore');
+
+    let power = 12;
+    if (isWood && this.player.professionId === 'lumberjack') power += 10;
+    if (isOre && this.player.professionId === 'miner') power += 10;
+    if (sweet) power = Math.floor(power * 1.8);
+
+    node.hp -= power;
+    node.hitFlash = 0.14;
+    this.shakeMag = sweet ? 5 : 2.5;
+    this.hitstopTimer = sweet ? 0.035 : 0;
+
+    if (isWood) soundEngine.playChop();
+    else if (isOre) soundEngine.playMine();
+    else soundEngine.playHit(false);
+
+    const cx = node.x * TILE_SIZE + 21;
+    const cy = node.y * TILE_SIZE + 21;
+    this.spawnParticles(cx, cy, isWood ? '#4ade80' : isOre ? '#94a3b8' : '#60a5fa', 6);
+    this.spawnFloatingText(cx, cy - 10, sweet ? `SWEET -${power}!` : `-${power}`, sweet ? '#fde047' : '#e2e8f0');
+
+    if (node.hp <= 0) {
+      node.respawnDay = node.kind === 'tree_ancient' || node.kind === 'ore_abyssal' ? this.world.day + 6 : this.world.day + 2;
+      this.rewardDestructibleDrops(node, sweet);
+    }
+    this.emitHud();
+  }
+
+  private rewardDestructibleDrops(node: DestructibleNode, sweet: boolean) {
+    const bonus = sweet ? 1 : 0;
+    if (node.kind === 'tree_young' || node.kind === 'tree_mature') {
+      this.addItem('wood_common', 2 + bonus);
+      this.grantSkillXp('woodcutting', 24);
+      this.pushToast(`Felled tree (+${2 + bonus} Oak Timber)`, 'good');
+    } else if (node.kind === 'tree_ancient') {
+      this.addItem('spirit_wood', 1 + bonus);
+      this.addItem('wood_common', 2);
+      this.grantSkillXp('woodcutting', 48);
+      this.pushToast(`Harvested Ancient Spirit Wood!`, 'good');
+      if (this.world.phase >= 2 && Math.random() < 0.45) {
+        this.spawnEnemyNear('corrupted_ent', node.zone, node.x, node.y);
+        this.pushToast('The Old Forest stirs angrily at the felling!', 'danger');
+      }
+    } else if (node.kind === 'ore_iron') {
+      this.addItem('iron_ore', 2 + bonus);
+      this.grantSkillXp('mining', 26);
+      this.pushToast(`Mined +${2 + bonus} Iron Ore`, 'good');
+    } else if (node.kind === 'ore_coal') {
+      this.addItem('coal', 2 + bonus);
+      this.grantSkillXp('mining', 22);
+      this.pushToast(`Mined +${2 + bonus} Black Coal`, 'good');
+    } else if (node.kind === 'ore_abyssal') {
+      this.addItem('abyssal_ore', 1 + bonus);
+      this.grantSkillXp('mining', 55);
+      this.pushToast(`Extracted whispering Abyssal Ore!`, 'good');
+    } else if (node.kind === 'herb_wild') {
+      this.addItem('wild_herb', 2 + bonus);
+      this.grantSkillXp('alchemy', 18);
+      this.pushToast(`Foraged +${2 + bonus} Moonleaf Herb`, 'good');
+    } else if (node.kind === 'crystal_mana') {
+      this.addItem('mana_crystal', 1 + bonus);
+      this.grantSkillXp('arcana', 28);
+      this.pushToast(`Harvested +${1 + bonus} Mana Shard`, 'good');
+    } else if (node.kind === 'crate') {
+      const goldFound = 12 + Math.floor(Math.random() * 18);
+      this.player.gold += goldFound;
+      this.addItem('linen_cloth', 1);
+      this.grantSkillXp('stealth', 20);
+      soundEngine.playCoin();
+      this.pushToast(`Looted crate (+${goldFound}g, +1 Woven Linen)`, 'good');
+    } else if (node.kind === 'barricade') {
+      this.addItem('wood_common', 2);
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 3);
+      this.pushToast('Cleared frontier barricade (+3 Army Supplies)', 'good');
+    }
+  }
+
+  private interactCropPlot(plot: CropPlot) {
+    if (!plot.cropType) {
+      // Plant based on phase & profession
+      const cropCycle: Array<CropPlot['cropType']> =
+        this.world.phase >= 3 ? ['demon_root', 'potato', 'carrot', 'wheat'] : ['wheat', 'carrot', 'potato'];
+      const chosen = cropCycle[Math.floor(Math.random() * cropCycle.length)] || 'wheat';
+      const daysReq = chosen === 'carrot' ? 3 : chosen === 'wheat' ? 4 : chosen === 'potato' ? 5 : 6;
+      plot.cropType = chosen;
+      plot.stage = 0;
+      plot.daysGrown = 0;
+      plot.daysRequired = daysReq;
+      plot.wateredToday = true;
+      soundEngine.playSplash();
+      this.grantSkillXp('farming', 14);
+      this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, `Planted ${chosen.replace('_', ' ')}`, '#86efac');
+    } else if (plot.stage >= 3) {
+      const qty = this.player.professionId === 'farmer' ? 3 : 2;
+      this.addItem(plot.cropType, qty);
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 4);
+      this.grantSkillXp('farming', 30);
+      soundEngine.playCoin();
+      this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, `+${qty} ${plot.cropType}`, '#fde047');
+      plot.cropType = null;
+      plot.stage = 0;
+      plot.daysGrown = 0;
+      plot.wateredToday = false;
+    } else if (!plot.wateredToday) {
+      plot.wateredToday = true;
+      soundEngine.playSplash();
+      this.grantSkillXp('farming', 10);
+      this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, 'Watered!', '#38bdf8');
+    } else {
+      this.pushToast('Crop is already watered today. Rest [T] or sleep to grow.', 'info');
+    }
+    this.emitHud();
+  }
+
+  private triggerStation(kind: string, _id: string) {
+    soundEngine.playUiClick();
+    switch (kind) {
+      case 'anvil':
+      case 'furnace':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('SMITHY_FORGE');
+        break;
+      case 'fishing_pier':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('FISHING');
+        break;
+      case 'rune_altar':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('MAGE_GRIMOIRE');
+        break;
+      case 'alchemy_bench':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('ALCHEMY_LAB');
+        break;
+      case 'hearth':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('COOKING_HEARTH');
+        break;
+      case 'tailor_loom':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('TAILOR_LOOM');
+        break;
+      case 'bard_stage':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('BARD_CHRONICLE');
+        break;
+      case 'noble_desk':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('NOBLE_DECREE');
+        break;
+      case 'market_ledger':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('MERCHANT_LEDGER');
+        break;
+      case 'meditation_shrine':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('CULTIVATOR_SHRINE');
+        break;
+      case 'army_banner':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('ARMY_SUPPLY');
+        break;
+      case 'notice_board':
+        this.setPaused(true);
+        this.callbacks.onOpenPanel('JOURNAL_MAP');
+        break;
+      case 'bed':
+        this.sleepUntilMorning();
+        break;
+      case 'well':
+        this.player.stamina = this.player.maxStamina;
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
+        soundEngine.playSplash();
+        this.pushToast('Drank cool spring water (+Stamina, +15 HP).', 'good');
+        this.emitHud();
+        break;
+      case 'shipping_bin':
+        this.deliverFarmAndForgeGoods();
+        break;
+      case 'bar_counter':
+        if (this.player.gold >= 10) {
+          this.player.gold -= 10;
+          this.player.stamina = this.player.maxStamina;
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
+          this.player.trauma = Math.max(0, this.player.trauma - 12);
+          soundEngine.playCoin();
+          this.pushToast('Bought hot tavern meal (-10g, +Stamina, +25 HP, -Trauma).', 'good');
+        } else {
+          this.pushToast('Lyra smiles: "10 gold for a full mug and hot bowl."', 'info');
+        }
+        this.emitHud();
+        break;
+      case 'demon_gate':
+        this.confrontDemonGate();
+        break;
+    }
+  }
+
+  private deliverFarmAndForgeGoods() {
+    let delivered = 0;
+    let earned = 0;
+    const shippable = ['wheat', 'carrot', 'potato', 'demon_root', 'steel_blade', 'demon_slayer'];
+    for (const id of shippable) {
+      const qty = this.getItemCount(id);
+      if (qty > 0) {
+        this.removeItem(id, qty);
+        const item = getItem(id);
+        const val = Math.round(item.basePrice * qty * this.world.marketMultiplier);
+        earned += val;
+        delivered += qty;
+        if (item.category === 'crop') {
+          this.world.foodReserves = Math.min(100, this.world.foodReserves + qty * 3);
+        } else {
+          this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 6);
+        }
+      }
+    }
+    if (delivered > 0) {
+      this.player.gold += earned;
+      soundEngine.playCoin();
+      this.pushToast(`Shipped ${delivered} goods (+${earned}g, boosted town reserves!).`, 'good');
+    } else {
+      this.pushToast('Carry harvested crops or forged blades here to ship to the town.', 'info');
+    }
+    this.emitHud();
+  }
+
+  private confrontDemonGate() {
+    if (this.player.zone === 'mine' && this.player.professionId === 'miner') {
+      this.legacy = recordRunIntoLegacy(
+        this.legacy,
+        {
+          professionId: 'miner',
+          characterName: this.player.appearance.name,
+          completedDay: this.world.day,
+          endingTitle: 'Keeper of the Sealed Deep',
+          summary: 'Sealed the lower Abyssal Shaft so demons could not surge beneath the walls.',
+        },
+        { abyssSealed: true, armyReadiness: Math.min(100, this.world.armySupplies + 10) }
+      );
+      this.finishRun('VICTORY_SURVIVOR', 'You collapsed the Abyssal Shaft, halting the subterranean tide for future generations.');
+      return;
+    }
+
+    // Spawn Demon King in Old Forest Gate if not yet present!
+    const existingBoss = this.enemies.find((e) => e.zone === 'forest' && e.kind === 'demon_king' && e.hp > 0);
+    if (!existingBoss) {
+      this.enemies.push({
+        id: 'demon_king_boss',
+        zone: 'forest',
+        kind: 'demon_king',
+        name: 'Malakor, the Demon King',
+        x: 30,
+        y: 12,
+        vx: 0,
+        vy: 0,
+        hp: 260,
+        maxHp: 260,
+        damage: 18,
+        speed: 2.3,
+        color: '#be123c',
+        state: 'chase',
+        stateTimer: 0,
+        hitFlash: 0,
+        attackAngle: 0,
+      });
+      soundEngine.playHit(true);
+      this.shakeMag = 10;
+      this.pushToast('Malakor, the Demon King steps through the Frontier Gate!', 'danger');
+    } else {
+      this.pushToast('Defeat Malakor right here at the Frontier Gate!', 'warn');
+    }
+  }
+
+  public sleepUntilMorning() {
+    const hoursToSix = this.world.hour >= 6 ? 24 - this.world.hour + 6 : 6 - this.world.hour;
+    this.advanceHours(hoursToSix, true);
+    this.player.hp = this.player.maxHp;
+    this.player.stamina = this.player.maxStamina;
+    this.player.focus = this.player.maxFocus;
+    this.player.cheatCooldownHours = 0;
+    this.saveActiveRun();
+    soundEngine.playLevelUp();
+    this.pushToast(`Dawn of Day ${this.world.day}. Full health & stamina restored. Game saved.`, 'good');
+    this.emitHud();
+  }
+
+  public activateCheatSkill() {
+    if (this.player.cheatCooldownHours > 0) {
+      this.pushToast(`Cheat Skill ready in ${this.player.cheatCooldownHours}h.`, 'warn');
+      return;
+    }
+    const prof = getProfessionById(this.player.professionId);
+    this.player.cheatCooldownHours = 6;
+    soundEngine.playSpell();
+    const px = this.player.x * TILE_SIZE + 21;
+    const py = this.player.y * TILE_SIZE + 21;
+    this.spawnParticles(px, py, prof.accentColor, 18);
+    this.spawnFloatingText(px, py - 14, prof.cheatSkillName, prof.accentColor);
+
+    switch (this.player.professionId) {
+      case 'hero':
+      case 'soldier':
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 20);
+        for (const e of this.enemies) {
+          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 4) {
+            e.hp -= 28;
+            e.hitFlash = 0.2;
+            if (e.hp <= 0) this.onEnemyDefeated(e);
+          }
+        }
+        break;
+      case 'farmer':
+        for (const plot of this.crops) {
+          if (plot.zone === 'farm') {
+            plot.wateredToday = true;
+            if (plot.cropType && plot.stage < 3) plot.stage += 1;
+          }
+        }
+        break;
+      case 'blacksmith':
+        this.addItem('coal', 2);
+        this.grantSkillXp('smithing', 25);
+        break;
+      case 'mage':
+        this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 35);
+        for (const e of this.enemies) {
+          if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 5) {
+            e.hp -= 35;
+            e.hitFlash = 0.25;
+            if (e.hp <= 0) this.onEnemyDefeated(e);
+          }
+        }
+        break;
+      case 'cultivator':
+        this.player.qiStage = Math.min(10, this.player.qiStage + 1);
+        this.grantSkillXp('cultivation', 35);
+        break;
+      case 'merchant':
+        this.player.gold += 35;
+        soundEngine.playCoin();
+        break;
+      case 'rogue':
+        this.player.isStealthed = !this.player.isStealthed;
+        break;
+      case 'alchemist':
+        this.addItem('herbal_tonic', 1);
+        this.grantSkillXp('alchemy', 25);
+        break;
+      case 'cook':
+        this.player.stamina = this.player.maxStamina;
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + 5);
+        break;
+      case 'tailor':
+        this.addItem('linen_cloth', 2);
+        this.grantSkillXp('tailoring', 25);
+        break;
+      case 'fisher':
+        this.addItem('river_fish', 2);
+        this.grantSkillXp('fishing', 25);
+        break;
+      case 'lumberjack':
+        this.addItem('wood_common', 3);
+        this.grantSkillXp('woodcutting', 25);
+        break;
+      case 'miner':
+        this.addItem('iron_ore', 2);
+        this.grantSkillXp('mining', 25);
+        break;
+      case 'bard':
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
+        this.player.gold += 20;
+        this.grantSkillXp('lore', 30);
+        break;
+      case 'noble':
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + 6);
+        this.player.gold += 25;
+        this.grantSkillXp('politics', 30);
+        break;
+    }
+
+    // Trigger Cheat Skill resonance on all ambient objects nearby!
+    for (const obj of this.ambientObjects) {
+      if (obj.zone === this.player.zone && Math.hypot(obj.x - this.player.x, obj.y - this.player.y) < 5.0) {
+        this.reactAmbientObject(obj, 'cheat');
+      }
+    }
+    this.emitHud();
+  }
+
+  public advanceMinutes(mins: number) {
+    this.world.minute += mins;
+    while (this.world.minute >= 60) {
+      this.world.minute -= 60;
+      this.advanceHours(1, false);
+    }
+  }
+
+  public advanceHours(hours: number, recoverStamina: boolean) {
+    for (let i = 0; i < hours; i++) {
+      this.world.hour += 1;
+      if (this.player.cheatCooldownHours > 0) this.player.cheatCooldownHours -= 1;
+      for (const obj of this.ambientObjects) {
+        if (obj.cooldownHours > 0) obj.cooldownHours -= 1;
+      }
+      if (this.player.activeBuff) {
+        this.player.activeBuff.hoursLeft -= 1;
+        if (this.player.activeBuff.hoursLeft <= 0) this.player.activeBuff = null;
+      }
+      if (recoverStamina) {
+        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 14);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
+      }
+
+      if (this.world.hour >= 24) {
+        this.world.hour = 0;
+        this.onNewDay();
+      }
+    }
+    this.syncNPCSchedules(false);
+    this.emitHud();
+  }
+
+  private onNewDay() {
+    this.world.day += 1;
+
+    // Grow watered crops
+    for (const plot of this.crops) {
+      if (plot.cropType && plot.wateredToday && plot.stage < 3) {
+        plot.daysGrown += 1;
+        plot.stage = Math.min(3, Math.floor((plot.daysGrown / plot.daysRequired) * 3));
+      }
+      plot.wateredToday = false;
+    }
+
+    // Respawn destructibles
+    for (const node of this.destructibles) {
+      if (node.respawnDay > 0 && this.world.day >= node.respawnDay) {
+        node.respawnDay = 0;
+        node.hp = node.maxHp;
+      }
+    }
+
+    // Phase Transitions (Day 91, 181, 271, 365)
+    const prevPhase = this.world.phase;
+    const nextPhase: InvasionPhase =
+      this.world.day >= 271 ? 4 :
+      this.world.day >= 181 ? 3 :
+      this.world.day >= 91 ? 2 : 1;
+
+    if (nextPhase !== prevPhase) {
+      this.world.phase = nextPhase;
+      this.spawnEnemiesForPhase(nextPhase);
+      soundEngine.playLevelUp();
+      const phaseTitle =
+        nextPhase === 2 ? 'Phase 2: The Wind (Refugees & Shortages)' :
+        nextPhase === 3 ? 'Phase 3: The Storm (Open War & Plague)' :
+        'Phase 4: The End (Crimson Eclipse)';
+      this.pushToast(phaseTitle, 'danger');
+    }
+
+    // Market fluctuations
+    if (this.world.day % 5 === 0) {
+      const base = this.world.phase === 1 ? 1.0 : this.world.phase === 2 ? 1.35 : this.world.phase === 3 ? 1.85 : 2.4;
+      const variance = (Math.random() - 0.3) * 0.4;
+      this.world.marketMultiplier = Number(Math.max(0.75, base + variance).toFixed(2));
+      this.world.marketEventLabel =
+        this.world.marketMultiplier > 1.7 ? 'Wartime Scarcity Surge' :
+        this.world.marketMultiplier > 1.2 ? 'Supply Routes Strained' : 'Steady Market';
+    }
+
+    // Demon threat pressure
+    const threatStep = this.legacy.abyssSealed ? 0.45 : 0.75;
+    this.world.demonThreat = Math.min(100, Number((this.world.demonThreat + threatStep).toFixed(1)));
+
+    // Day 365 Climax Check!
+    if (this.world.day >= 365 && !this.world.runEnded) {
+      this.resolveDay365Climax();
+    }
+  }
+
+  private resolveDay365Climax() {
+    const score =
+      this.world.armySupplies * 0.35 +
+      this.world.villageMorale * 0.3 +
+      this.world.foodReserves * 0.35;
+
+    if (this.world.demonKingDefeated || score >= 65) {
+      this.commitVictoryLegacy('VICTORY_SURVIVOR', 'Day 365 Dawn: Walls of Hope endured the Demon King’s tide thanks to your preparation!');
+    } else {
+      this.commitFallenLegacy('FALLEN', 'Day 365: Reserves fell short as the crimson eclipse broke over the walls.');
+    }
+  }
+
+  private syncNPCSchedules(instant: boolean) {
+    for (const npc of this.npcs) {
+      if (npc.status === 'dead') continue;
+      const def = getNPCDef(npc.id);
+      const entry =
+        def.schedule.find((s) => this.world.hour >= s.startHour && this.world.hour < s.endHour) ||
+        def.schedule[0];
+      if (!entry) continue;
+      if (npc.zone !== entry.zone || instant) {
+        npc.zone = entry.zone;
+        npc.x = entry.x;
+        npc.y = entry.y;
+      }
+      npc.targetX = entry.x;
+      npc.targetY = entry.y;
+      npc.currentActivity = entry.activity;
+    }
+  }
+
+  private spawnEnemiesForPhase(phase: InvasionPhase) {
+    const spots: Array<{ zone: ZoneId; x: number; y: number; kind: EnemyEntity['kind'] }> = [
+      { zone: 'forest', x: 16, y: 12, kind: 'imp' },
+      { zone: 'forest', x: 24, y: 11, kind: phase >= 2 ? 'shadow_stalker' : 'imp' },
+      { zone: 'mine', x: 16, y: 10, kind: phase >= 2 ? 'abyss_golem' : 'imp' },
+      { zone: 'mine', x: 20, y: 5, kind: 'abyss_golem' },
+    ];
+    if (phase >= 3) {
+      spots.push({ zone: 'forest', x: 28, y: 12, kind: 'demon_vanguard' });
+      spots.push({ zone: 'tower', x: 14, y: 15, kind: 'shadow_stalker' });
+    }
+    if (phase >= 4) {
+      spots.push({ zone: 'plaza', x: 29, y: 13, kind: 'demon_vanguard' });
+    }
+
+    for (const s of spots) {
+      this.spawnEnemyNear(s.kind, s.zone, s.x, s.y);
+    }
+  }
+
+  private spawnEnemyNear(kind: EnemyEntity['kind'], zone: ZoneId, x: number, y: number) {
+    const stats =
+      kind === 'imp' ? { name: 'Ash Imp', hp: 32, dmg: 6, spd: 2.2, col: '#f43f5e' } :
+      kind === 'shadow_stalker' ? { name: 'Shadow Stalker', hp: 55, dmg: 10, spd: 2.8, col: '#a855f7' } :
+      kind === 'corrupted_ent' ? { name: 'Awakened Ent', hp: 75, dmg: 12, spd: 1.6, col: '#15803d' } :
+      kind === 'abyss_golem' ? { name: 'Abyss Golem', hp: 85, dmg: 14, spd: 1.5, col: '#6366f1' } :
+      { name: 'Demon Vanguard', hp: 125, dmg: 17, spd: 2.1, col: '#dc2626' };
+
+    this.enemies.push({
+      id: `enemy_${this.nextId++}`,
+      zone,
+      kind,
+      name: stats.name,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      hp: stats.hp,
+      maxHp: stats.hp,
+      damage: stats.dmg,
+      speed: stats.spd,
+      color: stats.col,
+      state: 'patrol',
+      stateTimer: 1 + Math.random() * 2,
+      hitFlash: 0,
+      attackAngle: 0,
+    });
+  }
+
+  private updateEnemies(dt: number) {
+    const disguiseFactor = this.player.equippedOutfitId === 'demon_disguise' ? 0.45 : 1.0;
+    const aggroRange = (this.player.isStealthed ? 2.2 : 6.2) * disguiseFactor;
+
+    for (const e of this.enemies) {
+      if (e.zone !== this.player.zone || e.hp <= 0) continue;
+      if (e.hitFlash > 0) e.hitFlash -= dt;
+
+      const dx = this.player.x - e.x;
+      const dy = this.player.y - e.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (e.state === 'patrol') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) {
+          const ang = Math.random() * Math.PI * 2;
+          e.vx = Math.cos(ang) * 0.8;
+          e.vy = Math.sin(ang) * 0.8;
+          e.stateTimer = 1.2 + Math.random() * 1.5;
+        }
+        const nx = e.x + e.vx * dt;
+        const ny = e.y + e.vy * dt;
+        if (this.isPositionWalkable(e.zone, nx, ny)) {
+          e.x = nx;
+          e.y = ny;
+        }
+        if (dist < aggroRange) {
+          e.state = 'chase';
+        }
+      } else if (e.state === 'chase') {
+        if (dist > aggroRange * 1.45) {
+          e.state = 'patrol';
+          continue;
+        }
+        if (dist < 1.25) {
+          e.state = 'windup';
+          e.stateTimer = 0.55; // Fair windup telegraph!
+          e.attackAngle = Math.atan2(dy, dx);
+        } else {
+          const nx = e.x + (dx / dist) * e.speed * dt;
+          const ny = e.y + (dy / dist) * e.speed * dt;
+          if (this.isPositionWalkable(e.zone, nx, e.y)) e.x = nx;
+          if (this.isPositionWalkable(e.zone, e.x, ny)) e.y = ny;
+        }
+      } else if (e.state === 'windup') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) {
+          if (dist < 1.6 && this.player.invulnTimer <= 0) {
+            this.damagePlayer(e.damage, e.name);
+          }
+          e.state = 'recover';
+          e.stateTimer = 0.7;
+        }
+      } else if (e.state === 'recover') {
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0) e.state = 'chase';
+      }
+    }
+  }
+
+  private updateProjectiles(dt: number) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+      if (p.life <= 0 || p.zone !== this.player.zone) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      const nx = p.x + p.vx * dt;
+      const ny = p.y + p.vy * dt;
+
+      if (!this.isPositionWalkable(p.zone, nx, ny)) {
+        this.spawnParticles(p.x * TILE_SIZE + 21, p.y * TILE_SIZE + 21, p.color, 6);
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      p.x = nx;
+      p.y = ny;
+
+      // Trail particle
+      if (Math.random() < 0.45) {
+        this.particles.push({
+          x: p.x * TILE_SIZE + 21,
+          y: p.y * TILE_SIZE + 21,
+          vx: (Math.random() - 0.5) * 18,
+          vy: (Math.random() - 0.5) * 18,
+          size: 3,
+          color: p.color,
+          life: 0.22,
+          maxLife: 0.22,
+        });
+      }
+
+      // Resonate with ambient objects as class projectiles fly past!
+      for (const obj of this.ambientObjects) {
+        if (obj.zone === p.zone && Math.hypot(obj.x - p.x, obj.y - p.y) < 0.95 && obj.resonanceTimer <= 0.4) {
+          this.reactAmbientObject(obj, 'skill');
+        }
+      }
+
+      // Check Enemy Hit
+      let hit = false;
+      for (const e of this.enemies) {
+        if (e.zone !== p.zone || e.hp <= 0) continue;
+        if (Math.hypot(e.x - p.x, e.y - p.y) < 0.95) {
+          hit = true;
+          const isSplash = p.kind === 'alchemy_flask' || p.kind === 'qi_crescent';
+          if (isSplash) {
+            for (const other of this.enemies) {
+              if (other.zone === p.zone && other.hp > 0 && Math.hypot(other.x - p.x, other.y - p.y) < 2.1) {
+                other.hp -= p.damage;
+                other.hitFlash = 0.16;
+                this.spawnFloatingText(other.x * TILE_SIZE + 21, other.y * TILE_SIZE, `-${p.damage}`, p.color);
+                if (other.hp <= 0) this.onEnemyDefeated(other);
+              }
+            }
+          } else {
+            e.hp -= p.damage;
+            e.hitFlash = 0.16;
+            this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE, `-${p.damage}`, p.color);
+            if (e.hp <= 0) this.onEnemyDefeated(e);
+          }
+
+          soundEngine.playHit(e.hp <= 0);
+          this.shakeMag = 4;
+          this.spawnParticles(p.x * TILE_SIZE + 21, p.y * TILE_SIZE + 21, p.color, 10);
+          this.grantSkillXp(
+            p.kind === 'arcane_bolt' ? 'arcana' :
+            p.kind === 'qi_crescent' ? 'cultivation' :
+            p.kind === 'alchemy_flask' ? 'alchemy' :
+            p.kind === 'sonic_note' ? 'lore' : 'combat',
+            12
+          );
+          this.emitHud();
+          break;
+        }
+      }
+
+      if (hit) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  private getAmbientActionLabel(obj: AmbientObject): string {
+    const prof = this.player.professionId;
+    if (obj.kind === 'street_lamp' || obj.kind === 'forge_brazier') {
+      if (prof === 'rogue' && obj.lit) return `Snuff ${obj.label} (Shadow Cover)`;
+      if (prof === 'mage') return `Infuse ${obj.label} with Arcane Flame`;
+      if (prof === 'blacksmith' && obj.kind === 'forge_brazier') return `Stoke ${obj.label}`;
+      return obj.lit ? `Warm Hands at ${obj.label}` : `Relight ${obj.label}`;
+    }
+    if (obj.kind === 'swaying_tree') {
+      if (prof === 'farmer' || prof === 'cultivator' || prof === 'lumberjack') {
+        return `Channel ${prof === 'cultivator' ? 'Qi' : 'Nature'} at ${obj.label}`;
+      }
+      return `Shake ${obj.label}`;
+    }
+    if (obj.kind === 'flower_patch') {
+      if (prof === 'alchemist' || prof === 'farmer' || prof === 'tailor') {
+        return `Gather Pollen from ${obj.label}`;
+      }
+      return `Admire ${obj.label}`;
+    }
+    if (obj.kind === 'wind_chime') {
+      return prof === 'bard' ? `Harmonize ${obj.label}` : `Ring ${obj.label}`;
+    }
+    if (obj.kind === 'prayer_banner') {
+      return prof === 'hero' || prof === 'soldier' || prof === 'noble'
+        ? `Rally ${obj.label}`
+        : `Touch ${obj.label}`;
+    }
+    return prof === 'mage' || prof === 'cultivator'
+      ? `Attune ${obj.label}`
+      : `Inspect ${obj.label}`;
+  }
+
+  private updateAmbientObjects(dt: number) {
+    const profId = this.player.professionId;
+    const isMoving =
+      this.heldKeys.has('w') ||
+      this.heldKeys.has('a') ||
+      this.heldKeys.has('s') ||
+      this.heldKeys.has('d') ||
+      this.heldKeys.has('arrowup') ||
+      this.heldKeys.has('arrowdown') ||
+      this.heldKeys.has('arrowleft') ||
+      this.heldKeys.has('arrowright');
+
+    for (const obj of this.ambientObjects) {
+      if (obj.resonanceTimer > 0) {
+        obj.resonanceTimer = Math.max(0, obj.resonanceTimer - dt);
+      }
+      if (obj.zone !== this.player.zone) continue;
+
+      const dist = Math.hypot(obj.x - this.player.x, obj.y - this.player.y);
+      let targetEnergy = 0.12;
+
+      if (obj.kind === 'street_lamp' || obj.kind === 'forge_brazier') {
+        if (!obj.lit) {
+          targetEnergy = 0;
+        } else if (dist < 3.6) {
+          const nearFactor = 1 - dist / 3.6;
+          if (profId === 'rogue' && this.player.isStealthed) {
+            targetEnergy = 0.08;
+          } else if (profId === 'miner' || profId === 'blacksmith' || profId === 'mage') {
+            targetEnergy = 0.5 + nearFactor * 0.7;
+          } else {
+            targetEnergy = 0.35 + nearFactor * 0.55;
+          }
+        }
+      } else if (obj.kind === 'swaying_tree' || obj.kind === 'flower_patch') {
+        if (dist < 2.2) {
+          const brush = (1 - dist / 2.2) * (isMoving ? 1.0 : 0.45);
+          targetEnergy = 0.25 + brush * 0.85;
+          if (isMoving && Math.random() < dt * 2.8) {
+            const cx = obj.x * TILE_SIZE + 21;
+            const cy = obj.y * TILE_SIZE + 14;
+            this.particles.push({
+              x: cx + (Math.random() - 0.5) * 18,
+              y: cy + (Math.random() - 0.5) * 10,
+              vx: (obj.x - this.player.x) * 18 + (Math.random() - 0.5) * 12,
+              vy: 14 + Math.random() * 14,
+              size: 3.5,
+              color:
+                obj.kind === 'flower_patch'
+                  ? profId === 'alchemist' || profId === 'farmer' ? '#fde047' : '#f472b6'
+                  : profId === 'cultivator' ? '#34d399' : '#4ade80',
+              life: 0.9,
+              maxLife: 0.9,
+            });
+          }
+        }
+      } else if (obj.kind === 'mana_obelisk') {
+        if (dist < 3.8) {
+          const boost = profId === 'mage' || profId === 'cultivator' ? 0.95 : 0.55;
+          targetEnergy = 0.2 + (1 - dist / 3.8) * boost;
+        }
+      } else if (obj.kind === 'wind_chime' || obj.kind === 'prayer_banner') {
+        if (dist < 2.8) {
+          const boost =
+            obj.kind === 'wind_chime' && profId === 'bard' ? 0.95 :
+            obj.kind === 'prayer_banner' && (profId === 'hero' || profId === 'soldier' || profId === 'noble') ? 0.95 :
+            0.6;
+          targetEnergy = 0.2 + (1 - dist / 2.8) * boost;
+        }
+      }
+
+      if (obj.resonanceTimer > 0) {
+        targetEnergy = Math.max(targetEnergy, 1.15);
+      }
+
+      obj.energy += (targetEnergy - obj.energy) * Math.min(1, dt * 6);
+    }
+  }
+
+  private reactAmbientObject(obj: AmbientObject, mode: 'direct' | 'skill' | 'cheat') {
+    const prof = getProfessionById(this.player.professionId);
+    const profId = prof.id;
+    const cx = obj.x * TILE_SIZE + 21;
+    const cy = obj.y * TILE_SIZE + 21;
+
+    obj.resonanceTimer = mode === 'cheat' ? 7 : 4.5;
+    obj.resonanceTone = prof.accentColor;
+    obj.energy = 1.25;
+
+    let msg = `${obj.label} resonates!`;
+    let pColor = prof.accentColor;
+    let xpReward = 0;
+
+    if (obj.kind === 'street_lamp' || obj.kind === 'forge_brazier') {
+      if (profId === 'rogue') {
+        if (obj.lit) {
+          obj.lit = false;
+          this.player.isStealthed = true;
+          pColor = '#94a3b8';
+          msg = 'Shadowed Flame (+Stealth)';
+          soundEngine.playSlash();
+        } else {
+          obj.lit = true;
+          pColor = '#fbbf24';
+          msg = 'Sparked Lamp';
+          soundEngine.playUiClick();
+        }
+      } else {
+        obj.lit = true;
+        if (profId === 'mage') {
+          obj.resonanceTone = '#60a5fa';
+          pColor = '#60a5fa';
+          msg = 'Arcane Lantern (+Focus)';
+          soundEngine.playSpell();
+          if (obj.cooldownHours <= 0) {
+            this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 6);
+            xpReward = 8;
+          }
+        } else if (profId === 'blacksmith' || profId === 'cook' || profId === 'miner') {
+          obj.resonanceTone = '#fb923c';
+          pColor = '#fb923c';
+          msg = obj.kind === 'forge_brazier' ? 'Roaring Embers!' : 'Warm Hearthglow (+Stamina)';
+          soundEngine.playHit(false);
+          if (obj.cooldownHours <= 0) {
+            this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 8);
+            xpReward = 8;
+          }
+        } else {
+          msg = 'Warm Light!';
+          soundEngine.playUiClick();
+        }
+      }
+    } else if (obj.kind === 'swaying_tree' || obj.kind === 'flower_patch') {
+      pColor = obj.kind === 'flower_patch' ? '#f472b6' : '#4ade80';
+      if (profId === 'farmer' || profId === 'alchemist' || profId === 'cultivator' || profId === 'lumberjack' || profId === 'tailor') {
+        obj.resonanceTone = '#34d399';
+        pColor = '#34d399';
+        msg = obj.kind === 'flower_patch' ? 'Pollen Bloom (+Stamina)' : 'Verdant Rustle (+Focus)';
+        soundEngine.playSplash();
+        if (obj.cooldownHours <= 0) {
+          this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 6);
+          this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 5);
+          xpReward = 8;
+        }
+      } else {
+        soundEngine.playChop();
+        msg = obj.kind === 'flower_patch' ? 'Petals Scatter!' : 'Leaves Rustle!';
+      }
+    } else if (obj.kind === 'wind_chime') {
+      pColor = '#f472b6';
+      soundEngine.playLevelUp();
+      if (profId === 'bard') {
+        msg = 'Harmonic Resonance (+Morale)';
+        if (obj.cooldownHours <= 0) {
+          this.world.villageMorale = Math.min(100, this.world.villageMorale + 2);
+          xpReward = 10;
+        }
+      } else {
+        msg = 'Chimes Ring Softly';
+        if (obj.cooldownHours <= 0) {
+          this.player.trauma = Math.max(0, this.player.trauma - 3);
+          xpReward = 5;
+        }
+      }
+    } else if (obj.kind === 'prayer_banner') {
+      pColor = '#fbbf24';
+      soundEngine.playUiClick();
+      if (profId === 'hero' || profId === 'soldier' || profId === 'noble') {
+        msg = 'Banner Rallied (+Morale)';
+        if (obj.cooldownHours <= 0) {
+          this.world.villageMorale = Math.min(100, this.world.villageMorale + 2);
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 5);
+          xpReward = 10;
+        }
+      } else {
+        msg = 'Banner Ripples';
+      }
+    } else if (obj.kind === 'mana_obelisk') {
+      pColor = profId === 'cultivator' ? '#c084fc' : '#60a5fa';
+      obj.resonanceTone = pColor;
+      soundEngine.playSpell();
+      if (profId === 'mage' || profId === 'cultivator') {
+        msg = profId === 'cultivator' ? 'Qi Surge (+Focus)' : 'Ley Resonance (+Focus)';
+        if (obj.cooldownHours <= 0) {
+          this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 10);
+          xpReward = 10;
+        }
+      } else {
+        msg = 'Runes Hum';
+      }
+    }
+
+    if (xpReward > 0) {
+      obj.cooldownHours = 6;
+      this.grantSkillXp(prof.primarySkill, xpReward);
+      this.emitHud();
+    }
+
+    this.spawnParticles(cx, cy - 8, pColor, mode === 'cheat' ? 14 : 9);
+    this.spawnFloatingText(cx, cy - 18, msg, pColor);
+  }
+
+  private damagePlayer(rawDmg: number, sourceName: string) {
+    const outfitDef = getItem(this.player.equippedOutfitId).defenseBonus || 0;
+    const buffDef = this.player.activeBuff ? this.player.activeBuff.defenseBonus : 0;
+    const finalDmg = Math.max(1, rawDmg - Math.floor((outfitDef + buffDef) * 0.6));
+
+    this.player.hp = Math.max(0, this.player.hp - finalDmg);
+    this.player.invulnTimer = 0.65;
+    this.player.hitFlash = 0.18;
+    this.shakeMag = 8;
+    if (this.player.professionId === 'soldier') {
+      this.player.trauma = Math.min(100, this.player.trauma + 6);
+    }
+
+    soundEngine.playHit(true);
+    this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 8, `-${finalDmg}`, '#fb7185');
+
+    if (this.player.hp <= 0) {
+      this.commitFallenLegacy('FALLEN', `Defeated by ${sourceName} on Day ${this.world.day}.`);
+    }
+    this.emitHud();
+  }
+
+  private onEnemyDefeated(enemy: EnemyEntity) {
+    this.player.gold += enemy.kind === 'demon_king' ? 300 : 18;
+    this.addItem('demon_ichor', enemy.kind === 'demon_king' ? 5 : 1);
+    this.world.demonThreat = Math.max(0, this.world.demonThreat - 4);
+    soundEngine.playCoin();
+    this.pushToast(`Defeated ${enemy.name}! (+Demon Essence)`, 'good');
+
+    if (enemy.kind === 'demon_king') {
+      this.world.demonKingDefeated = true;
+      this.commitVictoryLegacy(
+        'VICTORY_SLAYER',
+        `On Day ${this.world.day}, you shattered Malakor at the Frontier Gate and saved Walls of Hope!`
+      );
+    }
+  }
+
+  public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
+    const prof = getProfessionById(this.player.professionId);
+    const updates: Partial<LegacyData> = {
+      foodReserves: Math.max(this.legacy.foodReserves, this.world.foodReserves),
+      armyReadiness: Math.max(this.legacy.armyReadiness, this.world.armySupplies),
+      villageMorale: this.world.villageMorale,
+      secretsUnlocked: this.world.secretsFound,
+    };
+
+    if (this.player.professionId === 'blacksmith') {
+      if (this.getItemCount('ultima_esperanza') > 0) {
+        updates.forgedWeaponId = 'ultima_esperanza';
+        updates.forgedWeaponQuality = 100;
+      } else if (this.getItemCount('demon_slayer') > 0) {
+        updates.forgedWeaponId = 'demon_slayer';
+        updates.forgedWeaponQuality = 80;
+      }
+    }
+    if (this.player.professionId === 'bard' && this.world.chronicleWritten !== 'none') {
+      updates.officialChronicle = this.world.chronicleWritten;
+    }
+    if (this.player.professionId === 'cultivator' && this.player.qiStage >= 10) {
+      updates.cultivatorAwakened = true;
+      updates.cultivatorName = this.player.appearance.name;
+    }
+    if (this.player.professionId === 'soldier' && this.player.trauma < 50) {
+      updates.soldierTrainedRecruits = true;
+    }
+    if (this.world.demonKingDefeated) {
+      updates.demonKingDefeated = true;
+    }
+
+    this.legacy = recordRunIntoLegacy(
+      this.legacy,
+      {
+        professionId: this.player.professionId,
+        characterName: this.player.appearance.name,
+        completedDay: this.world.day,
+        endingTitle: `${prof.name} Chronicle Complete`,
+        summary: reason,
+      },
+      updates
+    );
+
+    this.finishRun(endingType, reason);
+  }
+
+  private commitFallenLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
+    const prof = getProfessionById(this.player.professionId);
+    const updates: Partial<LegacyData> = {
+      foodReserves: this.world.foodReserves,
+      villageMorale: Math.max(20, this.world.villageMorale - 15),
+      secretsUnlocked: this.world.secretsFound,
+    };
+    if (this.player.professionId === 'hero' && this.world.day < 365) {
+      updates.heroFellEarly = true;
+    }
+
+    this.legacy = recordRunIntoLegacy(
+      this.legacy,
+      {
+        professionId: this.player.professionId,
+        characterName: this.player.appearance.name,
+        completedDay: this.world.day,
+        endingTitle: `${prof.name} Fallen`,
+        summary: reason,
+      },
+      updates
+    );
+
+    this.finishRun(endingType, reason);
+  }
+
+  public finishRun(endingType: WorldRuntimeState['endingType'], reason: string) {
+    this.world.runEnded = true;
+    this.world.endingType = endingType;
+    this.world.endingReason = reason;
+    this.setPaused(true);
+    try {
+      localStorage.removeItem(ACTIVE_RUN_KEY);
+    } catch {
+      // ignore
+    }
+    this.callbacks.onRunEnded(this.world, this.legacy);
+  }
+
+  // Inventory & Skill Helpers
+  public getItemCount(id: string): number {
+    return this.player.inventory.find((s) => s.id === id)?.qty || 0;
+  }
+
+  public addItem(id: string, qty: number = 1) {
+    const existing = this.player.inventory.find((s) => s.id === id);
+    if (existing) existing.qty += qty;
+    else this.player.inventory.push({ id, qty });
+  }
+
+  public removeItem(id: string, qty: number = 1): boolean {
+    const idx = this.player.inventory.findIndex((s) => s.id === id);
+    if (idx === -1 || this.player.inventory[idx].qty < qty) return false;
+    this.player.inventory[idx].qty -= qty;
+    if (this.player.inventory[idx].qty <= 0) this.player.inventory.splice(idx, 1);
+    return true;
+  }
+
+  public equipItem(id: string) {
+    const def = getItem(id);
+    if (def.category === 'weapon' || def.category === 'tool') {
+      this.player.equippedWeaponId = id;
+      soundEngine.playUiClick();
+      this.pushToast(`Equipped ${def.name}.`, 'info');
+    } else if (def.category === 'outfit') {
+      this.player.equippedOutfitId = id;
+      soundEngine.playUiClick();
+      this.pushToast(`Wore ${def.name}.`, 'info');
+    } else if (def.category === 'consumable' || def.category === 'crop') {
+      if (this.removeItem(id, 1)) {
+        if (def.healHp) this.player.hp = Math.min(this.player.maxHp, this.player.hp + def.healHp);
+        if (def.healStamina) this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + def.healStamina);
+        if (def.attackBonus || def.defenseBonus) {
+          this.player.activeBuff = {
+            name: def.name,
+            attackBonus: def.attackBonus || 0,
+            defenseBonus: def.defenseBonus || 0,
+            hoursLeft: 8,
+          };
+        }
+        if (def.corruption) {
+          this.player.maxHp = Math.max(30, this.player.maxHp - def.corruption);
+          this.player.hp = Math.min(this.player.hp, this.player.maxHp);
+        }
+        soundEngine.playSplash();
+        this.pushToast(`Used ${def.name}.`, 'good');
+      }
+    }
+    this.emitHud();
+  }
+
+  private useConsumableHotkey(slotIdx: number) {
+    const consumables = this.player.inventory.filter((s) => {
+      const cat = getItem(s.id).category;
+      return cat === 'consumable' || cat === 'crop';
+    });
+    if (consumables[slotIdx]) {
+      this.equipItem(consumables[slotIdx].id);
+    }
+  }
+
+  public grantSkillXp(skill: SkillKey, amount: number) {
+    const prog = this.player.skills[skill];
+    prog.xp += amount;
+    while (prog.xp >= prog.nextXp) {
+      prog.xp -= prog.nextXp;
+      prog.level += 1;
+      prog.nextXp = Math.floor(prog.level * 65);
+      soundEngine.playLevelUp();
+      this.spawnFloatingText(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE - 24,
+        `${skill.toUpperCase()} LV.${prog.level}!`,
+        '#fde047'
+      );
+      this.pushToast(`${skill.charAt(0).toUpperCase() + skill.slice(1)} reached Level ${prog.level}!`, 'good');
+    }
+  }
+
+  public spawnParticles(x: number, y: number, color: string, count: number) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 25 + Math.random() * 75;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 3 + Math.random() * 3,
+        color,
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.6,
+      });
+    }
+  }
+
+  public spawnFloatingText(x: number, y: number, text: string, color: string) {
+    this.floatingTexts.push({
+      id: this.nextId++,
+      x,
+      y,
+      vy: -28,
+      text,
+      color,
+      life: 0.95,
+      maxLife: 0.95,
+    });
+  }
+
+  public pushToast(text: string, tone: 'info' | 'warn' | 'good' | 'danger' = 'info') {
+    this.toasts.unshift({ id: this.nextId++, text, tone, ttl: 4.5 });
+    if (this.toasts.length > 4) this.toasts.pop();
+    this.emitHud();
+  }
+
+  public emitHud() {
+    if (!this.player || !this.world) return;
+    const prof = getProfessionById(this.player.professionId);
+    const skill = this.player.skills[prof.primarySkill];
+    const phaseName =
+      this.world.phase === 1 ? 'The Calm' :
+      this.world.phase === 2 ? 'The Wind' :
+      this.world.phase === 3 ? 'The Storm' : 'The End';
+
+    this.callbacks.onHudUpdate({
+      day: this.world.day,
+      hour: this.world.hour,
+      minute: this.world.minute,
+      phase: this.world.phase,
+      phaseName,
+      zone: this.player.zone,
+      zoneName: WORLD_MAPS[this.player.zone].name,
+      profession: prof,
+      appearance: this.player.appearance,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      stamina: this.player.stamina,
+      maxStamina: this.player.maxStamina,
+      focus: this.player.focus,
+      maxFocus: this.player.maxFocus,
+      gold: this.player.gold,
+      armySupplies: this.world.armySupplies,
+      villageMorale: this.world.villageMorale,
+      foodReserves: this.world.foodReserves,
+      demonThreat: this.world.demonThreat,
+      equippedWeaponName: getItem(this.player.equippedWeaponId).name,
+      equippedOutfitName: getItem(this.player.equippedOutfitId).name,
+      activeBuffName: this.player.activeBuff ? `${this.player.activeBuff.name} (${this.player.activeBuff.hoursLeft}h)` : null,
+      cheatReady: this.player.cheatCooldownHours <= 0,
+      asciiVision: this.player.asciiVision,
+      isStealthed: this.player.isStealthed,
+      qiStage: this.player.qiStage,
+      trauma: this.player.trauma,
+      primarySkillLevel: skill.level,
+      primarySkillXp: skill.xp,
+      primarySkillNextXp: skill.nextXp,
+      nearbyPrompt: this.nearbyPrompt,
+      toasts: this.toasts.map((t) => ({ id: t.id, text: t.text, tone: t.tone })),
+      inventory: this.player.inventory.map((s) => ({ ...s })),
+      skills: { ...this.player.skills },
+      discoveredZones: [...this.world.discoveredZones],
+      legacyActiveNotes: describeActiveLegacyModifiers(this.legacy),
+    });
+  }
+}

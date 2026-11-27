@@ -1,0 +1,134 @@
+import { LegacyData, LegacyProfessionRecord, ProfessionId } from '../types';
+
+const LEGACY_KEY = 'walls_of_hope_legacy_v1';
+
+export function getDefaultLegacy(): LegacyData {
+  return {
+    runsCompleted: 0,
+    completedProfessions: [],
+    records: [],
+    forgedWeaponId: null,
+    forgedWeaponQuality: 0,
+    foodReserves: 50,
+    armyReadiness: 50,
+    villageMorale: 60,
+    officialChronicle: 'none',
+    cultivatorAwakened: false,
+    cultivatorName: null,
+    heroFellEarly: false,
+    plagueCured: false,
+    secretsUnlocked: [],
+    nobleBribedDemon: false,
+    fishRelicFound: false,
+    forestPactMade: false,
+    abyssSealed: false,
+    soldierTrainedRecruits: false,
+    demonKingDefeated: false,
+  };
+}
+
+export function loadLegacy(): LegacyData {
+  try {
+    const raw = localStorage.getItem(LEGACY_KEY);
+    if (!raw) return getDefaultLegacy();
+    const parsed = JSON.parse(raw) as Partial<LegacyData>;
+    return { ...getDefaultLegacy(), ...parsed };
+  } catch {
+    return getDefaultLegacy();
+  }
+}
+
+export function saveLegacy(legacy: LegacyData): void {
+  try {
+    localStorage.setItem(LEGACY_KEY, JSON.stringify(legacy));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function resetLegacy(): LegacyData {
+  const clean = getDefaultLegacy();
+  saveLegacy(clean);
+  return clean;
+}
+
+export function recordRunIntoLegacy(
+  current: LegacyData,
+  record: LegacyProfessionRecord,
+  updates: Partial<LegacyData>
+): LegacyData {
+  const completedSet = new Set<ProfessionId>(current.completedProfessions);
+  completedSet.add(record.professionId);
+
+  const mergedSecrets = Array.from(
+    new Set([...current.secretsUnlocked, ...(updates.secretsUnlocked || [])])
+  );
+
+  const next: LegacyData = {
+    ...current,
+    ...updates,
+    runsCompleted: current.runsCompleted + 1,
+    completedProfessions: Array.from(completedSet),
+    records: [record, ...current.records].slice(0, 24),
+    secretsUnlocked: mergedSecrets,
+  };
+
+  saveLegacy(next);
+  return next;
+}
+
+export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
+  const notes: string[] = [];
+
+  if (legacy.forgedWeaponId === 'ultima_esperanza') {
+    notes.push('Smith Legacy: "Última Esperanza" awaits the Hero in the Plaza Armory.');
+  } else if (legacy.forgedWeaponId === 'demon_slayer') {
+    notes.push('Smith Legacy: "Matademonios" was forged and stocked for Heroes.');
+  } else if (legacy.forgedWeaponId === 'broken_sword') {
+    notes.push('Smith Legacy: A flawed Broken Blade haunts the armory (-damage until reforged).');
+  }
+
+  if (legacy.foodReserves >= 75) {
+    notes.push('Farmer Legacy: Full granaries cut food prices and fortify militia HP.');
+  } else if (legacy.foodReserves < 30) {
+    notes.push('Famine Legacy: Low granary reserves double market food prices.');
+  }
+
+  if (legacy.officialChronicle === 'heroic_myth') {
+    notes.push('Bard Canon: Townsfolk believe the Heroic Myth (+Morale, hidden flaws).');
+  } else if (legacy.officialChronicle === 'raw_truth') {
+    notes.push('Bard Canon: The Raw Truth is published (+Intel & honest preparation).');
+  } else if (legacy.officialChronicle === 'propaganda') {
+    notes.push('Bard Canon: War Propaganda shapes every plaza speech.');
+  }
+
+  if (legacy.cultivatorAwakened) {
+    notes.push(`Cultivator Legacy: Sage ${legacy.cultivatorName || 'Unknown'} watches from the Peaks.`);
+  }
+
+  if (legacy.heroFellEarly) {
+    notes.push('Tragic Echo: A prior Hero fell before Day 365—Cultivator Awakening path is resonant.');
+  }
+
+  if (legacy.plagueCured) {
+    notes.push('Alchemist Legacy: Panacea formula curbs Phase 4 plague threats.');
+  }
+
+  if (legacy.soldierTrainedRecruits) {
+    notes.push('Soldier Legacy: Veteran drills strengthened the Plaza Garrison.');
+  }
+
+  if (legacy.abyssSealed) {
+    notes.push('Miner Legacy: Deep abyssal shaft sealed (slower Demon Threat rise).');
+  }
+
+  if (legacy.forestPactMade) {
+    notes.push('Lumberjack Legacy: Old Forest spirits stand allied against demons.');
+  }
+
+  if (legacy.demonKingDefeated) {
+    notes.push('Victory Echo: A prior Hero shattered the Demon King’s vanguard.');
+  }
+
+  return notes;
+}

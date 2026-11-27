@@ -1,0 +1,1003 @@
+import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
+import { GameEngine } from '../game/engine/GameEngine';
+import { getItem } from '../game/data/itemsAndRecipes';
+import { getNPCDef } from '../game/data/npcs';
+import { soundEngine } from '../game/audio/soundEngine';
+import { ActivePanelType } from '../game/types';
+
+interface InteractionPanelsProps {
+  panel: ActivePanelType;
+  contextId?: string;
+  engine: GameEngine;
+  onClose: () => void;
+}
+
+export const InteractionPanels: React.FC<InteractionPanelsProps> = ({
+  panel,
+  contextId,
+  engine,
+  onClose,
+}) => {
+  const [, setTick] = useState(0);
+  const refresh = () => {
+    setTick((t) => t + 1);
+    engine.emitHud();
+  };
+
+  if (!panel || panel === 'JOURNAL_MAP') return null;
+
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4">
+      <div className="w-full max-w-2xl bg-[#121720] border border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-[#0d1118]">
+          <h2 className="font-display text-lg font-bold text-amber-200">
+            {panel === 'NPC_DIALOG' && contextId ? getNPCDef(contextId).name :
+             panel === 'SMITHY_FORGE' ? 'Master Smithy Anvil' :
+             panel === 'FISHING' ? 'Harbor & River Fishing' :
+             panel === 'MAGE_GRIMOIRE' ? 'Arcane Grimoire & Rune Altar' :
+             panel === 'ALCHEMY_LAB' ? 'Apothecary Lab' :
+             panel === 'COOKING_HEARTH' ? 'Kitchen Hearth' :
+             panel === 'TAILOR_LOOM' ? 'Tailor Loom' :
+             panel === 'BARD_CHRONICLE' ? 'Chronicle Stage' :
+             panel === 'NOBLE_DECREE' ? 'Magistrate Decree Ledger' :
+             panel === 'MERCHANT_LEDGER' ? 'Morning Market Ledger' :
+             panel === 'CULTIVATOR_SHRINE' ? 'Summit Meditation Shrine' :
+             'Garrison Supply Banner'}
+          </h2>
+          <button
+            onClick={() => {
+              soundEngine.playUiClick();
+              onClose();
+            }}
+            aria-label="Close panel"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto flex-1 space-y-4 text-sm">
+          {panel === 'NPC_DIALOG' && contextId && (
+            <NPCDialogBody npcId={contextId} engine={engine} onRefresh={refresh} />
+          )}
+          {panel === 'SMITHY_FORGE' && <SmithyForgeBody engine={engine} onRefresh={refresh} />}
+          {panel === 'FISHING' && <FishingBody engine={engine} onRefresh={refresh} />}
+          {panel === 'MAGE_GRIMOIRE' && <MageGrimoireBody engine={engine} onRefresh={refresh} />}
+          {panel === 'ALCHEMY_LAB' && <AlchemyBody engine={engine} onRefresh={refresh} />}
+          {panel === 'COOKING_HEARTH' && <CookingBody engine={engine} onRefresh={refresh} />}
+          {panel === 'TAILOR_LOOM' && <TailorBody engine={engine} onRefresh={refresh} />}
+          {panel === 'BARD_CHRONICLE' && <BardBody engine={engine} onRefresh={refresh} />}
+          {panel === 'NOBLE_DECREE' && <NobleBody engine={engine} onRefresh={refresh} />}
+          {panel === 'MERCHANT_LEDGER' && <MerchantBody engine={engine} onRefresh={refresh} />}
+          {panel === 'CULTIVATOR_SHRINE' && <CultivatorBody engine={engine} onRefresh={refresh} />}
+          {panel === 'ARMY_SUPPLY' && <ArmySupplyBody engine={engine} onRefresh={refresh} />}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 1. NPC DIALOG
+const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: () => void }> = ({
+  npcId,
+  engine,
+  onRefresh,
+}) => {
+  const def = getNPCDef(npcId);
+  const npc = engine.npcs.find((n) => n.id === npcId)!;
+  const phaseLines = def.dialogsByPhase[engine.world.phase];
+  const [lineIdx] = useState(() => {
+    npc.talkCount += 1;
+    npc.trust = Math.min(100, npc.trust + 4);
+    return npc.talkCount % phaseLines.length;
+  });
+
+  const hasQuestItem = engine.getItemCount(def.questItemRequired) > 0;
+  const reqItemName = getItem(def.questItemRequired).name;
+
+  const handleTurnIn = () => {
+    if (engine.removeItem(def.questItemRequired, 1)) {
+      npc.questCompleted = true;
+      npc.trust = Math.min(100, npc.trust + 25);
+      npc.respect = Math.min(100, npc.respect + 20);
+      engine.player.gold += def.questRewardGold;
+      soundEngine.playCoin();
+      engine.pushToast(`Completed "${def.questTitle}" (+${def.questRewardGold}g)!`, 'good');
+      onRefresh();
+    }
+  };
+
+  const handleExtractSecret = () => {
+    if (!npc.secretDiscovered) {
+      npc.secretDiscovered = true;
+      if (!engine.world.secretsFound.includes(def.secret)) {
+        engine.world.secretsFound.push(def.secret);
+      }
+      engine.grantSkillXp('stealth', 35);
+      soundEngine.playSpell();
+      engine.pushToast(`Uncovered secret about ${def.name}!`, 'good');
+      onRefresh();
+    }
+  };
+
+  const handleCollectTestimony = () => {
+    if (!npc.testimonyCollected) {
+      npc.testimonyCollected = true;
+      if (!engine.world.testimoniesCollected.includes(`${def.name}: ${def.testimony}`)) {
+        engine.world.testimoniesCollected.push(`${def.name}: ${def.testimony}`);
+      }
+      engine.grantSkillXp('lore', 35);
+      soundEngine.playUiClick();
+      engine.pushToast(`Recorded ${def.name}'s testimony.`, 'good');
+      onRefresh();
+    }
+  };
+
+  const handleHealNpc = () => {
+    if (engine.removeItem('herbal_tonic', 1)) {
+      npc.trust = Math.min(100, npc.trust + 15);
+      engine.world.patientsHealed += 1;
+      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
+      engine.grantSkillXp('alchemy', 30);
+      soundEngine.playSplash();
+      engine.pushToast(`Treated ${def.name} with Moonleaf Tonic (+Morale).`, 'good');
+      onRefresh();
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between text-xs text-slate-400">
+        <span>{def.role} · {npc.currentActivity}</span>
+        <span className="font-mono-num text-amber-300">
+          Trust {npc.trust}% · Respect {npc.respect}%
+        </span>
+      </div>
+
+      <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 text-slate-100 leading-relaxed">
+        "{phaseLines[lineIdx]}"
+      </div>
+
+      {engine.legacy.officialChronicle !== 'none' && (
+        <div className="text-xs text-slate-400 italic">
+          {engine.legacy.officialChronicle === 'heroic_myth'
+            ? `"Everyone still sings the Heroic Myth from the last chronicle—it keeps our spirits steady."`
+            : engine.legacy.officialChronicle === 'raw_truth'
+              ? `"That old Bard wrote down the brutal truth. Nobody trusts easy promises anymore."`
+              : `"The official leaflets say we’re winning, though rations grow thinner."`}
+        </div>
+      )}
+
+      {npc.secretDiscovered && (
+        <div className="p-3 rounded-lg bg-purple-950/30 border border-purple-700/40 text-xs text-purple-200">
+          Secret Known: {def.secret}
+        </div>
+      )}
+
+      {npc.testimonyCollected && (
+        <div className="p-3 rounded-lg bg-pink-950/30 border border-pink-700/40 text-xs text-pink-200">
+          Testimony Recorded: "{def.testimony}"
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
+        {!npc.questCompleted && (
+          <button
+            onClick={handleTurnIn}
+            disabled={!hasQuestItem}
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer ${
+              hasQuestItem
+                ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            {def.questTitle}: Give {reqItemName} (+{def.questRewardGold}g)
+          </button>
+        )}
+
+        {(engine.player.professionId === 'rogue' || npc.trust >= 40) && !npc.secretDiscovered && (
+          <button
+            onClick={handleExtractSecret}
+            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-purple-200 border border-purple-500/40 cursor-pointer"
+          >
+            Probe Hidden Secret
+          </button>
+        )}
+
+        {(engine.player.professionId === 'bard' || npc.talkCount >= 2) && !npc.testimonyCollected && (
+          <button
+            onClick={handleCollectTestimony}
+            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-pink-200 border border-pink-500/40 cursor-pointer"
+          >
+            Record Testimony
+          </button>
+        )}
+
+        {engine.getItemCount('herbal_tonic') > 0 && (
+          <button
+            onClick={handleHealNpc}
+            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-cyan-500/40 cursor-pointer"
+          >
+            Offer Moonleaf Tonic (+Morale)
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// 2. SMITHY ANVIL MINI-GAME
+const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const [recipe, setRecipe] = useState<'steel_blade' | 'demon_slayer' | 'ultima_esperanza'>('steel_blade');
+  const [forging, setForging] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const [strikes, setStrikes] = useState<number[]>([]);
+  const [resultMsg, setResultMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!forging) return;
+    let raf = 0;
+    let t = 0;
+    const step = () => {
+      t += 0.045;
+      setCursor((Math.sin(t) + 1) / 2);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [forging]);
+
+  const recipes = {
+    steel_blade: { name: 'Tempered Steel Blade', req: { iron_ore: 2, coal: 2 } },
+    demon_slayer: { name: 'Matademonios', req: { iron_ore: 2, coal: 2, demon_ichor: 1 } },
+    ultima_esperanza: {
+      name: 'Última Esperanza (Legendary)',
+      req: { abyssal_ore: 2, spirit_wood: 1, coal: 2 },
+    },
+  };
+
+  const canAfford = (rKey: keyof typeof recipes) => {
+    return Object.entries(recipes[rKey].req).every(([id, q]) => engine.getItemCount(id) >= q);
+  };
+
+  const startForge = () => {
+    if (!canAfford(recipe)) return;
+    Object.entries(recipes[recipe].req).forEach(([id, q]) => engine.removeItem(id, q));
+    setResultMsg(null);
+    setStrikes([]);
+    setForging(true);
+    soundEngine.playAnvil(false);
+  };
+
+  const handleStrike = () => {
+    const accuracy = Math.max(0, 1 - Math.abs(cursor - 0.5) * 2.4);
+    const perfect = accuracy > 0.72;
+    soundEngine.playAnvil(perfect);
+    const next = [...strikes, Math.round(accuracy * 100)];
+    setStrikes(next);
+
+    if (next.length >= 3) {
+      setForging(false);
+      const avg = Math.round(next.reduce((a, b) => a + b, 0) / 3);
+      const outId = avg < 30 ? 'broken_sword' : recipe;
+      engine.addItem(outId, 1);
+      engine.equipItem(outId);
+      engine.grantSkillXp('smithing', 45 + avg);
+      engine.advanceHours(3, false);
+      setResultMsg(`Forged ${getItem(outId).name} (${avg}% Temper Quality)!`);
+      onRefresh();
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-slate-300">
+        Select a blueprint, heat the steel, and strike when the hammer crosses the glowing center sweet spot. Forged blades carry over to future Heroes!
+      </p>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        {(Object.keys(recipes) as Array<keyof typeof recipes>).map((k) => (
+          <button
+            key={k}
+            disabled={forging}
+            onClick={() => setRecipe(k)}
+            className={`p-3 rounded-lg border text-left text-xs cursor-pointer ${
+              recipe === k ? 'bg-slate-800 border-amber-500' : 'bg-slate-900 border-slate-800'
+            }`}
+          >
+            <div className="font-semibold text-amber-200">{recipes[k].name}</div>
+            <div className="text-slate-400 mt-1">
+              {Object.entries(recipes[k].req)
+                .map(([id, q]) => `${getItem(id).name} x${q} (${engine.getItemCount(id)})`)
+                .join(' · ')}
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {forging ? (
+        <div className="p-4 rounded-lg bg-slate-900 border border-amber-600/40 space-y-3">
+          <div className="flex justify-between text-xs font-mono-num text-amber-200">
+            <span>Strike {strikes.length + 1} of 3</span>
+            <span>Scores: {strikes.join('% · ')}{strikes.length ? '%' : 'None yet'}</span>
+          </div>
+          <div className="relative h-7 bg-slate-950 rounded border border-slate-700 overflow-hidden">
+            <div className="absolute inset-y-0 left-[38%] right-[38%] bg-amber-500/35 border-x border-amber-400" />
+            <div
+              className="absolute inset-y-0 w-2 bg-white shadow-[0_0_8px_#fff]"
+              style={{ left: `calc(${cursor * 100}% - 4px)` }}
+            />
+          </div>
+          <button
+            onClick={handleStrike}
+            className="w-full py-2.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold rounded-lg cursor-pointer"
+          >
+            Hammer Steel!
+          </button>
+        </div>
+      ) : (
+        <button
+          onClick={startForge}
+          disabled={!canAfford(recipe)}
+          className={`w-full py-2.5 rounded-lg font-semibold cursor-pointer ${
+            canAfford(recipe)
+              ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
+              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+          }`}
+        >
+          Begin Forging ({recipes[recipe].name})
+        </button>
+      )}
+
+      {resultMsg && <div className="text-xs text-emerald-300 font-medium">{resultMsg}</div>}
+    </div>
+  );
+};
+
+// 3. FISHING MINI-GAME
+const FishingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const [phase, setPhase] = useState<'idle' | 'waiting' | 'bite'>('idle');
+  const [barPos, setBarPos] = useState(0);
+  const [msg, setMsg] = useState('Cast your line into the current and wait for a tug.');
+
+  useEffect(() => {
+    if (phase !== 'waiting') return;
+    const delay = 1100 + Math.random() * 1400;
+    const timer = setTimeout(() => {
+      soundEngine.playSplash();
+      setPhase('bite');
+      setMsg('Bite! Reel in when the needle hits the cyan zone!');
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== 'bite') return;
+    let raf = 0;
+    let t = 0;
+    const loop = () => {
+      t += 0.065;
+      setBarPos((Math.sin(t) + 1) / 2);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [phase]);
+
+  const reelIn = () => {
+    const good = Math.abs(barPos - 0.5) < 0.25;
+    if (good) {
+      const rare = engine.world.phase >= 2 && Math.random() < 0.25;
+      const item = rare ? 'sleepless_fish' : 'river_fish';
+      engine.addItem(item, 1);
+      engine.grantSkillXp('fishing', rare ? 65 : 28);
+      engine.advanceHours(1, false);
+      soundEngine.playCoin();
+      setMsg(`Caught ${getItem(item).name}!`);
+      if (rare) engine.legacy.fishRelicFound = true;
+    } else {
+      soundEngine.playSplash();
+      setMsg('The line slipped! Cast again.');
+    }
+    setPhase('idle');
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-xs text-slate-300">{msg}</p>
+      {phase === 'bite' && (
+        <div className="relative h-7 bg-slate-950 rounded border border-slate-700 overflow-hidden">
+          <div className="absolute inset-y-0 left-[32%] right-[32%] bg-sky-500/35 border-x border-sky-400" />
+          <div className="absolute inset-y-0 w-2 bg-white" style={{ left: `calc(${barPos * 100}% - 4px)` }} />
+        </div>
+      )}
+      {phase === 'idle' && (
+        <button
+          onClick={() => {
+            soundEngine.playSplash();
+            setPhase('waiting');
+            setMsg('Watching ripples...');
+          }}
+          className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg cursor-pointer"
+        >
+          Cast Line
+        </button>
+      )}
+      {phase === 'waiting' && (
+        <div className="text-xs text-sky-300 font-mono-num">Waiting for bite...</div>
+      )}
+      {phase === 'bite' && (
+        <button
+          onClick={reelIn}
+          className="px-6 py-2.5 bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold rounded-lg cursor-pointer"
+        >
+          Reel Catch!
+        </button>
+      )}
+    </div>
+  );
+};
+
+// 4. MAGE GRIMOIRE
+const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const RUNES = ['Fire', 'Water', 'Earth', 'Air', 'Life', 'Death', 'Time'];
+  const [selected, setSelected] = useState<string[]>([]);
+  const [log, setLog] = useState('Select two runes and 1 Mana Shard to synthesize a spell.');
+
+  const toggle = (r: string) => {
+    setSelected((prev) =>
+      prev.includes(r) ? prev.filter((x) => x !== r) : prev.length < 2 ? [...prev, r] : [prev[1], r]
+    );
+  };
+
+  const synthesize = () => {
+    if (selected.length < 2 || engine.getItemCount('mana_crystal') < 1) return;
+    engine.removeItem('mana_crystal', 1);
+    const pair = [...selected].sort().join('+');
+    let spell = 'Arcane Pulse';
+    if (pair === 'Air+Fire') spell = 'Thunderbolt Arc';
+    else if (pair === 'Earth+Life') spell = 'Bastion Heal';
+    else if (pair === 'Death+Time') spell = 'Chrono Seal';
+    else if (pair === 'Fire+Water') spell = 'Boiling Mist';
+
+    if (!engine.player.discoveredSpells.includes(spell)) {
+      engine.player.discoveredSpells.push(spell);
+    }
+    engine.player.focus = Math.max(0, engine.player.focus - 12);
+    engine.grantSkillXp('arcana', 45);
+    engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
+    soundEngine.playSpell();
+    setLog(`Synthesized "${spell}"! Town wards strengthened (+5 Army Supplies).`);
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="text-xs text-slate-300">
+        Mana Shards: <span className="font-mono-num text-sky-300">{engine.getItemCount('mana_crystal')}</span> · Sanity: <span className="font-mono-num text-amber-300">{engine.player.focus}/{engine.player.maxFocus}</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {RUNES.map((r) => (
+          <button
+            key={r}
+            onClick={() => toggle(r)}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer ${
+              selected.includes(r) ? 'bg-blue-600 border-blue-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-300'
+            }`}
+          >
+            {r}
+          </button>
+        ))}
+      </div>
+      <button
+        onClick={synthesize}
+        disabled={selected.length < 2 || engine.getItemCount('mana_crystal') < 1}
+        className={`px-5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+          selected.length === 2 && engine.getItemCount('mana_crystal') >= 1
+            ? 'bg-blue-600 hover:bg-blue-500 text-white'
+            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+        }`}
+      >
+        Synthesize Spell (1 Mana Shard)
+      </button>
+      <div className="text-xs text-sky-300">{log}</div>
+      <div className="text-xs text-slate-400">
+        Known Grimoire Spells: {engine.player.discoveredSpells.join(', ')}
+      </div>
+    </div>
+  );
+};
+
+// 5. ALCHEMY LAB
+const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const brew = (outId: 'herbal_tonic' | 'plague_panacea') => {
+    if (outId === 'herbal_tonic' && engine.removeItem('wild_herb', 2)) {
+      engine.addItem('herbal_tonic', 1);
+      engine.grantSkillXp('alchemy', 30);
+      soundEngine.playSplash();
+    } else if (
+      outId === 'plague_panacea' &&
+      engine.getItemCount('wild_herb') >= 2 &&
+      engine.getItemCount('demon_ichor') >= 1
+    ) {
+      engine.removeItem('wild_herb', 2);
+      engine.removeItem('demon_ichor', 1);
+      engine.addItem('plague_panacea', 1);
+      engine.legacy.plagueCured = true;
+      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 8);
+      engine.grantSkillXp('alchemy', 70);
+      soundEngine.playLevelUp();
+    }
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-3 text-xs">
+      <p className="text-slate-300">
+        Moonleaf Herbs: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')}
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-cyan-300">Moonleaf Tonic</div>
+          <div className="text-slate-400">Requires: Moonleaf Herb x2</div>
+          <button
+            disabled={engine.getItemCount('wild_herb') < 2}
+            onClick={() => brew('herbal_tonic')}
+            className="px-4 py-1.5 rounded bg-cyan-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
+          >
+            Brew Tonic
+          </button>
+        </div>
+        <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-amber-300">Sanctified Panacea</div>
+          <div className="text-slate-400">Requires: Moonleaf x2 + Demon Essence x1</div>
+          <button
+            disabled={engine.getItemCount('wild_herb') < 2 || engine.getItemCount('demon_ichor') < 1}
+            onClick={() => brew('plague_panacea')}
+            className="px-4 py-1.5 rounded bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
+          >
+            Distill Panacea
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 6. COOKING HEARTH
+const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const cook = (id: 'hearth_stew' | 'war_feast' | 'demon_delicacy') => {
+    if (id === 'hearth_stew' && engine.getItemCount('wheat') >= 1 && engine.getItemCount('wild_herb') >= 1) {
+      engine.removeItem('wheat', 1);
+      engine.removeItem('wild_herb', 1);
+      engine.addItem('hearth_stew', 1);
+      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 3);
+      engine.grantSkillXp('cooking', 28);
+      soundEngine.playSplash();
+    } else if (id === 'war_feast' && engine.getItemCount('wheat') >= 2 && engine.getItemCount('river_fish') >= 1) {
+      engine.removeItem('wheat', 2);
+      engine.removeItem('river_fish', 1);
+      engine.addItem('war_feast', 1);
+      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
+      engine.grantSkillXp('cooking', 50);
+      soundEngine.playLevelUp();
+    } else if (id === 'demon_delicacy' && engine.getItemCount('demon_ichor') >= 1 && engine.getItemCount('wild_herb') >= 1) {
+      engine.removeItem('demon_ichor', 1);
+      engine.removeItem('wild_herb', 1);
+      engine.addItem('demon_delicacy', 1);
+      engine.grantSkillXp('cooking', 60);
+      soundEngine.playSpell();
+    }
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="text-slate-300">
+        Wheat: {engine.getItemCount('wheat')} · Perch: {engine.getItemCount('river_fish')} · Moonleaf: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-orange-300">Hearthside Stew</div>
+          <div className="text-slate-400">Wheat x1 + Moonleaf x1</div>
+          <button
+            disabled={engine.getItemCount('wheat') < 1 || engine.getItemCount('wild_herb') < 1}
+            onClick={() => cook('hearth_stew')}
+            className="px-3 py-1.5 rounded bg-pink-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          >
+            Cook Stew
+          </button>
+        </div>
+        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-rose-300">War Banquet</div>
+          <div className="text-slate-400">Wheat x2 + Perch x1</div>
+          <button
+            disabled={engine.getItemCount('wheat') < 2 || engine.getItemCount('river_fish') < 1}
+            onClick={() => cook('war_feast')}
+            className="px-3 py-1.5 rounded bg-pink-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          >
+            Cook Feast
+          </button>
+        </div>
+        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-red-400">Ember Roast</div>
+          <div className="text-slate-400">Demon Essence x1 + Herb x1</div>
+          <button
+            disabled={engine.getItemCount('demon_ichor') < 1 || engine.getItemCount('wild_herb') < 1}
+            onClick={() => cook('demon_delicacy')}
+            className="px-3 py-1.5 rounded bg-rose-700 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          >
+            Cook Roast
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 7. TAILOR LOOM
+const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const sew = (id: 'guard_uniform' | 'demon_disguise' | 'unbroken_mantle') => {
+    if (id === 'guard_uniform' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('iron_ore') >= 1) {
+      engine.removeItem('linen_cloth', 2);
+      engine.removeItem('iron_ore', 1);
+      engine.addItem('guard_uniform', 1);
+      engine.equipItem('guard_uniform');
+      engine.grantSkillXp('tailoring', 35);
+    } else if (id === 'demon_disguise' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('demon_ichor') >= 1) {
+      engine.removeItem('linen_cloth', 2);
+      engine.removeItem('demon_ichor', 1);
+      engine.addItem('demon_disguise', 1);
+      engine.equipItem('demon_disguise');
+      engine.grantSkillXp('tailoring', 50);
+    } else if (id === 'unbroken_mantle' && engine.getItemCount('linen_cloth') >= 3 && engine.getItemCount('spirit_wood') >= 1) {
+      engine.removeItem('linen_cloth', 3);
+      engine.removeItem('spirit_wood', 1);
+      engine.addItem('unbroken_mantle', 1);
+      engine.equipItem('unbroken_mantle');
+      engine.grantSkillXp('tailoring', 80);
+    }
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="text-slate-300">
+        Woven Linen: {engine.getItemCount('linen_cloth')} · Iron: {engine.getItemCount('iron_ore')} · Demon Essence: {engine.getItemCount('demon_ichor')} · Spirit Wood: {engine.getItemCount('spirit_wood')}
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-rose-300">Militia Brigandine</div>
+          <div className="text-slate-400">Linen x2 + Iron x1 (+7 DEF)</div>
+          <button
+            disabled={engine.getItemCount('linen_cloth') < 2 || engine.getItemCount('iron_ore') < 1}
+            onClick={() => sew('guard_uniform')}
+            className="px-3 py-1.5 rounded bg-purple-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          >
+            Sew & Wear
+          </button>
+        </div>
+        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-purple-300">Ashen Veil Cloak</div>
+          <div className="text-slate-400">Linen x2 + Essence x1 (Lowers Aggro)</div>
+          <button
+            disabled={engine.getItemCount('linen_cloth') < 2 || engine.getItemCount('demon_ichor') < 1}
+            onClick={() => sew('demon_disguise')}
+            className="px-3 py-1.5 rounded bg-purple-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          >
+            Sew & Wear
+          </button>
+        </div>
+        <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+          <div className="font-semibold text-amber-300">Unbroken Mantle</div>
+          <div className="text-slate-400">Linen x3 + Spirit Wood x1 (+14 DEF)</div>
+          <button
+            disabled={engine.getItemCount('linen_cloth') < 3 || engine.getItemCount('spirit_wood') < 1}
+            onClick={() => sew('unbroken_mantle')}
+            className="px-3 py-1.5 rounded bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
+          >
+            Sew & Wear
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// 8. BARD CHRONICLE STAGE
+const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const perform = () => {
+    engine.world.songsPerformed += 1;
+    engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 5);
+    engine.player.gold += 18;
+    engine.grantSkillXp('lore', 25);
+    engine.advanceHours(2, false);
+    soundEngine.playLevelUp();
+    engine.pushToast('Performed at The Cracked Cup (+18g, +5 Morale).', 'good');
+    onRefresh();
+  };
+
+  const publish = (canon: 'heroic_myth' | 'raw_truth' | 'propaganda') => {
+    engine.world.chronicleWritten = canon;
+    engine.grantSkillXp('lore', 80);
+    soundEngine.playSpell();
+    engine.pushToast(`Published Official Chronicle (${canon.replace('_', ' ')})!`, 'good');
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      <button
+        onClick={perform}
+        className="px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 text-white font-semibold cursor-pointer"
+      >
+        Perform Ballad (+18g, +5 Morale, 2h)
+      </button>
+
+      <div>
+        <div className="font-semibold text-slate-200 mb-1.5">
+          Collected Testimonies ({engine.world.testimoniesCollected.length})
+        </div>
+        {engine.world.testimoniesCollected.length === 0 ? (
+          <div className="text-slate-400">Speak with townsfolk and record their testimonies first.</div>
+        ) : (
+          <ul className="space-y-1 text-slate-300 bg-slate-900 p-3 rounded border border-slate-800">
+            {engine.world.testimoniesCollected.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="pt-2 border-t border-slate-800 space-y-2">
+        <div className="font-semibold text-amber-200">Author Official Town Canon (Persists to Future Runs)</div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => publish('heroic_myth')}
+            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 cursor-pointer"
+          >
+            Heroic Myth (+Morale)
+          </button>
+          <button
+            onClick={() => publish('raw_truth')}
+            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-sky-500/40 text-sky-200 cursor-pointer"
+          >
+            Raw Truth (+Preparation)
+          </button>
+          <button
+            onClick={() => publish('propaganda')}
+            className="px-3.5 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-rose-500/40 text-rose-200 cursor-pointer"
+          >
+            War Propaganda (+Authority)
+          </button>
+        </div>
+        {engine.world.chronicleWritten !== 'none' && (
+          <div className="text-emerald-300">Active Canon: {engine.world.chronicleWritten.replace('_', ' ')}</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// 9. NOBLE DECREE LEDGER
+const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const issueDecree = (kind: 'tax' | 'relief' | 'conscript' | 'bribe') => {
+    if (kind === 'tax') {
+      engine.player.gold += 60;
+      engine.world.villageMorale = Math.max(0, engine.world.villageMorale - 8);
+      engine.pushToast('Levied Emergency War Tax (+60g, -8 Morale).', 'warn');
+    } else if (kind === 'relief' && engine.player.gold >= 50) {
+      engine.player.gold -= 50;
+      engine.world.foodReserves = Math.min(100, engine.world.foodReserves + 12);
+      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 10);
+      engine.pushToast('Funded Granary Relief (-50g, +12 Food, +10 Morale).', 'good');
+    } else if (kind === 'conscript') {
+      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 14);
+      engine.world.foodReserves = Math.max(0, engine.world.foodReserves - 8);
+      engine.pushToast('Enlisted Farm Militia (+14 Army, -8 Food).', 'warn');
+    } else if (kind === 'bribe' && engine.player.gold >= 500) {
+      engine.player.gold -= 500;
+      engine.legacy.nobleBribedDemon = true;
+      engine.finishRun('PACT', 'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.');
+      return;
+    }
+    engine.world.decreesResolved += 1;
+    engine.grantSkillXp('politics', 35);
+    engine.advanceHours(3, false);
+    soundEngine.playUiClick();
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="text-slate-300 font-mono-num">
+        Treasury: {engine.player.gold}g · Army {engine.world.armySupplies}% · Food {engine.world.foodReserves}% · Morale {engine.world.villageMorale}%
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <button onClick={() => issueDecree('tax')} className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left cursor-pointer">
+          <div className="font-semibold text-amber-300">Levy War Tax</div>
+          <div className="text-slate-400 mt-1">+60 Gold, -8 Village Morale</div>
+        </button>
+        <button
+          disabled={engine.player.gold < 50}
+          onClick={() => issueDecree('relief')}
+          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 border border-slate-700 text-left cursor-pointer"
+        >
+          <div className="font-semibold text-emerald-300">Subsidize Granaries</div>
+          <div className="text-slate-400 mt-1">-50 Gold, +12 Food, +10 Morale</div>
+        </button>
+        <button onClick={() => issueDecree('conscript')} className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-left cursor-pointer">
+          <div className="font-semibold text-rose-300">Call Garrison Levy</div>
+          <div className="text-slate-400 mt-1">+14 Army Readiness, -8 Food</div>
+        </button>
+        <button
+          disabled={engine.player.gold < 500}
+          onClick={() => issueDecree('bribe')}
+          className="p-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 border border-purple-700/50 text-left cursor-pointer"
+        >
+          <div className="font-semibold text-purple-300">Envoy Tribute Pact (500g)</div>
+          <div className="text-slate-400 mt-1">Buy survival truce with the Demon Vanguard</div>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// 10. MERCHANT MARKET LEDGER
+const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const TRADE_IDS = ['wheat', 'iron_ore', 'coal', 'wood_common', 'wild_herb', 'linen_cloth', 'river_fish', 'mana_crystal'];
+  const mult = engine.world.marketMultiplier;
+
+  const buy = (id: string) => {
+    const price = Math.max(2, Math.round(getItem(id).basePrice * mult));
+    if (engine.player.gold >= price) {
+      engine.player.gold -= price;
+      engine.addItem(id, 1);
+      engine.grantSkillXp('commerce', 15);
+      soundEngine.playCoin();
+      onRefresh();
+    }
+  };
+
+  const sell = (id: string) => {
+    if (engine.removeItem(id, 1)) {
+      const skillBonus = 1 + engine.player.skills.commerce.level * 0.04;
+      const price = Math.max(2, Math.round(getItem(id).basePrice * mult * 0.85 * skillBonus));
+      engine.player.gold += price;
+      engine.grantSkillXp('commerce', 18);
+      soundEngine.playCoin();
+      onRefresh();
+    }
+  };
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="flex justify-between text-slate-300 font-mono-num">
+        <span>{engine.world.marketEventLabel} (Price x{mult})</span>
+        <span className="text-amber-300 font-semibold">Purse: {engine.player.gold}g</span>
+      </div>
+      <div className="divide-y divide-slate-800 border border-slate-800 rounded-lg overflow-hidden">
+        {TRADE_IDS.map((id) => {
+          const item = getItem(id);
+          const buyP = Math.max(2, Math.round(item.basePrice * mult));
+          const sellP = Math.max(2, Math.round(item.basePrice * mult * 0.85));
+          const owned = engine.getItemCount(id);
+          return (
+            <div key={id} className="flex items-center justify-between px-3 py-2 bg-slate-900/60">
+              <div>
+                <span className="font-medium text-slate-100">{item.name}</span>
+                <span className="text-slate-400 ml-2 font-mono-num">Owned: {owned}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={engine.player.gold < buyP}
+                  onClick={() => buy(id)}
+                  className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-mono-num cursor-pointer"
+                >
+                  Buy {buyP}g
+                </button>
+                <button
+                  disabled={owned < 1}
+                  onClick={() => sell(id)}
+                  className="px-2.5 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-mono-num font-semibold cursor-pointer"
+                >
+                  Sell {sellP}g
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// 11. CULTIVATOR SHRINE
+const CultivatorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const stage = engine.player.qiStage;
+  const realm =
+    stage < 3 ? 'Qi Condensation' :
+    stage < 6 ? 'Foundation Establishment' :
+    stage < 10 ? 'Golden Core' : 'Awakened Immortal';
+
+  const meditate = () => {
+    const hrs = stage < 3 ? 6 : stage < 6 ? 4 : 2;
+    engine.advanceHours(hrs, true);
+    engine.player.qiStage = Math.min(10, engine.player.qiStage + 1);
+    engine.player.maxHp += 8;
+    engine.player.hp = engine.player.maxHp;
+    engine.grantSkillXp('cultivation', 55);
+    soundEngine.playSpell();
+    engine.pushToast(`Meditated ${hrs}h. Reached Qi Stage ${engine.player.qiStage}/10!`, 'good');
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-4 text-xs">
+      <div className="p-4 rounded-lg bg-slate-900 border border-purple-700/40 space-y-2">
+        <div className="text-purple-300 font-semibold text-sm">Realm: {realm} (Stage {stage}/10)</div>
+        <p className="text-slate-300">
+          Channel stillness atop the summit. Reaching Stage 10 Awakening lets your Cultivator ascend as an immortal guardian in future runs.
+        </p>
+      </div>
+      <button
+        onClick={meditate}
+        disabled={stage >= 10}
+        className="px-6 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+      >
+        {stage >= 10 ? 'Awakening Complete' : 'Meditate & Breakthrough'}
+      </button>
+    </div>
+  );
+};
+
+// 12. ARMY SUPPLY BANNER
+const ArmySupplyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
+  const donate = (kind: 'gold' | 'food' | 'steel') => {
+    if (kind === 'gold' && engine.player.gold >= 40) {
+      engine.player.gold -= 40;
+      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 8);
+      soundEngine.playCoin();
+    } else if (kind === 'food' && engine.removeItem('wheat', 2)) {
+      engine.world.foodReserves = Math.min(100, engine.world.foodReserves + 8);
+      soundEngine.playSplash();
+    } else if (kind === 'steel' && engine.removeItem('steel_blade', 1)) {
+      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 15);
+      soundEngine.playAnvil(true);
+    }
+    onRefresh();
+  };
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="text-slate-300 font-mono-num">
+        Army Readiness: {engine.world.armySupplies}% · Food Reserves: {engine.world.foodReserves}% · Demon Threat: {engine.world.demonThreat}%
+      </div>
+      <div className="flex flex-wrap gap-2.5">
+        <button
+          disabled={engine.player.gold < 40}
+          onClick={() => donate('gold')}
+          className="px-4 py-2 rounded-lg bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
+        >
+          Donate 40g (+8% Army)
+        </button>
+        <button
+          disabled={engine.getItemCount('wheat') < 2}
+          onClick={() => donate('food')}
+          className="px-4 py-2 rounded-lg bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Supply Wheat x2 (+8% Food)
+        </button>
+        <button
+          disabled={engine.getItemCount('steel_blade') < 1}
+          onClick={() => donate('steel')}
+          className="px-4 py-2 rounded-lg bg-rose-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Arm Garrison: Steel Blade (+15% Army)
+        </button>
+      </div>
+    </div>
+  );
+};

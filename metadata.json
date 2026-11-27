@@ -1,0 +1,6 @@
+{
+  "name": "Walls of Hope: 16 Voices",
+  "description": "A cozy-dark 2D life-sim and action RPG where you live the 365-day countdown to a demon invasion across 16 interconnected professions, leaving a permanent legacy for every future run.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,485 @@
+export type ProfessionId =
+  | 'hero'
+  | 'blacksmith'
+  | 'farmer'
+  | 'mage'
+  | 'cultivator'
+  | 'merchant'
+  | 'rogue'
+  | 'alchemist'
+  | 'cook'
+  | 'tailor'
+  | 'fisher'
+  | 'lumberjack'
+  | 'miner'
+  | 'bard'
+  | 'noble'
+  | 'soldier';
+
+export type ProfessionCategory = 'Combat' | 'Gathering' | 'Crafting' | 'Power & Lore';
+
+export type ZoneId =
+  | 'plaza'
+  | 'smithy'
+  | 'farm'
+  | 'tavern'
+  | 'market'
+  | 'forest'
+  | 'mine'
+  | 'tower';
+
+export type InvasionPhase = 1 | 2 | 3 | 4;
+
+export type ScreenState =
+  | 'TITLE_MENU'
+  | 'CHARACTER_SELECT'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'RUN_SUMMARY';
+
+export type ActivePanelType =
+  | null
+  | 'NPC_DIALOG'
+  | 'SMITHY_FORGE'
+  | 'FISHING'
+  | 'MAGE_GRIMOIRE'
+  | 'ALCHEMY_LAB'
+  | 'COOKING_HEARTH'
+  | 'TAILOR_LOOM'
+  | 'BARD_CHRONICLE'
+  | 'NOBLE_DECREE'
+  | 'MERCHANT_LEDGER'
+  | 'CULTIVATOR_SHRINE'
+  | 'ARMY_SUPPLY'
+  | 'JOURNAL_MAP';
+
+export type TileKind =
+  | 'grass'
+  | 'path'
+  | 'cobble'
+  | 'wood_floor'
+  | 'stone_floor'
+  | 'water'
+  | 'deep_water'
+  | 'soil'
+  | 'wall_stone'
+  | 'wall_wood'
+  | 'roof'
+  | 'mountain'
+  | 'bridge'
+  | 'abyss_rock'
+  | 'portal';
+
+export interface PortalDef {
+  x: number;
+  y: number;
+  targetZone: ZoneId;
+  targetX: number;
+  targetY: number;
+  label: string;
+}
+
+export interface InteractiveStation {
+  id: string;
+  x: number;
+  y: number;
+  kind:
+    | 'anvil'
+    | 'furnace'
+    | 'bed'
+    | 'shipping_bin'
+    | 'well'
+    | 'bar_counter'
+    | 'bard_stage'
+    | 'hearth'
+    | 'market_ledger'
+    | 'tailor_loom'
+    | 'alchemy_bench'
+    | 'rune_altar'
+    | 'meditation_shrine'
+    | 'noble_desk'
+    | 'army_banner'
+    | 'fishing_pier'
+    | 'demon_gate'
+    | 'notice_board';
+  label: string;
+}
+
+export type AmbientObjectKind =
+  | 'street_lamp'
+  | 'swaying_tree'
+  | 'wind_chime'
+  | 'forge_brazier'
+  | 'prayer_banner'
+  | 'mana_obelisk'
+  | 'flower_patch';
+
+export interface AmbientObject {
+  id: string;
+  zone: ZoneId;
+  kind: AmbientObjectKind;
+  x: number;
+  y: number;
+  label: string;
+  lit: boolean;
+  energy: number;
+  resonanceTimer: number;
+  resonanceTone: string;
+  cooldownHours: number;
+}
+
+export interface ZoneMap {
+  id: ZoneId;
+  name: string;
+  subtitle: string;
+  width: number;
+  height: number;
+  isIndoor: boolean;
+  tiles: TileKind[][];
+  portals: PortalDef[];
+  stations: InteractiveStation[];
+}
+
+export interface ProfessionDef {
+  id: ProfessionId;
+  name: string;
+  spanishName: string;
+  category: ProfessionCategory;
+  color: string;
+  accentColor: string;
+  asciiChar: string;
+  startZone: ZoneId;
+  startX: number;
+  startY: number;
+  startingToolId: string;
+  primarySkill: SkillKey;
+  cheatSkillName: string;
+  cheatSkillDesc: string;
+  intention: string;
+  summary: string;
+  actGoals: [string, string, string];
+  legacyEffectDesc: string;
+  baseStats: {
+    maxHp: number;
+    maxStamina: number;
+    maxFocus: number; // Mana / Qi / Sanity depending on class
+    focusLabel: string;
+    str: number;
+    int: number;
+    mastery: number;
+  };
+}
+
+export type SkillKey =
+  | 'combat'
+  | 'smithing'
+  | 'farming'
+  | 'arcana'
+  | 'cultivation'
+  | 'commerce'
+  | 'stealth'
+  | 'alchemy'
+  | 'cooking'
+  | 'tailoring'
+  | 'fishing'
+  | 'woodcutting'
+  | 'mining'
+  | 'lore'
+  | 'politics';
+
+export interface SkillProgress {
+  level: number;
+  xp: number;
+  nextXp: number;
+}
+
+export interface CharacterAppearance {
+  name: string;
+  hairStyle: 'short' | 'long' | 'hood' | 'crown' | 'ponytail';
+  hairColor: string;
+  cloakColor: string;
+  skinColor: string;
+}
+
+export interface ItemStack {
+  id: string;
+  qty: number;
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  category: 'tool' | 'material' | 'crop' | 'consumable' | 'weapon' | 'outfit' | 'relic';
+  basePrice: number;
+  description: string;
+  color: string;
+  healHp?: number;
+  healStamina?: number;
+  attackBonus?: number;
+  defenseBonus?: number;
+  corruption?: number;
+  buffText?: string;
+}
+
+export interface DestructibleNode {
+  id: string;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  kind:
+    | 'tree_young'
+    | 'tree_mature'
+    | 'tree_ancient'
+    | 'ore_iron'
+    | 'ore_coal'
+    | 'ore_abyssal'
+    | 'herb_wild'
+    | 'crystal_mana'
+    | 'barricade'
+    | 'crate';
+  hp: number;
+  maxHp: number;
+  sweetSpotAngle: number; // 0..1 normalized progress or directional sweet spot
+  respawnDay: number; // 0 if alive, >0 day to respawn, -1 if permanent
+  hitFlash: number;
+}
+
+export interface CropPlot {
+  id: string;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  cropType: null | 'wheat' | 'carrot' | 'potato' | 'demon_root';
+  stage: number; // 0..3
+  daysGrown: number;
+  daysRequired: number;
+  wateredToday: boolean;
+}
+
+export interface NPCScheduleEntry {
+  startHour: number;
+  endHour: number;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  activity: string;
+}
+
+export interface NPCDef {
+  id: string;
+  name: string;
+  role: string;
+  color: string;
+  hairColor: string;
+  secret: string;
+  testimony: string;
+  schedule: NPCScheduleEntry[];
+  dialogsByPhase: Record<InvasionPhase, string[]>;
+  questTitle: string;
+  questItemRequired: string;
+  questRewardGold: number;
+}
+
+export interface NPCRuntimeState {
+  id: string;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  facing: 'down' | 'up' | 'left' | 'right';
+  walkFrame: number;
+  talkCount: number;
+  trust: number; // 0..100
+  respect: number; // 0..100
+  status: 'alive' | 'enlisted' | 'sick' | 'dead';
+  questCompleted: boolean;
+  secretDiscovered: boolean;
+  testimonyCollected: boolean;
+  currentActivity: string;
+  speechBubble: string;
+  speechTimer: number;
+}
+
+export interface EnemyEntity {
+  id: string;
+  zone: ZoneId;
+  kind: 'imp' | 'shadow_stalker' | 'corrupted_ent' | 'abyss_golem' | 'demon_vanguard' | 'demon_king';
+  name: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  speed: number;
+  color: string;
+  state: 'patrol' | 'chase' | 'windup' | 'recover';
+  stateTimer: number;
+  hitFlash: number;
+  attackAngle: number;
+}
+
+export interface FloatingText {
+  id: number;
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface ProjectileEntity {
+  id: number;
+  zone: ZoneId;
+  kind: 'arcane_bolt' | 'qi_crescent' | 'alchemy_flask' | 'throwing_knife' | 'sonic_note';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface LegacyProfessionRecord {
+  professionId: ProfessionId;
+  characterName: string;
+  completedDay: number;
+  endingTitle: string;
+  summary: string;
+}
+
+export interface LegacyData {
+  runsCompleted: number;
+  completedProfessions: ProfessionId[];
+  records: LegacyProfessionRecord[];
+  forgedWeaponId: string | null; // e.g., 'ultima_esperanza' | 'broken_sword' | 'demon_slayer'
+  forgedWeaponQuality: number; // 0..100
+  foodReserves: number; // 0..100
+  armyReadiness: number; // 0..100
+  villageMorale: number; // 0..100
+  officialChronicle: 'none' | 'heroic_myth' | 'raw_truth' | 'propaganda';
+  cultivatorAwakened: boolean;
+  cultivatorName: string | null;
+  heroFellEarly: boolean;
+  plagueCured: boolean;
+  secretsUnlocked: string[];
+  nobleBribedDemon: boolean;
+  fishRelicFound: boolean;
+  forestPactMade: boolean;
+  abyssSealed: boolean;
+  soldierTrainedRecruits: boolean;
+  demonKingDefeated: boolean;
+}
+
+export interface PlayerRuntimeState {
+  appearance: CharacterAppearance;
+  professionId: ProfessionId;
+  zone: ZoneId;
+  x: number;
+  y: number;
+  facing: 'down' | 'up' | 'left' | 'right';
+  walkFrame: number;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  maxStamina: number;
+  focus: number;
+  maxFocus: number;
+  gold: number;
+  trauma: number; // Soldier & dark events
+  qiStage: number; // 0..10 Cultivator
+  equippedWeaponId: string;
+  equippedOutfitId: string;
+  inventory: ItemStack[];
+  skills: Record<SkillKey, SkillProgress>;
+  discoveredSpells: string[];
+  activeBuff: { name: string; attackBonus: number; defenseBonus: number; hoursLeft: number } | null;
+  cheatCooldownHours: number;
+  attackSwingTimer: number;
+  attackAngle: number;
+  invulnTimer: number;
+  hitFlash: number;
+  isStealthed: boolean;
+  asciiVision: boolean;
+}
+
+export interface WorldRuntimeState {
+  day: number; // 1..365
+  hour: number; // 0..23
+  minute: number; // 0..59
+  phase: InvasionPhase;
+  armySupplies: number; // 0..100
+  villageMorale: number; // 0..100
+  foodReserves: number; // 0..100
+  demonThreat: number; // 0..100
+  marketMultiplier: number;
+  marketEventLabel: string;
+  discoveredZones: ZoneId[];
+  testimoniesCollected: string[];
+  secretsFound: string[];
+  decreesResolved: number;
+  patientsHealed: number;
+  songsPerformed: number;
+  chronicleWritten: 'none' | 'heroic_myth' | 'raw_truth' | 'propaganda';
+  demonKingDefeated: boolean;
+  runEnded: boolean;
+  endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
+  endingReason: string;
+}
+
+export interface HUDSnapshot {
+  day: number;
+  hour: number;
+  minute: number;
+  phase: InvasionPhase;
+  phaseName: string;
+  zone: ZoneId;
+  zoneName: string;
+  profession: ProfessionDef;
+  appearance: CharacterAppearance;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  maxStamina: number;
+  focus: number;
+  maxFocus: number;
+  gold: number;
+  armySupplies: number;
+  villageMorale: number;
+  foodReserves: number;
+  demonThreat: number;
+  equippedWeaponName: string;
+  equippedOutfitName: string;
+  activeBuffName: string | null;
+  cheatReady: boolean;
+  asciiVision: boolean;
+  isStealthed: boolean;
+  qiStage: number;
+  trauma: number;
+  primarySkillLevel: number;
+  primarySkillXp: number;
+  primarySkillNextXp: number;
+  nearbyPrompt: string | null;
+  toasts: { id: number; text: string; tone: 'info' | 'warn' | 'good' | 'danger' }[];
+  inventory: ItemStack[];
+  skills: Record<SkillKey, SkillProgress>;
+  discoveredZones: ZoneId[];
+  legacyActiveNotes: string[];
+}
