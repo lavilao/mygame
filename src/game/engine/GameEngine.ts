@@ -6,7 +6,13 @@ import {
   createInitialDestructibles,
   WORLD_MAPS,
 } from '../data/maps';
-import { createInitialNPCRuntimeStates, getNPCDef, NPCS } from '../data/npcs';
+import {
+  createInitialNPCRuntimeStates,
+  getNPCDef,
+  isOpportunityMatch,
+  NPCS,
+  resolveNPCScheduleEntry,
+} from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import { isWeaknessHit } from '../data/bestiary';
 import { getTownEventForDay } from '../data/calendarEvents';
@@ -32,6 +38,8 @@ import {
   HUDSnapshot,
   InvasionPhase,
   LegacyData,
+  NPCHudSummary,
+  NPCOpportunityDef,
   NPCRuntimeState,
   Particle,
   PlayerRuntimeState,
@@ -123,6 +131,7 @@ export class GameEngine {
   private readonly comboMaxTimer = 5.5;
   private encounteredInSession = new Set<string>();
   private legacyBonuses = computeAggregateLegacyBonuses(loadLegacy());
+  private npcPathCache = new Map<string, { sig: string; steps: Array<{ x: number; y: number }> }>();
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
@@ -281,6 +290,7 @@ export class GameEngine {
       demonsSlainThisRun: 0,
       acceptedTaskIds: [],
       completedTaskIds: [],
+      claimedOpportunityKeys: [],
       eventResolvedDay: 0,
       incursionEnemiesRemaining: 0,
       runEnded: false,
@@ -288,6 +298,7 @@ export class GameEngine {
       endingReason: '',
     };
 
+    this.npcPathCache.clear();
     this.npcs = createInitialNPCRuntimeStates();
     this.syncNPCSchedules(true);
     this.destructibles = createInitialDestructibles();
@@ -345,12 +356,18 @@ export class GameEngine {
       }
       if (!Array.isArray(this.world.acceptedTaskIds)) this.world.acceptedTaskIds = [];
       if (!Array.isArray(this.world.completedTaskIds)) this.world.completedTaskIds = [];
+      if (!Array.isArray(this.world.claimedOpportunityKeys)) this.world.claimedOpportunityKeys = [];
       if (typeof this.world.demonsSlainThisRun !== 'number') this.world.demonsSlainThisRun = 0;
       if (typeof this.world.eventResolvedDay !== 'number') this.world.eventResolvedDay = 0;
       if (typeof this.world.incursionEnemiesRemaining !== 'number') {
         this.world.incursionEnemiesRemaining = 0;
       }
-      this.npcs = saved.npcs;
+      this.npcPathCache.clear();
+      this.npcs = (saved.npcs || []).map((n: NPCRuntimeState) => ({
+        ...n,
+        targetZone: n.targetZone || n.zone,
+      }));
+      this.syncNPCSchedules(true);
       this.destructibles = saved.destructibles;
       this.crops = saved.crops;
       this.ambientObjects = saved.ambientObjects || createInitialAmbientObjects();
@@ -630,21 +647,8 @@ export class GameEngine {
     const targetWeatherIntensity = this.getTargetWeatherIntensity();
     this.world.weatherIntensity += (targetWeatherIntensity - this.world.weatherIntensity) * Math.min(1, dt * 1.4);
 
-    // 4. NPC movement toward scheduled spots
-    for (const npc of this.npcs) {
-      if (npc.speechTimer > 0) npc.speechTimer -= dt;
-      if (npc.zone !== this.player.zone || npc.status === 'dead') continue;
-      const dx = npc.targetX - npc.x;
-      const dy = npc.targetY - npc.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 0.15) {
-        const spd = 2.0 * dt;
-        npc.x += (dx / dist) * Math.min(spd, dist);
-        npc.y += (dy / dist) * Math.min(spd, dist);
-        npc.walkFrame += dt * 10;
-        npc.facing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
-      }
-    }
+    // 4. Dynamic NPC movement & multi-zone portal commuting
+    this.updateNPCMovement(dt);
 
     // 5. Enemies (in current zone)
     this.updateEnemies(dt);
@@ -920,7 +924,16 @@ export class GameEngine {
     for (const npc of this.npcs) {
       if (npc.zone === this.player.zone && npc.status !== 'dead') {
         if (Math.hypot(npc.x - px, npc.y - py) < 1.8) {
-          return `[Space/E] Talk to ${getNPCDef(npc.id).name}`;
+          const def = getNPCDef(npc.id);
+          const readyTasks = this.getNPCReadyTasks(npc.id).length;
+          const opp = this.getNPCOpportunity(npc.id);
+          if (readyTasks > 0 || (!npc.questCompleted && this.getItemCount(def.questItemRequired) > 0)) {
+            return `[Space/E] Talk to ${def.name} · Contract Ready!`;
+          }
+          if (opp.opportunity && opp.isMatch && !opp.claimed) {
+            return `[Space/E] Talk to ${def.name} · ${opp.opportunity.title}`;
+          }
+          return `[Space/E] Talk to ${def.name}`;
         }
       }
     }
@@ -1681,12 +1694,17 @@ export class GameEngine {
       this.pushToast(msg, this.world.weather === 'ash_fall' ? 'warn' : 'info');
     }
 
-    this.syncNPCSchedules(false);
+    this.syncNPCSchedules(hours >= 2);
     this.emitHud();
   }
 
   private onNewDay() {
     this.world.day += 1;
+    // Prune previous days' opportunity claim keys cleanly
+    const prefix = `${this.world.day}_`;
+    this.world.claimedOpportunityKeys = this.world.claimedOpportunityKeys.filter((k) =>
+      k.startsWith(prefix)
+    );
 
     // Grow watered crops
     for (const plot of this.crops) {
@@ -1969,7 +1987,7 @@ export class GameEngine {
     this.emitHud();
   }
 
-  public completeTask(taskId: string): boolean {
+  public completeTask(taskId: string, inPersonNpcId?: string): boolean {
     const task = TASK_BOARD_QUESTS.find((t) => t.id === taskId);
     if (!task || this.world.completedTaskIds.includes(taskId)) return false;
     if (this.world.phase < task.minPhase || !this.isTaskRequirementMet(task)) return false;
@@ -1983,7 +2001,11 @@ export class GameEngine {
     this.world.completedTaskIds.push(taskId);
     this.world.acceptedTaskIds = this.world.acceptedTaskIds.filter((id) => id !== taskId);
 
-    if (task.rewardGold > 0) this.player.gold += task.rewardGold;
+    const isInPerson = inPersonNpcId !== undefined && inPersonNpcId === task.issuerNpcId;
+    const bonusGold = isInPerson && task.rewardGold > 0 ? Math.max(10, Math.round(task.rewardGold * 0.2)) : 0;
+    const totalGold = task.rewardGold + bonusGold;
+    if (totalGold > 0) this.player.gold += totalGold;
+
     if (task.rewardItems) {
       for (const st of task.rewardItems) {
         this.addItem(st.id, st.qty);
@@ -2009,12 +2031,118 @@ export class GameEngine {
 
     const issuer = this.npcs.find((n) => n.id === task.issuerNpcId);
     if (issuer) {
-      issuer.trust = Math.min(100, issuer.trust + 12);
-      issuer.respect = Math.min(100, issuer.respect + 10);
+      issuer.trust = Math.min(100, issuer.trust + 12 + (isInPerson ? 5 : 0));
+      issuer.respect = Math.min(100, issuer.respect + 10 + (isInPerson ? 5 : 0));
     }
 
     soundEngine.playLevelUp();
-    this.pushToast(`Task Completed: "${task.title}"! Rewards granted.`, 'good');
+    this.pushToast(
+      isInPerson
+        ? `Handed "${task.title}" directly to ${getNPCDef(task.issuerNpcId).name}! (+${bonusGold}g In-Person Bonus)`
+        : `Task Completed: "${task.title}"! Rewards granted.`,
+      'good'
+    );
+    this.saveActiveRun();
+    this.emitHud();
+    return true;
+  }
+
+  public getNPCReadyTasks(npcId: string): TaskBoardQuest[] {
+    const pid = this.player.professionId;
+    return TASK_BOARD_QUESTS.filter(
+      (q) =>
+        q.issuerNpcId === npcId &&
+        (q.professionId === pid || q.professionId === 'any') &&
+        this.world.phase >= q.minPhase &&
+        this.isTaskRequirementMet(q)
+    );
+  }
+
+  public getNPCOpportunity(npcId: string): {
+    opportunity: NPCOpportunityDef | null;
+    isMatch: boolean;
+    claimed: boolean;
+    sourceLabel: string;
+  } {
+    const ev = this.getCurrentTownEvent();
+    const res = resolveNPCScheduleEntry(
+      npcId,
+      this.world.hour,
+      this.world.phase,
+      this.world.weather,
+      ev.type,
+      this.world.incursionEnemiesRemaining > 0
+    );
+    const opp = res.entry.opportunity || null;
+    if (!opp) {
+      return { opportunity: null, isMatch: false, claimed: false, sourceLabel: res.sourceLabel };
+    }
+    const key = `${this.world.day}_${opp.id}`;
+    return {
+      opportunity: opp,
+      isMatch: isOpportunityMatch(opp, this.player.professionId),
+      claimed: this.world.claimedOpportunityKeys.includes(key),
+      sourceLabel: res.sourceLabel,
+    };
+  }
+
+  public claimNPCOpportunity(npcId: string): boolean {
+    const npc = this.npcs.find((n) => n.id === npcId);
+    const { opportunity, claimed } = this.getNPCOpportunity(npcId);
+    if (!npc || !opportunity || claimed) return false;
+
+    const key = `${this.world.day}_${opportunity.id}`;
+    this.world.claimedOpportunityKeys.push(key);
+
+    if (opportunity.rewardGold) {
+      this.player.gold += opportunity.rewardGold;
+      soundEngine.playCoin();
+    }
+    if (opportunity.rewardItems) {
+      for (const st of opportunity.rewardItems) {
+        this.addItem(st.id, st.qty);
+      }
+    }
+    if (opportunity.rewardBuff) {
+      this.player.activeBuff = { ...opportunity.rewardBuff };
+    }
+    if (opportunity.rewardSkillXp) {
+      this.grantSkillXp(opportunity.rewardSkillXp.skill, opportunity.rewardSkillXp.amount);
+    }
+    if (opportunity.rewardTownStats) {
+      if (opportunity.rewardTownStats.army) {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + opportunity.rewardTownStats.army);
+      }
+      if (opportunity.rewardTownStats.morale) {
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + opportunity.rewardTownStats.morale);
+      }
+      if (opportunity.rewardTownStats.food) {
+        this.world.foodReserves = Math.min(100, this.world.foodReserves + opportunity.rewardTownStats.food);
+      }
+    }
+    if (opportunity.rewardHeal) {
+      if (opportunity.rewardHeal.hp) {
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + opportunity.rewardHeal.hp);
+      }
+      if (opportunity.rewardHeal.stamina) {
+        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + opportunity.rewardHeal.stamina);
+      }
+      if (opportunity.rewardHeal.focus) {
+        this.player.focus = Math.min(this.player.maxFocus, this.player.focus + opportunity.rewardHeal.focus);
+      }
+    }
+    if (opportunity.rewardQiStage && this.player.professionId === 'cultivator') {
+      this.player.qiStage = Math.min(10, this.player.qiStage + opportunity.rewardQiStage);
+    }
+
+    npc.trust = Math.min(100, npc.trust + 6);
+    npc.respect = Math.min(100, npc.respect + 5);
+    npc.speechBubble = opportunity.title;
+    npc.speechTimer = 3.5;
+
+    soundEngine.playLevelUp();
+    this.spawnParticles(npc.x * TILE_SIZE + 21, npc.y * TILE_SIZE + 21, getNPCDef(npcId).color, 12);
+    this.pushToast(`${getNPCDef(npcId).name} · ${opportunity.title}: ${opportunity.rewardSummary}`, 'good');
     this.saveActiveRun();
     this.emitHud();
     return true;
@@ -2034,21 +2162,197 @@ export class GameEngine {
   }
 
   private syncNPCSchedules(instant: boolean) {
+    const ev = this.getCurrentTownEvent();
+    const incursionActive = this.world.incursionEnemiesRemaining > 0;
+
     for (const npc of this.npcs) {
       if (npc.status === 'dead') continue;
-      const def = getNPCDef(npc.id);
-      const entry =
-        def.schedule.find((s) => this.world.hour >= s.startHour && this.world.hour < s.endHour) ||
-        def.schedule[0];
-      if (!entry) continue;
-      if (npc.zone !== entry.zone || instant) {
-        npc.zone = entry.zone;
-        npc.x = entry.x;
-        npc.y = entry.y;
-      }
+      const { entry } = resolveNPCScheduleEntry(
+        npc.id,
+        this.world.hour,
+        this.world.phase,
+        this.world.weather,
+        ev.type,
+        incursionActive
+      );
+
+      const changedZone = npc.targetZone !== entry.zone;
+      const changedSpot = Math.hypot(npc.targetX - entry.x, npc.targetY - entry.y) > 1.2;
+
+      npc.targetZone = entry.zone;
       npc.targetX = entry.x;
       npc.targetY = entry.y;
       npc.currentActivity = entry.activity;
+
+      if (instant) {
+        npc.zone = entry.zone;
+        npc.x = entry.x;
+        npc.y = entry.y;
+        this.npcPathCache.delete(npc.id);
+      } else if (changedZone || changedSpot) {
+        this.npcPathCache.delete(npc.id);
+        if (npc.zone === this.player.zone && !npc.speechBubble) {
+          npc.speechBubble = changedZone
+            ? `Heading to ${WORLD_MAPS[entry.zone].name}`
+            : entry.activity.slice(0, 30);
+          npc.speechTimer = 3.2;
+        }
+      }
+    }
+  }
+
+  private getPortalHop(fromZone: ZoneId, toZone: ZoneId) {
+    if (fromZone === toZone) return null;
+    const nextHop: ZoneId = fromZone === 'plaza' ? toZone : 'plaza';
+    const map = WORLD_MAPS[fromZone];
+    return map.portals.find((p) => p.targetZone === nextHop) || map.portals[0] || null;
+  }
+
+  private computeGridPath(zone: ZoneId, startX: number, startY: number, goalX: number, goalY: number): Array<{ x: number; y: number }> {
+    const map = WORLD_MAPS[zone];
+    const sx = Math.max(0, Math.min(map.width - 1, Math.round(startX)));
+    const sy = Math.max(0, Math.min(map.height - 1, Math.round(startY)));
+    const gx = Math.max(0, Math.min(map.width - 1, Math.round(goalX)));
+    const gy = Math.max(0, Math.min(map.height - 1, Math.round(goalY)));
+
+    if (sx === gx && sy === gy) return [{ x: gx, y: gy }];
+
+    const isTileOpen = (col: number, row: number) => {
+      if (col < 0 || col >= map.width || row < 0 || row >= map.height) return false;
+      if (col === gx && row === gy) return true;
+      if (col === sx && row === sy) return true;
+      const t = map.tiles[row][col];
+      return (
+        t !== 'wall_stone' &&
+        t !== 'wall_wood' &&
+        t !== 'roof' &&
+        t !== 'water' &&
+        t !== 'deep_water' &&
+        t !== 'mountain'
+      );
+    };
+
+    const total = map.width * map.height;
+    const visited = new Uint8Array(total);
+    const parent = new Int32Array(total).fill(-1);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+
+    const startIdx = sy * map.width + sx;
+    const goalIdx = gy * map.width + gx;
+    visited[startIdx] = 1;
+    queue[tail++] = startIdx;
+
+    const dirs = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    let found = false;
+
+    while (head < tail) {
+      const cur = queue[head++];
+      if (cur === goalIdx) {
+        found = true;
+        break;
+      }
+      const cx = cur % map.width;
+      const cy = Math.floor(cur / map.width);
+      for (const [dx, dy] of dirs) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (!isTileOpen(nx, ny)) continue;
+        const nIdx = ny * map.width + nx;
+        if (visited[nIdx]) continue;
+        visited[nIdx] = 1;
+        parent[nIdx] = cur;
+        queue[tail++] = nIdx;
+      }
+    }
+
+    if (!found) return [{ x: gx, y: gy }];
+
+    const path: Array<{ x: number; y: number }> = [];
+    let trace = goalIdx;
+    while (trace !== -1 && trace !== startIdx) {
+      path.push({ x: trace % map.width, y: Math.floor(trace / map.width) });
+      trace = parent[trace];
+    }
+    path.reverse();
+    return path.length > 0 ? path : [{ x: gx, y: gy }];
+  }
+
+  private updateNPCMovement(dt: number) {
+    const moveSpeed = 2.45;
+    for (const npc of this.npcs) {
+      if (npc.speechTimer > 0) npc.speechTimer = Math.max(0, npc.speechTimer - dt);
+      if (npc.status === 'dead') continue;
+
+      let destX = npc.targetX;
+      let destY = npc.targetY;
+      let hopPortal: ReturnType<GameEngine['getPortalHop']> = null;
+
+      if (npc.zone !== npc.targetZone) {
+        hopPortal = this.getPortalHop(npc.zone, npc.targetZone);
+        if (hopPortal) {
+          destX = hopPortal.x;
+          destY = hopPortal.y;
+        } else {
+          npc.zone = npc.targetZone;
+          npc.x = npc.targetX;
+          npc.y = npc.targetY;
+          this.npcPathCache.delete(npc.id);
+          continue;
+        }
+      }
+
+      const distToFinal = Math.hypot(destX - npc.x, destY - npc.y);
+      if (distToFinal <= 0.2) {
+        if (hopPortal) {
+          npc.zone = hopPortal.targetZone;
+          npc.x = hopPortal.targetX;
+          npc.y = hopPortal.targetY;
+          this.npcPathCache.delete(npc.id);
+          if (npc.zone === this.player.zone && !npc.speechBubble) {
+            npc.speechBubble =
+              npc.zone === npc.targetZone ? npc.currentActivity.slice(0, 30) : 'Passing through Plaza';
+            npc.speechTimer = 2.8;
+          }
+        }
+        continue;
+      }
+
+      const sig = `${npc.zone}:${Math.round(destX)}:${Math.round(destY)}`;
+      let cached = this.npcPathCache.get(npc.id);
+      if (!cached || cached.sig !== sig || cached.steps.length === 0) {
+        cached = {
+          sig,
+          steps: this.computeGridPath(npc.zone, npc.x, npc.y, destX, destY),
+        };
+        this.npcPathCache.set(npc.id, cached);
+      }
+
+      const nextNode = cached.steps[0];
+      const wx = nextNode ? nextNode.x : destX;
+      const wy = nextNode ? nextNode.y : destY;
+      const dx = wx - npc.x;
+      const dy = wy - npc.y;
+      const stepDist = Math.hypot(dx, dy);
+
+      if (stepDist <= 0.14) {
+        npc.x = wx;
+        npc.y = wy;
+        cached.steps.shift();
+      } else {
+        const move = Math.min(stepDist, moveSpeed * dt);
+        npc.x += (dx / stepDist) * move;
+        npc.y += (dy / stepDist) * move;
+        npc.walkFrame += dt * 10;
+        npc.facing =
+          Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+      }
     }
   }
 
@@ -2562,6 +2866,7 @@ export class GameEngine {
         this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
         this.addItem(this.world.phase >= 3 ? 'abyssal_ore' : 'spirit_wood', 1);
         soundEngine.playLevelUp();
+        this.syncNPCSchedules(false);
         this.pushToast('Demon Incursion Repelled! (+45g, +8 Army, +6 Morale, Rare Catalyst)', 'good');
       } else {
         this.pushToast(`Raider defeated! ${aliveRaiders} incursion fiends left.`, 'warn');
@@ -3073,6 +3378,34 @@ export class GameEngine {
       acceptedTaskCount: this.world.acceptedTaskIds.length,
       demonsSlainThisRun: this.world.demonsSlainThisRun,
       runsCompleted: this.legacy.runsCompleted,
+      npcSummaries: this.getNPCSummaries(),
+    });
+  }
+
+  public getNPCSummaries(): NPCHudSummary[] {
+    return this.npcs.map((npc) => {
+      const def = getNPCDef(npc.id);
+      const { opportunity, isMatch, claimed } = this.getNPCOpportunity(npc.id);
+      const isCommuting =
+        npc.zone !== npc.targetZone || Math.hypot(npc.targetX - npc.x, npc.targetY - npc.y) > 0.35;
+      const baseQuestReady = !npc.questCompleted && this.getItemCount(def.questItemRequired) > 0 ? 1 : 0;
+      const readyTasks = this.getNPCReadyTasks(npc.id).length + baseQuestReady;
+
+      return {
+        id: npc.id,
+        name: def.name,
+        role: def.role,
+        color: def.color,
+        zone: npc.zone,
+        targetZone: npc.targetZone,
+        zoneName: WORLD_MAPS[npc.zone].name,
+        activity: npc.currentActivity,
+        isMoving: isCommuting,
+        hasOpportunityForPlayer: Boolean(opportunity && isMatch && !claimed),
+        opportunityTitle: opportunity ? opportunity.title : null,
+        opportunityClaimed: claimed,
+        readyTaskCount: readyTasks,
+      };
     });
   }
 }

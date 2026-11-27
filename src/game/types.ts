@@ -292,6 +292,22 @@ export interface CropPlot {
   wateredToday: boolean;
 }
 
+export interface NPCOpportunityDef {
+  id: string;
+  title: string;
+  description: string;
+  professions: ProfessionId[] | 'all';
+  actionLabel: string;
+  rewardSummary: string;
+  rewardGold?: number;
+  rewardItems?: Array<{ id: string; qty: number }>;
+  rewardBuff?: { name: string; attackBonus: number; defenseBonus: number; hoursLeft: number };
+  rewardSkillXp?: { skill: SkillKey; amount: number };
+  rewardTownStats?: { army?: number; morale?: number; food?: number };
+  rewardHeal?: { hp?: number; stamina?: number; focus?: number };
+  rewardQiStage?: number;
+}
+
 export interface NPCScheduleEntry {
   startHour: number;
   endHour: number;
@@ -299,6 +315,7 @@ export interface NPCScheduleEntry {
   x: number;
   y: number;
   activity: string;
+  opportunity?: NPCOpportunityDef;
 }
 
 export interface NPCDef {
@@ -310,6 +327,7 @@ export interface NPCDef {
   secret: string;
   testimony: string;
   schedule: NPCScheduleEntry[];
+  calendarSchedules?: Partial<Record<TownEventType, NPCScheduleEntry[]>>;
   dialogsByPhase: Record<InvasionPhase, string[]>;
   questTitle: string;
   questItemRequired: string;
@@ -319,6 +337,7 @@ export interface NPCDef {
 export interface NPCRuntimeState {
   id: string;
   zone: ZoneId;
+  targetZone: ZoneId;
   x: number;
   y: number;
   targetX: number;
@@ -520,11 +539,28 @@ export interface WorldRuntimeState {
   demonsSlainThisRun: number;
   acceptedTaskIds: string[];
   completedTaskIds: string[];
+  claimedOpportunityKeys: string[];
   eventResolvedDay: number;
   incursionEnemiesRemaining: number;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
+}
+
+export interface NPCHudSummary {
+  id: string;
+  name: string;
+  role: string;
+  color: string;
+  zone: ZoneId;
+  targetZone: ZoneId;
+  zoneName: string;
+  activity: string;
+  isMoving: boolean;
+  hasOpportunityForPlayer: boolean;
+  opportunityTitle: string | null;
+  opportunityClaimed: boolean;
+  readyTaskCount: number;
 }
 
 export interface HUDSnapshot {
@@ -583,4 +619,5 @@ export interface HUDSnapshot {
   acceptedTaskCount: number;
   demonsSlainThisRun: number;
   runsCompleted: number;
+  npcSummaries: NPCHudSummary[];
 }

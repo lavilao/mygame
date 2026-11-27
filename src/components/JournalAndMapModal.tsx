@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Lock, Award } from 'lucide-react';
+import { X, Lock, Award, Clock } from 'lucide-react';
 import { WORLD_MAPS } from '../game/data/maps';
 import { BESTIARY_DEFS, BestiaryDef } from '../game/data/bestiary';
 import { getItem } from '../game/data/itemsAndRecipes';
+import { getEffectiveNPCScheduleForDay } from '../game/data/npcs';
 import { PROFESSIONS } from '../game/data/professions';
 import { computeAggregateLegacyBonuses, evaluateAllLegacyPerks } from '../game/data/legacyPerks';
 import { getSkillRankInfo } from '../game/systems/ranks';
@@ -84,8 +85,9 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
   engine,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'map' | 'bestiary' | 'skills' | 'bag' | 'legacy'>('map');
+  const [tab, setTab] = useState<'map' | 'villagers' | 'bestiary' | 'skills' | 'bag' | 'legacy'>('map');
   const [selectedMonster, setSelectedMonster] = useState<BestiaryDef['kind']>('imp');
+  const [selectedNpcId, setSelectedNpcId] = useState<string>(hud.npcSummaries[0]?.id || 'bob');
 
   const discoveredCount = BESTIARY_DEFS.filter(
     (b) => (hud.bestiary?.[b.kind]?.encountered || 0) > 0
@@ -125,6 +127,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
           <div className="flex items-center gap-1.5 overflow-x-auto">
             {([
               { id: 'map', label: 'World Map' },
+              { id: 'villagers', label: 'Villagers' },
               { id: 'bestiary', label: `Bestiary (${discoveredCount}/${BESTIARY_DEFS.length})` },
               { id: 'skills', label: 'Life Ranks' },
               { id: 'bag', label: 'Inventory' },
@@ -165,6 +168,8 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                   (z) => {
                     const map = WORLD_MAPS[z];
                     const current = hud.zone === z;
+                    const zoneNpcs = (hud.npcSummaries || []).filter((n) => n.zone === z);
+                    const hasZoneOpportunity = zoneNpcs.some((n) => n.hasOpportunityForPlayer || n.readyTaskCount > 0);
                     return (
                       <button
                         key={z}
@@ -172,7 +177,9 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                         className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer ${
                           current
                             ? 'bg-amber-950/35 border-amber-500'
-                            : 'bg-slate-900 hover:bg-slate-800 border-slate-800'
+                            : hasZoneOpportunity
+                              ? 'bg-[#101c19] hover:bg-slate-800 border-emerald-700/50'
+                              : 'bg-slate-900 hover:bg-slate-800 border-slate-800'
                         }`}
                       >
                         <div className="text-[11px] text-slate-400">{ZONE_FAST_TRAVEL[z].gridArea}</div>
@@ -180,6 +187,11 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                           {map.name} {current ? '(Here)' : ''}
                         </div>
                         <div className="text-xs text-slate-400 mt-1">{map.subtitle}</div>
+                        {zoneNpcs.length > 0 && (
+                          <div className="text-[11px] text-amber-200/90 mt-2 truncate">
+                            Here now: {zoneNpcs.map((n) => n.name).join(' · ')}
+                          </div>
+                        )}
                       </button>
                     );
                   }
@@ -198,6 +210,128 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
               </div>
             </div>
           )}
+
+          {tab === 'villagers' && (() => {
+            const npcs = hud.npcSummaries || [];
+            const activeNpc = npcs.find((n) => n.id === selectedNpcId) || npcs[0];
+            const todaySched = activeNpc
+              ? getEffectiveNPCScheduleForDay(
+                  activeNpc.id,
+                  hud.activeEvent.type,
+                  hud.incursionRemaining > 0
+                )
+              : null;
+
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+                <div className="md:col-span-5 space-y-2">
+                  <div className="text-xs text-slate-400 pb-1">
+                    Villagers commute along roads based on time of day, weather, and Town Events. Intercept them for class windows or +20% task bonuses.
+                  </div>
+                  {npcs.map((n) => {
+                    const selected = activeNpc?.id === n.id;
+                    return (
+                      <button
+                        key={n.id}
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSelectedNpcId(n.id);
+                        }}
+                        className={`w-full p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-slate-800 border-amber-500/80'
+                            : 'bg-slate-900/80 hover:bg-slate-800/70 border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-100">{n.name}</span>
+                          <span className="font-mono tabular-nums text-[11px] text-amber-300">
+                            {n.zoneName}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                          {n.isMoving ? `Walking toward ${WORLD_MAPS[n.targetZone].name}` : n.activity}
+                        </div>
+                        {(n.hasOpportunityForPlayer || n.readyTaskCount > 0) && (
+                          <div className="text-[11px] font-medium text-emerald-300 mt-1">
+                            {n.readyTaskCount > 0
+                              ? `${n.readyTaskCount} Ready Contract${n.readyTaskCount > 1 ? 's' : ''}`
+                              : `Window Open: ${n.opportunityTitle}`}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeNpc && todaySched && (
+                  <div className="md:col-span-7 bg-[#0d1118] border border-slate-800 rounded-lg p-5 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                      <div>
+                        <div className="text-xs text-slate-400">
+                          {activeNpc.role} · {todaySched.label}
+                        </div>
+                        <h3 className="font-display text-xl font-bold text-white mt-0.5">
+                          {activeNpc.name}
+                        </h3>
+                        <div className="text-xs text-amber-200 mt-1">
+                          Currently in {activeNpc.zoneName} · {activeNpc.activity}
+                        </div>
+                        {activeNpc.isMoving && (
+                          <div className="text-[11px] text-sky-300 mt-0.5">
+                            En route to {WORLD_MAPS[activeNpc.targetZone].name}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => handleTravel(activeNpc.zone)}
+                        className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        Go to {activeNpc.zoneName}
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-center gap-1.5 font-semibold text-sky-300">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Today’s Schedule & Opportunity Windows</span>
+                      </div>
+                      <div className="space-y-2 pt-1">
+                        {todaySched.entries.map((slot, i) => {
+                          const isNow = hud.hour >= slot.startHour && hud.hour < slot.endHour;
+                          return (
+                            <div
+                              key={i}
+                              className={`p-3 rounded-lg border ${
+                                isNow
+                                  ? 'bg-[#111c24] border-amber-500/60'
+                                  : 'bg-slate-900/70 border-slate-800/80'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`font-mono tabular-nums font-semibold ${isNow ? 'text-amber-300' : 'text-slate-300'}`}>
+                                  {String(slot.startHour).padStart(2, '0')}:00 – {String(slot.endHour).padStart(2, '0')}:00
+                                </span>
+                                <span className="text-slate-300 font-medium">
+                                  {WORLD_MAPS[slot.zone].name}{isNow ? ' (Now)' : ''}
+                                </span>
+                              </div>
+                              <div className="text-slate-400 mt-1">{slot.activity}</div>
+                              {slot.opportunity && (
+                                <div className="text-emerald-300 mt-1.5 font-medium">
+                                  Window: {slot.opportunity.title} · {slot.opportunity.rewardSummary}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {tab === 'bestiary' && (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">

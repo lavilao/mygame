@@ -39,6 +39,7 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
 
   const renderTaskCard = (task: TaskBoardQuest) => {
     const issuer = getNPCDef(task.issuerNpcId);
+    const issuerLive = (hud.npcSummaries || []).find((n) => n.id === task.issuerNpcId);
     const isCompleted = engine.world.completedTaskIds.includes(task.id);
     const isAccepted = engine.world.acceptedTaskIds.includes(task.id);
     const phaseLocked = hud.phase < task.minPhase;
@@ -60,6 +61,7 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
           <div className="min-w-0">
             <div className="text-[11px] text-slate-400">
               Tier {task.tier} · Issued by <span style={{ color: issuer.color }} className="font-semibold">{issuer.name}</span> ({issuer.role})
+              {issuerLive ? ` · In ${issuerLive.zoneName}` : ''}
             </div>
             <div className="font-semibold text-sm text-amber-100 mt-0.5">{task.title}</div>
           </div>
@@ -90,6 +92,11 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
           <div className="space-y-0.5">
             <div className="font-mono tabular-nums text-amber-200">{progress}</div>
             <div className="text-[11px] text-emerald-300/90">Reward: {task.rewardSummary}</div>
+            {!isCompleted && !phaseLocked && (
+              <div className="text-[11px] text-slate-400">
+                Tip: Hand to {issuer.name} directly in {issuerLive?.zoneName || 'town'} for +20% bonus gold.
+              </div>
+            )}
           </div>
 
           {!isCompleted && !phaseLocked && (

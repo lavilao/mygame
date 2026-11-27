@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { X, Clock, Sparkles } from 'lucide-react';
 import { GameEngine } from '../game/engine/GameEngine';
 import { getItem } from '../game/data/itemsAndRecipes';
-import { getNPCDef } from '../game/data/npcs';
+import { WORLD_MAPS } from '../game/data/maps';
+import { getEffectiveNPCScheduleForDay, getNPCDef } from '../game/data/npcs';
 import { soundEngine } from '../game/audio/soundEngine';
 import { ActivePanelType } from '../game/types';
 
@@ -93,8 +94,19 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
     return npc.talkCount % phaseLines.length;
   });
 
+  const [showSchedule, setShowSchedule] = useState(false);
+
   const hasQuestItem = engine.getItemCount(def.questItemRequired) > 0;
   const reqItemName = getItem(def.questItemRequired).name;
+
+  const oppState = engine.getNPCOpportunity(npcId);
+  const readyTasks = engine.getNPCReadyTasks(npcId);
+  const activeEv = engine.getCurrentTownEvent();
+  const todaySched = getEffectiveNPCScheduleForDay(
+    npcId,
+    activeEv.type,
+    engine.world.incursionEnemiesRemaining > 0
+  );
 
   const handleTurnIn = () => {
     if (engine.removeItem(def.questItemRequired, 1)) {
@@ -148,16 +160,130 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between text-xs text-slate-400">
-        <span>{def.role} · {npc.currentActivity}</span>
-        <span className="font-mono-num text-amber-300">
-          Trust {npc.trust}% · Respect {npc.respect}%
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          {def.role} · {WORLD_MAPS[npc.zone].name} · {npc.currentActivity}
         </span>
+        <div className="flex items-center gap-3">
+          <span className="font-mono tabular-nums text-amber-300">
+            Trust {npc.trust}% · Respect {npc.respect}%
+          </span>
+          <button
+            onClick={() => {
+              soundEngine.playUiClick();
+              setShowSchedule((s) => !s);
+            }}
+            className="flex items-center gap-1 text-sky-300 hover:text-sky-200 underline underline-offset-2 cursor-pointer"
+          >
+            <Clock className="w-3 h-3" />
+            <span>{showSchedule ? 'Hide Schedule' : 'View Schedule'}</span>
+          </button>
+        </div>
       </div>
 
       <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 text-slate-100 leading-relaxed">
         "{phaseLines[lineIdx]}"
       </div>
+
+      {/* Active Schedule Window of Opportunity */}
+      {oppState.opportunity && (
+        <div
+          className={`p-3.5 rounded-lg border space-y-2 ${
+            oppState.claimed
+              ? 'bg-slate-900/50 border-slate-800 opacity-75'
+              : oppState.isMatch
+                ? 'bg-[#0f1d1b] border-emerald-600/60'
+                : 'bg-slate-900/90 border-amber-600/40'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 font-semibold text-emerald-300">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {oppState.sourceLabel} Window: {oppState.opportunity.title}
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-400">
+              {oppState.isMatch ? 'Class Affinity Bonus Active' : 'Open Community Window'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-300">{oppState.opportunity.description}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+            <span className="text-emerald-200 font-medium">{oppState.opportunity.rewardSummary}</span>
+            {oppState.claimed ? (
+              <span className="text-[11px] font-semibold text-emerald-400">Claimed Today</span>
+            ) : (
+              <button
+                onClick={() => {
+                  engine.claimNPCOpportunity(npcId);
+                  onRefresh();
+                }}
+                className="px-3.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {oppState.opportunity.actionLabel}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Ready In-Person Task Board Contracts (+20% Gold Bonus) */}
+      {readyTasks.length > 0 && (
+        <div className="p-3.5 rounded-lg bg-[#161a24] border border-amber-600/50 space-y-2.5">
+          <div className="text-xs font-semibold text-amber-200">
+            Ready Task Board Contracts (In-Person Delivery: +20% Bonus Gold & +5 Trust)
+          </div>
+          <div className="space-y-2">
+            {readyTasks.map((t) => (
+              <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 text-xs border-t border-slate-800/80 pt-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-white">{t.title}</div>
+                  <div className="text-[11px] text-emerald-300">{t.rewardSummary}</div>
+                </div>
+                <button
+                  onClick={() => {
+                    engine.completeTask(t.id, npcId);
+                    onRefresh();
+                  }}
+                  className="px-3.5 py-1.5 rounded-md bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Deliver in Person
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Expandable Today's Routine */}
+      {showSchedule && (
+        <div className="p-3.5 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2 text-xs">
+          <div className="font-semibold text-sky-300">
+            Today’s Timetable ({todaySched.label})
+          </div>
+          <div className="space-y-1.5">
+            {todaySched.entries.map((slot, i) => {
+              const activeNow = engine.world.hour >= slot.startHour && engine.world.hour < slot.endHour;
+              return (
+                <div
+                  key={i}
+                  className={`flex flex-wrap items-center justify-between gap-2 py-1 border-b border-slate-900 last:border-0 ${
+                    activeNow ? 'text-amber-200 font-medium' : 'text-slate-400'
+                  }`}
+                >
+                  <span className="font-mono tabular-nums">
+                    {String(slot.startHour).padStart(2, '0')}:00–{String(slot.endHour).padStart(2, '0')}:00 · {WORLD_MAPS[slot.zone].name}
+                  </span>
+                  <span className="truncate">
+                    {slot.activity}
+                    {slot.opportunity ? ` (${slot.opportunity.title})` : ''}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {engine.legacy.officialChronicle !== 'none' && (
         <div className="text-xs text-slate-400 italic">

@@ -1,4 +1,5 @@
-import { getNPCDef } from '../data/npcs';
+import { getTownEventForDay } from '../data/calendarEvents';
+import { getNPCDef, isOpportunityMatch, resolveNPCScheduleEntry } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import {
   AmbientObject,
@@ -306,6 +307,37 @@ export function renderGameWorld(
       ctx.fill();
       ctx.fillStyle = '#f8fafc';
       ctx.fillText(def.name, px + TILE_SIZE / 2, py - 13);
+
+      // Live schedule opportunity star & quest turn-in marker
+      const activeEv = getTownEventForDay(world.day, world.phase);
+      const sched = resolveNPCScheduleEntry(
+        npc.id,
+        world.hour,
+        world.phase,
+        world.weather,
+        activeEv.type,
+        world.incursionEnemiesRemaining > 0
+      );
+      const opp = sched.entry.opportunity;
+      const oppKey = opp ? `${world.day}_${opp.id}` : '';
+      const hasOpp =
+        Boolean(opp) &&
+        opp !== undefined &&
+        isOpportunityMatch(opp, player.professionId) &&
+        !(world.claimedOpportunityKeys || []).includes(oppKey);
+      const hasQuestTurnIn =
+        !npc.questCompleted &&
+        player.inventory.some((s) => s.id === def.questItemRequired && s.qty > 0);
+
+      if (hasQuestTurnIn || hasOpp) {
+        const markerY = py - 35 + Math.sin(timeSec * 5 + px) * 2.5;
+        const markerX = px + TILE_SIZE / 2;
+        ctx.font = 'bold 12px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#090b0f';
+        ctx.fillText(hasQuestTurnIn ? '!' : '★', markerX + 1, markerY + 1);
+        ctx.fillStyle = hasQuestTurnIn ? '#fbbf24' : '#34d399';
+        ctx.fillText(hasQuestTurnIn ? '!' : '★', markerX, markerY);
+      }
     }
 
     if (npc.speechBubble && npc.speechTimer > 0) {
@@ -314,10 +346,10 @@ export function renderGameWorld(
       const bw = Math.min(200, ctx.measureText(npc.speechBubble).width + 14);
       ctx.fillStyle = 'rgba(248, 245, 236, 0.96)';
       ctx.beginPath();
-      ctx.roundRect(px + TILE_SIZE / 2 - bw / 2, py - 45, bw, 19, 5);
+      ctx.roundRect(px + TILE_SIZE / 2 - bw / 2, py - 54, bw, 19, 5);
       ctx.fill();
       ctx.fillStyle = '#1e293b';
-      ctx.fillText(npc.speechBubble.slice(0, 32), px + TILE_SIZE / 2, py - 32);
+      ctx.fillText(npc.speechBubble.slice(0, 32), px + TILE_SIZE / 2, py - 41);
     }
   }
 
