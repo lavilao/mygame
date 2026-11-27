@@ -96,6 +96,7 @@ export class GameEngine {
   private stepSoundTimer = 0;
   private hudSyncTimer = 0;
   private minuteAccumulator = 0;
+  private visualHour = 7;
   private nearbyPrompt: string | null = null;
 
   constructor(callbacks: EngineCallbacks) {
@@ -249,6 +250,7 @@ export class GameEngine {
 
     this.camX = this.player.x * TILE_SIZE;
     this.camY = this.player.y * TILE_SIZE;
+    this.visualHour = this.world.hour + this.world.minute / 60;
     this.paused = false;
 
     this.pushToast(`Day 1 · Began life as ${prof.name} in ${WORLD_MAPS[prof.startZone].name}.`, 'good');
@@ -278,6 +280,7 @@ export class GameEngine {
       this.particles = [];
       this.camX = this.player.x * TILE_SIZE;
       this.camY = this.player.y * TILE_SIZE;
+      this.visualHour = this.world.hour + this.world.minute / 60;
       this.paused = false;
       this.pushToast(`Resumed Day ${this.world.day} · ${getProfessionById(this.player.professionId).name}`, 'info');
       this.emitHud();
@@ -459,6 +462,16 @@ export class GameEngine {
       this.advanceMinutes(mins);
     }
 
+    // Smooth visual day-night hour interpolation (glides smoothly across continuous time & rests)
+    const targetHour = (this.world.hour + (this.world.minute + this.minuteAccumulator) / 60) % 24;
+    const forwardDelta = (targetHour - this.visualHour + 24) % 24;
+    if (forwardDelta > 0.0005) {
+      const step = forwardDelta > 18
+        ? Math.min(forwardDelta, dt * 20)
+        : Math.min(forwardDelta, Math.max(forwardDelta * dt * 4.5, dt * 0.25));
+      this.visualHour = (this.visualHour + step) % 24;
+    }
+
     // 4. NPC movement toward scheduled spots
     for (const npc of this.npcs) {
       if (npc.speechTimer > 0) npc.speechTimer -= dt;
@@ -569,6 +582,7 @@ export class GameEngine {
       shakeX,
       shakeY,
       timeSec: this.elapsedSec,
+      visualHour: this.visualHour,
       nearbyLabel: this.nearbyPrompt,
     });
   }

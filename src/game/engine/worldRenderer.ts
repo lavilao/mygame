@@ -58,6 +58,7 @@ export interface RenderContextData {
   shakeX: number;
   shakeY: number;
   timeSec: number;
+  visualHour?: number;
   nearbyLabel: string | null;
 }
 
@@ -366,10 +367,14 @@ export function renderGameWorld(
   }
   ctx.globalAlpha = 1;
 
-  // 11. World-space Warm Lighting Pools at Dusk/Night/Indoors
-  if (!ascii && (world.hour >= 17 || world.hour < 6 || map.isIndoor)) {
+  const exactHour = data.visualHour ?? (world.hour + world.minute / 60);
+  const cycle = computeDayNightCycle(exactHour, map.isIndoor, map.id);
+
+  // 11. World-space Warm Lighting Pools (smoothly bloom as dusk & night deepen)
+  if (!ascii && cycle.lampIntensity > 0.02) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = cycle.lampIntensity;
     for (const ls of lightSources) {
       const grad = ctx.createRadialGradient(ls.x, ls.y, 4, ls.x, ls.y, ls.r);
       grad.addColorStop(0, ls.color);
@@ -397,9 +402,20 @@ export function renderGameWorld(
 
   ctx.restore();
 
-  // 13. Screen-Space Time-of-Day & Invasion Phase Atmosphere
+  // 13. Smooth Continuous Day-Night Transition & Invasion Phase Atmosphere
   if (!ascii) {
-    drawAtmosphericOverlay(ctx, width, height, world, map.isIndoor, timeSec);
+    const playerScreenX = width / 2 + (ppx - data.camX + data.shakeX);
+    const playerScreenY = height / 2 + (ppy - data.camY + data.shakeY);
+    drawAtmosphericOverlay(
+      ctx,
+      width,
+      height,
+      world,
+      cycle,
+      playerScreenX,
+      playerScreenY,
+      timeSec
+    );
   }
 }
 
@@ -1281,27 +1297,118 @@ function drawProjectile(
   ctx.restore();
 }
 
+interface DayNightSample {
+  r: number;
+  g: number;
+  b: number;
+  alpha: number;
+  nightFactor: number;
+  lampIntensity: number;
+}
+
+const OUTDOOR_KEYFRAMES: Array<{ hour: number } & DayNightSample> = [
+  { hour: 0.0, r: 7, g: 10, b: 32, alpha: 0.62, nightFactor: 1.0, lampIntensity: 1.0 },
+  { hour: 4.0, r: 14, g: 20, b: 52, alpha: 0.48, nightFactor: 0.82, lampIntensity: 0.88 },
+  { hour: 5.5, r: 95, g: 58, b: 92, alpha: 0.28, nightFactor: 0.45, lampIntensity: 0.56 },
+  { hour: 6.8, r: 251, g: 146, b: 60, alpha: 0.16, nightFactor: 0.18, lampIntensity: 0.28 },
+  { hour: 8.5, r: 253, g: 224, b: 130, alpha: 0.05, nightFactor: 0.04, lampIntensity: 0.08 },
+  { hour: 12.5, r: 255, g: 252, b: 235, alpha: 0.0, nightFactor: 0.0, lampIntensity: 0.0 },
+  { hour: 16.0, r: 245, g: 175, b: 45, alpha: 0.08, nightFactor: 0.06, lampIntensity: 0.14 },
+  { hour: 18.2, r: 210, g: 76, b: 28, alpha: 0.24, nightFactor: 0.34, lampIntensity: 0.5 },
+  { hour: 19.8, r: 44, g: 32, b: 84, alpha: 0.42, nightFactor: 0.68, lampIntensity: 0.8 },
+  { hour: 22.0, r: 12, g: 16, b: 46, alpha: 0.54, nightFactor: 0.88, lampIntensity: 0.94 },
+  { hour: 24.0, r: 7, g: 10, b: 32, alpha: 0.62, nightFactor: 1.0, lampIntensity: 1.0 },
+];
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function computeDayNightCycle(
+  rawHour: number,
+  isIndoor: boolean,
+  zoneId: ZoneId
+): DayNightSample {
+  const hour = ((rawHour % 24) + 24) % 24;
+  let k0 = OUTDOOR_KEYFRAMES[0];
+  let k1 = OUTDOOR_KEYFRAMES[OUTDOOR_KEYFRAMES.length - 1];
+
+  for (let i = 0; i < OUTDOOR_KEYFRAMES.length - 1; i++) {
+    if (hour >= OUTDOOR_KEYFRAMES[i].hour && hour <= OUTDOOR_KEYFRAMES[i + 1].hour) {
+      k0 = OUTDOOR_KEYFRAMES[i];
+      k1 = OUTDOOR_KEYFRAMES[i + 1];
+      break;
+    }
+  }
+
+  const span = Math.max(0.0001, k1.hour - k0.hour);
+  const rawT = Math.min(1, Math.max(0, (hour - k0.hour) / span));
+  const smoothT = rawT * rawT * (3 - 2 * rawT);
+
+  const sample: DayNightSample = {
+    r: Math.round(lerp(k0.r, k1.r, smoothT)),
+    g: Math.round(lerp(k0.g, k1.g, smoothT)),
+    b: Math.round(lerp(k0.b, k1.b, smoothT)),
+    alpha: lerp(k0.alpha, k1.alpha, smoothT),
+    nightFactor: lerp(k0.nightFactor, k1.nightFactor, smoothT),
+    lampIntensity: lerp(k0.lampIntensity, k1.lampIntensity, smoothT),
+  };
+
+  if (isIndoor) {
+    if (zoneId === 'mine') {
+      return {
+        r: 10,
+        g: 12,
+        b: 28,
+        alpha: 0.42 + sample.nightFactor * 0.14,
+        nightFactor: 0.65 + sample.nightFactor * 0.35,
+        lampIntensity: 0.95,
+      };
+    }
+    return {
+      r: Math.round(lerp(42, 16, sample.nightFactor)),
+      g: Math.round(lerp(24, 14, sample.nightFactor)),
+      b: Math.round(lerp(18, 34, sample.nightFactor)),
+      alpha: 0.12 + sample.nightFactor * 0.18,
+      nightFactor: sample.nightFactor * 0.45,
+      lampIntensity: 0.85,
+    };
+  }
+
+  return sample;
+}
+
 function drawAtmosphericOverlay(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   world: WorldRuntimeState,
-  isIndoor: boolean,
+  cycle: DayNightSample,
+  playerScreenX: number,
+  playerScreenY: number,
   timeSec: number
 ) {
-  let tint = 'rgba(0,0,0,0)';
-  if (!isIndoor) {
-    if (world.hour >= 20 || world.hour < 5) {
-      tint = 'rgba(10, 14, 36, 0.34)';
-    } else if (world.hour >= 17) {
-      tint = 'rgba(120, 45, 18, 0.14)';
-    } else if (world.hour <= 7) {
-      tint = 'rgba(251, 191, 36, 0.07)';
-    }
+  if (cycle.alpha > 0.004) {
+    ctx.fillStyle = `rgba(${cycle.r}, ${cycle.g}, ${cycle.b}, ${cycle.alpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, width, height);
   }
 
-  if (tint !== 'rgba(0,0,0,0)') {
-    ctx.fillStyle = tint;
+  // Deepening midnight radial vignette centered around the player
+  if (cycle.nightFactor > 0.08) {
+    const outerR = Math.max(width, height) * 0.72;
+    const innerR = Math.min(width, height) * (0.22 - cycle.nightFactor * 0.06);
+    const vig = ctx.createRadialGradient(
+      playerScreenX,
+      playerScreenY,
+      Math.max(40, innerR),
+      playerScreenX,
+      playerScreenY,
+      outerR
+    );
+    const edgeAlpha = cycle.nightFactor * 0.38;
+    vig.addColorStop(0, 'rgba(4, 6, 20, 0)');
+    vig.addColorStop(1, `rgba(4, 6, 20, ${edgeAlpha.toFixed(3)})`);
+    ctx.fillStyle = vig;
     ctx.fillRect(0, 0, width, height);
   }
 
