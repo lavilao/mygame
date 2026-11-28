@@ -45,7 +45,8 @@ const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ 
     ctx.clearRect(0, 0, 72, 72);
 
     const dummyEnemy: EnemyEntity = {
-      id: def.kind,
+      id: def.id,
+      bestiaryId: def.id,
       zone: def.habitats[0],
       kind: def.kind,
       name: def.name,
@@ -58,6 +59,9 @@ const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ 
       damage: 10,
       speed: 1,
       color: def.color,
+      accentColor: def.accentColor,
+      isMiniBoss: def.isMiniBoss,
+      abilityKind: def.abilityKind,
       state: 'patrol',
       stateTimer: 0,
       hitFlash: 0,
@@ -67,7 +71,7 @@ const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ 
     drawDetailedEnemy(ctx, dummyEnemy, 36, 40, 1.2, {
       silhouetteOnly: !discovered,
       hideHp: true,
-      scale: def.kind === 'demon_king' ? 0.88 : 1.15,
+      scale: def.kind === 'demon_king' ? 0.86 : def.isMiniBoss ? 0.96 : 1.15,
     });
   }, [def, discovered]);
 
@@ -86,12 +90,30 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<'map' | 'villagers' | 'bestiary' | 'skills' | 'bag' | 'legacy'>('map');
-  const [selectedMonster, setSelectedMonster] = useState<BestiaryDef['kind']>('imp');
+  const [selectedMonsterId, setSelectedMonsterId] = useState<string>(BESTIARY_DEFS[0].id);
+  const [bestiaryFilter, setBestiaryFilter] = useState<'all' | 'forest' | 'mine' | 'tower' | 'harbor' | 'bosses'>('all');
   const [selectedNpcId, setSelectedNpcId] = useState<string>(hud.npcSummaries[0]?.id || 'bob');
+  const [npcFilter, setNpcFilter] = useState<'all' | 'here' | 'sick'>('all');
 
   const discoveredCount = BESTIARY_DEFS.filter(
-    (b) => (hud.bestiary?.[b.kind]?.encountered || 0) > 0
+    (b) => (hud.bestiary?.[b.id]?.encountered || 0) > 0
   ).length;
+
+  const filteredBestiary = BESTIARY_DEFS.filter((b) => {
+    if (bestiaryFilter === 'all') return true;
+    if (bestiaryFilter === 'bosses') return Boolean(b.isMiniBoss) || b.threatRank === 'Boss';
+    if (bestiaryFilter === 'forest') return b.habitats.includes('forest') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    if (bestiaryFilter === 'mine') return b.habitats.includes('mine') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    if (bestiaryFilter === 'tower') return b.habitats.includes('tower') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    return (
+      (b.habitats.includes('plaza') ||
+        b.habitats.includes('farm') ||
+        b.habitats.includes('market') ||
+        b.habitats.includes('tavern')) &&
+      !b.isMiniBoss &&
+      b.threatRank !== 'Boss'
+    );
+  });
 
   const handleTravel = (z: ZoneId) => {
     const dest = ZONE_FAST_TRAVEL[z];
@@ -108,8 +130,8 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
     onClose();
   };
 
-  const activeEntry = BESTIARY_DEFS.find((b) => b.kind === selectedMonster) || BESTIARY_DEFS[0];
-  const activeRecord = hud.bestiary?.[activeEntry.kind];
+  const activeEntry = BESTIARY_DEFS.find((b) => b.id === selectedMonsterId) || BESTIARY_DEFS[0];
+  const activeRecord = hud.bestiary?.[activeEntry.id];
   const isDiscovered = (activeRecord?.encountered || 0) > 0;
   const kills = activeRecord?.defeated || 0;
   const runs = hud.runsCompleted || 0;
@@ -224,8 +246,13 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
           )}
 
           {tab === 'villagers' && (() => {
-            const npcs = hud.npcSummaries || [];
-            const activeNpc = npcs.find((n) => n.id === selectedNpcId) || npcs[0];
+            const allNpcs = hud.npcSummaries || [];
+            const filteredNpcs = allNpcs.filter((n) => {
+              if (npcFilter === 'here') return n.zone === hud.zone;
+              if (npcFilter === 'sick') return n.status === 'sick';
+              return true;
+            });
+            const activeNpc = filteredNpcs.find((n) => n.id === selectedNpcId) || filteredNpcs[0] || allNpcs[0];
             const todaySched = activeNpc
               ? getEffectiveNPCScheduleForDay(
                   activeNpc.id,
@@ -236,45 +263,90 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
 
             return (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-                <div className="md:col-span-5 space-y-2">
-                  {npcs.map((n) => {
-                    const selected = activeNpc?.id === n.id;
-                    const npcZoneCharted = hud.discoveredZones.includes(n.zone);
-                    const targetCharted = hud.discoveredZones.includes(n.targetZone);
-                    return (
+                <div className="md:col-span-5 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {([
+                      { id: 'all', label: `All (${allNpcs.length})` },
+                      { id: 'here', label: 'Nearby' },
+                      { id: 'sick', label: `Plague (${hud.sickNpcCount || 0})` },
+                    ] as const).map((f) => (
                       <button
-                        key={n.id}
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setSelectedNpcId(n.id);
-                        }}
-                        className={`w-full p-3 rounded-lg border text-left transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-slate-800 border-amber-500/80'
-                            : 'bg-slate-900/80 hover:bg-slate-800/70 border-slate-800'
+                        key={f.id}
+                        onClick={() => setNpcFilter(f.id)}
+                        className={`px-2.5 py-1 rounded border cursor-pointer ${
+                          npcFilter === f.id
+                            ? 'bg-amber-600 border-amber-500 text-slate-950 font-semibold'
+                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-slate-100">{n.name}</span>
-                          <span className="font-mono tabular-nums text-[11px] text-amber-300">
-                            {npcZoneCharted ? n.zoneName : 'Uncharted'}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5 truncate">
-                          {n.isMoving
-                            ? `Walking toward ${targetCharted ? WORLD_MAPS[n.targetZone].name : 'Uncharted'}`
-                            : n.activity}
-                        </div>
-                        {(n.hasOpportunityForPlayer || n.readyTaskCount > 0) && (
-                          <div className="text-[11px] font-medium text-emerald-300 mt-1">
-                            {n.readyTaskCount > 0
-                              ? `${n.readyTaskCount} Ready Contract${n.readyTaskCount > 1 ? 's' : ''}`
-                              : `Window Open: ${n.opportunityTitle}`}
-                          </div>
-                        )}
+                        {f.label}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
+                  <div className="space-y-2 max-h-[56vh] overflow-y-auto pr-1">
+                    {filteredNpcs.length === 0 ? (
+                      <div className="p-4 rounded-lg bg-slate-900/60 border border-slate-800 text-xs text-slate-400">
+                        No villagers match this filter.
+                      </div>
+                    ) : (
+                      filteredNpcs.map((n) => {
+                        const selected = activeNpc?.id === n.id;
+                        const npcZoneCharted = hud.discoveredZones.includes(n.zone);
+                        const targetCharted = hud.discoveredZones.includes(n.targetZone);
+                        return (
+                          <button
+                            key={n.id}
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setSelectedNpcId(n.id);
+                            }}
+                            className={`w-full p-3 rounded-lg border text-left transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-slate-800 border-amber-500/80'
+                                : n.status === 'sick'
+                                  ? 'bg-[#1a1020] hover:bg-slate-800/80 border-purple-700/60'
+                                  : 'bg-slate-900/80 hover:bg-slate-800/70 border-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-slate-100 flex items-center gap-1.5 truncate">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: n.color }}
+                                />
+                                <span className="truncate">{n.name}</span>
+                                {n.status === 'sick' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-purple-900/80 text-purple-200 text-[10px] font-semibold">
+                                    PLAGUE
+                                  </span>
+                                )}
+                              </span>
+                              <span className="font-mono tabular-nums text-[11px] text-amber-300 shrink-0">
+                                {npcZoneCharted ? n.zoneName : 'Uncharted'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mt-0.5">
+                              <span className="truncate">
+                                {n.isMoving
+                                  ? `Walking toward ${targetCharted ? WORLD_MAPS[n.targetZone].name : 'Uncharted'}`
+                                  : n.activity}
+                              </span>
+                              <span className="font-mono tabular-nums text-slate-500 shrink-0">
+                                {n.trust}%
+                              </span>
+                            </div>
+                            {(n.hasOpportunityForPlayer || n.readyTaskCount > 0) && (
+                              <div className="text-[11px] font-medium text-emerald-300 mt-1">
+                                {n.readyTaskCount > 0
+                                  ? `${n.readyTaskCount} Ready Contract${n.readyTaskCount > 1 ? 's' : ''}`
+                                  : `Window Open: ${n.opportunityTitle}`}
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
 
                 {activeNpc && todaySched && (() => {
@@ -285,8 +357,13 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                   <div className="md:col-span-7 bg-[#0d1118] border border-slate-800 rounded-lg p-5 space-y-4">
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
                       <div>
-                        <div className="text-xs text-slate-400">
-                          {activeNpc.role} · {todaySched.label}
+                        <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2">
+                          <span>{activeNpc.role} · {todaySched.label} · Trust {activeNpc.trust}%</span>
+                          {activeNpc.status === 'sick' && (
+                            <span className="px-2 py-0.5 rounded bg-purple-900/70 border border-purple-500/40 text-purple-200 font-semibold">
+                              Afflicted by Demon Plague
+                            </span>
+                          )}
                         </div>
                         <h3 className="font-display text-xl font-bold text-white mt-0.5">
                           {activeNpc.name}
@@ -317,12 +394,21 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                       </button>
                     </div>
 
+                    {activeNpc.relationships && activeNpc.relationships.length > 0 && (
+                      <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1 text-xs">
+                        <div className="font-semibold text-amber-200">Town Connections</div>
+                        {activeNpc.relationships.map((rel, idx) => (
+                          <div key={idx} className="text-slate-300 text-[11px]">{rel}</div>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="space-y-2 text-xs">
                       <div className="flex items-center gap-1.5 font-semibold text-sky-300">
                         <Clock className="w-3.5 h-3.5" />
                         <span>Today’s Schedule & Opportunity Windows</span>
                       </div>
-                      <div className="space-y-2 pt-1">
+                      <div className="space-y-2 pt-1 max-h-[34vh] overflow-y-auto pr-1">
                         {todaySched.entries.map((slot, i) => {
                           const isNow = hud.hour >= slot.startHour && hud.hour < slot.endHour;
                           return (
@@ -363,44 +449,69 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
           {tab === 'bestiary' && (
             <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
               {/* Roster List */}
-              <div className="md:col-span-5 space-y-2">
-                <div className="text-xs text-slate-400 pb-1">
-                  Encounter demons across runs to chart weaknesses and forbidden lore ({runs} completed {runs === 1 ? 'life' : 'lives'}).
+              <div className="md:col-span-5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                  <div className="flex flex-wrap gap-1">
+                    {([
+                      { id: 'all', label: `All (${BESTIARY_DEFS.length})` },
+                      { id: 'forest', label: 'Forest' },
+                      { id: 'mine', label: 'Mine' },
+                      { id: 'tower', label: 'Peaks' },
+                      { id: 'harbor', label: 'Harbor' },
+                      { id: 'bosses', label: 'Bosses' },
+                    ] as const).map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => setBestiaryFilter(f.id)}
+                        className={`px-2 py-1 rounded border cursor-pointer ${
+                          bestiaryFilter === f.id
+                            ? 'bg-amber-600 border-amber-500 text-slate-950 font-semibold'
+                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                {BESTIARY_DEFS.map((entry) => {
-                  const rec = hud.bestiary?.[entry.kind];
-                  const seen = (rec?.encountered || 0) > 0;
-                  const active = selectedMonster === entry.kind;
-                  return (
-                    <button
-                      key={entry.kind}
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        setSelectedMonster(entry.kind);
-                      }}
-                      className={`w-full p-2.5 rounded-lg border flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-slate-800 border-amber-500/80'
-                          : 'bg-slate-900/80 hover:bg-slate-800/70 border-slate-800'
-                      }`}
-                    >
-                      <MonsterPortrait def={entry} discovered={seen} />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-semibold text-slate-100 truncate">
-                          {seen ? entry.name : 'Unknown Entity'}
+                <div className="space-y-2 max-h-[54vh] overflow-y-auto pr-1">
+                  {filteredBestiary.map((entry) => {
+                    const rec = hud.bestiary?.[entry.id];
+                    const seen = (rec?.encountered || 0) > 0;
+                    const active = selectedMonsterId === entry.id;
+                    return (
+                      <button
+                        key={entry.id}
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSelectedMonsterId(entry.id);
+                        }}
+                        className={`w-full p-2.5 rounded-lg border flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-slate-800 border-amber-500/80'
+                            : entry.isMiniBoss || entry.threatRank === 'Boss'
+                              ? 'bg-[#1b1218] hover:bg-slate-800/80 border-rose-800/50'
+                              : 'bg-slate-900/80 hover:bg-slate-800/70 border-slate-800'
+                        }`}
+                      >
+                        <MonsterPortrait def={entry} discovered={seen} />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-slate-100 truncate">
+                            {seen ? entry.name : 'Unknown Entity'}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                            {seen ? entry.epithet : entry.habitatLabel}
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-slate-400 mt-1">
+                            {seen
+                              ? `Seen ${rec?.encountered || 0} · Slain ${rec?.defeated || 0}`
+                              : `${entry.threatRank} · Uncharted`}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {seen ? entry.epithet : entry.habitatLabel}
-                        </div>
-                        <div className="text-[11px] font-mono tabular-nums text-slate-400 mt-1">
-                          {seen
-                            ? `Seen ${rec?.encountered || 0} · Slain ${rec?.defeated || 0}`
-                            : 'Not yet encountered'}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Detail Chronicle Sheet */}

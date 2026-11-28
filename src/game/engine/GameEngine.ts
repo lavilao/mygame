@@ -14,15 +14,26 @@ import {
   resolveNPCScheduleEntry,
 } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
-import { isWeaknessHit } from '../data/bestiary';
+import {
+  BestiaryDef,
+  getBestiaryDef,
+  isWeaknessHit,
+  pickMonsterPoolForZone,
+} from '../data/bestiary';
 import { getTownEventForDay } from '../data/calendarEvents';
 import { TASK_BOARD_QUESTS } from '../data/taskBoard';
 import { computeAggregateLegacyBonuses } from '../data/legacyPerks';
+import {
+  EvaluatedJobClimax,
+  JOB_CLIMAXES,
+  evaluateJobClimax,
+} from '../data/jobClimaxes';
 import {
   describeActiveLegacyModifiers,
   loadLegacy,
   logBestiaryEvent,
   recordRunIntoLegacy,
+  saveLegacy,
 } from '../systems/legacy';
 import { getNextXpForLevel, getQuestXpForLevel, getSkillRankInfo } from '../systems/ranks';
 import {
@@ -323,6 +334,9 @@ export class GameEngine {
       fishRelicFoundThisRun: false,
       forestPactMadeThisRun: false,
       forgeOverdriveActive: false,
+      climaxCompletedThisRun: false,
+      plagueActiveCount: 0,
+      eclipseFissuresSealed: 0,
       runEnded: false,
       endingType: null,
       endingReason: '',
@@ -404,6 +418,9 @@ export class GameEngine {
       if (typeof this.world.fishRelicFoundThisRun !== 'boolean') this.world.fishRelicFoundThisRun = false;
       if (typeof this.world.forestPactMadeThisRun !== 'boolean') this.world.forestPactMadeThisRun = false;
       if (typeof this.world.forgeOverdriveActive !== 'boolean') this.world.forgeOverdriveActive = false;
+      if (typeof this.world.climaxCompletedThisRun !== 'boolean') this.world.climaxCompletedThisRun = false;
+      if (typeof this.world.plagueActiveCount !== 'number') this.world.plagueActiveCount = 0;
+      if (typeof this.world.eclipseFissuresSealed !== 'number') this.world.eclipseFissuresSealed = 0;
       if (typeof this.player.cheatCooldownSec !== 'number') this.player.cheatCooldownSec = 0;
       if (typeof this.player.level !== 'number') {
         const primary = getProfessionById(this.player.professionId).primarySkill;
@@ -419,10 +436,22 @@ export class GameEngine {
       if (typeof this.player.fatigue !== 'number') this.player.fatigue = 0;
       if (typeof this.player.maxFatigue !== 'number') this.player.maxFatigue = 100;
       this.npcPathCache.clear();
-      this.npcs = (saved.npcs || []).map((n: NPCRuntimeState) => ({
-        ...n,
-        targetZone: n.targetZone || n.zone,
-      }));
+      const defaultsNpcs = createInitialNPCRuntimeStates();
+      const savedById = new Map<string, NPCRuntimeState>(
+        (saved.npcs || []).map((n: NPCRuntimeState) => [n.id, n])
+      );
+      this.npcs = defaultsNpcs.map((defNpc) => {
+        const prev = savedById.get(defNpc.id);
+        return prev
+          ? {
+              ...defNpc,
+              ...prev,
+              targetZone: prev.targetZone || prev.zone,
+              status: prev.status || 'alive',
+              lastBanterDay: prev.lastBanterDay || 0,
+            }
+          : defNpc;
+      });
       this.syncNPCSchedules(true);
       this.destructibles = saved.destructibles;
       this.crops = saved.crops;
@@ -489,6 +518,10 @@ export class GameEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+  }
+
+  public stepSimulation(dt: number) {
+    this.update(Math.min(Math.max(dt, 0), 0.05));
   }
 
   public setPaused(val: boolean) {
@@ -850,7 +883,7 @@ export class GameEngine {
     });
   }
 
-  private isPositionWalkable(zone: ZoneId, tx: number, ty: number): boolean {
+  public isPositionWalkable(zone: ZoneId, tx: number, ty: number): boolean {
     const map = WORLD_MAPS[zone];
     const margin = 0.28;
     const corners = [
@@ -1025,10 +1058,8 @@ export class GameEngine {
 
   private checkPortals() {
     const map = WORLD_MAPS[this.player.zone];
-    const px = Math.round(this.player.x);
-    const py = Math.round(this.player.y);
     for (const portal of map.portals) {
-      if (Math.abs(portal.x - px) <= 0 && Math.abs(portal.y - py) <= 0) {
+      if (Math.hypot(portal.x - this.player.x, portal.y - this.player.y) <= 0.65) {
         this.teleportToZone(portal.targetZone, portal.targetX, portal.targetY);
         return;
       }
@@ -1284,6 +1315,9 @@ export class GameEngine {
       fatigueDmgMult;
     const wasStealthed = this.player.isStealthed;
 
+    const warSynergyMult =
+      1 + Math.min(0.35, (this.legacy.completedJobClimaxes || []).length * 0.05);
+
     for (const enemy of this.enemies) {
       if (enemy.zone !== this.player.zone || enemy.hp <= 0) continue;
       if (Math.hypot(enemy.x - hitX, enemy.y - hitY) < hitRadius || Math.hypot(enemy.x - px, enemy.y - py) < 1.35) {
@@ -1291,14 +1325,28 @@ export class GameEngine {
         this.recordEnemyEncounter(enemy);
         this.player.isStealthed = false;
         const crit = profId === 'rogue' && wasStealthed ? 2 : 1;
-        const weak = isWeaknessHit(enemy.kind, profId, this.player.equippedWeaponId);
+        const weak = isWeaknessHit(enemy.bestiaryId || enemy.kind, profId, this.player.equippedWeaponId);
         const profBonus = profId === 'hero' ? 3 : profId === 'blacksmith' ? 2 : 0;
-        const rawDmg = (baseDmg + profBonus) * crit * comboBonuses.dmgMult * (weak ? 1.55 : 1);
+        const bossBoost = enemy.kind === 'demon_king' || enemy.isMiniBoss ? warSynergyMult : 1;
+        let rawDmg = (baseDmg + profBonus) * crit * comboBonuses.dmgMult * (weak ? 1.55 : 1) * bossBoost;
+
+        if (enemy.shielded) {
+          const shieldBreakPower = weak || crit > 1 ? 2 : 1;
+          enemy.shieldHitsRemaining = Math.max(0, (enemy.shieldHitsRemaining ?? 3) - shieldBreakPower);
+          if (enemy.shieldHitsRemaining <= 0) {
+            enemy.shielded = false;
+            this.spawnFloatingText(enemy.x * TILE_SIZE + 21, enemy.y * TILE_SIZE - 16, 'BARRIER SHATTERED!', '#fde047');
+            soundEngine.playWeaknessCrit();
+          } else {
+            rawDmg *= 0.3;
+          }
+        }
+
         const dmg = Math.max(2, Math.round(rawDmg));
         enemy.hp -= dmg;
         enemy.hitFlash = 0.16;
         const kAngle = Math.atan2(enemy.y - py, enemy.x - px);
-        const knock = profId === 'blacksmith' || profId === 'hero' ? 0.65 : 0.4;
+        const knock = enemy.kind === 'demon_king' ? 0.15 : profId === 'blacksmith' || profId === 'hero' ? 0.65 : 0.4;
         enemy.x += Math.cos(kAngle) * knock;
         enemy.y += Math.sin(kAngle) * knock;
         this.hitstopTimer = weak || profId === 'blacksmith' ? 0.065 : 0.045;
@@ -1317,8 +1365,8 @@ export class GameEngine {
         this.spawnFloatingText(
           enemy.x * TILE_SIZE + 21,
           enemy.y * TILE_SIZE,
-          weak ? `WEAKNESS -${dmg}!` : crit > 1 ? `CRIT -${dmg}!` : `-${dmg}`,
-          weak || crit > 1 ? '#fde047' : '#fda4af'
+          enemy.shielded ? `WARD -${dmg}` : weak ? `WEAKNESS -${dmg}!` : crit > 1 ? `CRIT -${dmg}!` : `-${dmg}`,
+          enemy.shielded ? '#c084fc' : weak || crit > 1 ? '#fde047' : '#fda4af'
         );
         this.grantSkillXp('combat', weak ? 10 : 7);
 
@@ -1832,11 +1880,14 @@ export class GameEngine {
   }
 
   private confrontDemonGate() {
-    // Spawn Demon King in Old Forest Gate if not yet present!
     const existingBoss = this.enemies.find((e) => e.zone === 'forest' && e.kind === 'demon_king' && e.hp > 0);
     if (!existingBoss) {
-      this.enemies.push({
+      const synergyCount = (this.legacy.completedJobClimaxes || []).length;
+      const hpMult = Math.max(0.65, 1 - synergyCount * 0.025);
+      const bossMaxHp = Math.round(460 * hpMult);
+      const boss: EnemyEntity = {
         id: 'demon_king_boss',
+        bestiaryId: 'demon_king',
         zone: 'forest',
         kind: 'demon_king',
         name: 'Malakor, the Demon King',
@@ -1844,19 +1895,32 @@ export class GameEngine {
         y: 12,
         vx: 0,
         vy: 0,
-        hp: 280,
-        maxHp: 280,
-        damage: 19,
-        speed: 2.35,
+        hp: bossMaxHp,
+        maxHp: bossMaxHp,
+        damage: 22,
+        speed: 2.55,
         color: '#be123c',
+        accentColor: '#fbbf24',
         state: 'chase',
         stateTimer: 0,
         hitFlash: 0,
         attackAngle: 0,
-      });
+        bossPhase: 1,
+        bossActionTimer: 2.0,
+        shielded: false,
+        shieldHitsRemaining: 0,
+        abilityKind: 'summon',
+      };
+      this.enemies.push(boss);
+      this.recordEnemyEncounter(boss);
       soundEngine.playHit(true);
       this.shakeMag = 10;
-      this.pushToast('Malakor, the Demon King steps through the Frontier Gate!', 'danger');
+      this.pushToast(
+        synergyCount > 0
+          ? `Malakor steps forth! (${synergyCount}/16 Voices lowered his HP to ${bossMaxHp})`
+          : 'Malakor, the Demon King steps through the Frontier Gate!',
+        'danger'
+      );
     } else {
       this.pushToast('Defeat Malakor right here at the Frontier Gate!', 'warn');
     }
@@ -2306,11 +2370,18 @@ export class GameEngine {
       k.startsWith(prefix)
     );
 
-    // Grow watered crops
+    // Grow watered crops (Phase 3+ Ash Blight stalls 25% of ordinary crops unless Demon Root or Farmer!)
     for (const plot of this.crops) {
       if (plot.cropType && plot.wateredToday && plot.stage < 3) {
-        plot.daysGrown += 1;
-        plot.stage = Math.min(3, Math.floor((plot.daysGrown / plot.daysRequired) * 3));
+        const blighted =
+          this.world.phase >= 3 &&
+          plot.cropType !== 'demon_root' &&
+          this.player.professionId !== 'farmer' &&
+          Math.random() < 0.25;
+        if (!blighted) {
+          plot.daysGrown += 1;
+          plot.stage = Math.min(3, Math.floor((plot.daysGrown / plot.daysRequired) * 3));
+        }
       }
       plot.wateredToday = false;
     }
@@ -2341,6 +2412,27 @@ export class GameEngine {
       this.pushToast(phaseTitle, 'danger');
     }
 
+    // Phase 3+: Demon Plague outbreaks among townsfolk
+    if (this.world.phase >= 3 && !this.world.plagueCuredThisRun && !this.legacy.plagueCured) {
+      const cap = this.world.phase >= 4 ? 4 : 3;
+      const healthyCivs = this.npcs.filter(
+        (n) => n.status === 'alive' && n.id !== 'kael' && n.id !== 'dorn' && n.id !== 'corvus'
+      );
+      const currentSick = this.npcs.filter((n) => n.status === 'sick').length;
+      if (currentSick < cap && healthyCivs.length > 0 && (nextPhase === 3 || Math.random() < 0.45)) {
+        const victim = healthyCivs[Math.floor(Math.random() * healthyCivs.length)];
+        victim.status = 'sick';
+        victim.speechBubble = '*cough* Need tonic...';
+        victim.speechTimer = 4;
+        this.pushToast(`PLAGUE · ${getNPCDef(victim.id).name} fell ill! Treat with Moonleaf Tonic or Panacea.`, 'warn');
+      }
+    }
+    const sickNow = this.npcs.filter((n) => n.status === 'sick').length;
+    this.world.plagueActiveCount = sickNow;
+    if (sickNow > 0) {
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - sickNow);
+    }
+
     // Market fluctuations
     if (this.world.day % 5 === 0) {
       const base = this.world.phase === 1 ? 1.0 : this.world.phase === 2 ? 1.35 : this.world.phase === 3 ? 1.85 : 2.4;
@@ -2360,6 +2452,26 @@ export class GameEngine {
     this.world.zoneLastEnemyDay.mine = this.world.day;
     this.replenishFrontierDemons('forest');
     this.replenishFrontierDemons('mine');
+    if (this.world.phase >= 2) this.replenishFrontierDemons('tower');
+
+    // Phase 4: Crimson Eclipse Siege pressure on Plaza perimeter if Garrison weak
+    if (
+      this.world.phase === 4 &&
+      this.world.armySupplies < 70 &&
+      !this.world.demonKingDefeated &&
+      this.world.day % 2 === 0
+    ) {
+      const plazaRaiders = this.enemies.filter((e) => e.zone === 'plaza' && e.hp > 0).length;
+      if (plazaRaiders < 2) {
+        this.spawnMonsterFromDef(
+          getBestiaryDef(this.world.day % 4 === 0 ? 'siege_colossus' : 'eclipse_zealot'),
+          'plaza',
+          28,
+          13
+        );
+        this.pushToast('ECLIPSE SIEGE · Demons breached Plaza East Gate!', 'danger');
+      }
+    }
 
     // Resolve lingering yesterday incursion if ignored, then trigger today's Town Calendar Event
     if (this.world.incursionEnemiesRemaining > 0) {
@@ -2728,6 +2840,54 @@ export class GameEngine {
     return true;
   }
 
+  public cureOrTreatNpc(npcId: string): { ok: boolean; curedPlague: boolean; message: string } {
+    const def = getNPCDef(npcId);
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc || npc.status === 'dead') {
+      return { ok: false, curedPlague: false, message: 'Villager is unavailable.' };
+    }
+
+    if (npc.status === 'sick') {
+      const usedPanacea = this.removeItem('plague_panacea', 1);
+      const usedTonic = !usedPanacea && this.removeItem('herbal_tonic', 1);
+      if (!usedPanacea && !usedTonic) {
+        return { ok: false, curedPlague: false, message: 'Need Sanctified Panacea or Moonleaf Tonic.' };
+      }
+      npc.status = 'alive';
+      npc.trust = Math.min(100, npc.trust + 20);
+      npc.respect = Math.min(100, npc.respect + 12);
+      this.world.patientsHealed += 1;
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + (usedPanacea ? 8 : 5));
+      this.world.plagueActiveCount = this.npcs.filter((n) => n.status === 'sick').length;
+      if (usedPanacea) {
+        this.world.plagueCuredThisRun = true;
+        this.legacy.plagueCured = true;
+      }
+      this.grantSkillXp('alchemy', usedPanacea ? 42 : 32);
+      this.grantQuestXp(35, `Cured ${def.name}`);
+      soundEngine.playSplash();
+      const msg = `Cured ${def.name} of Demon Plague (+${usedPanacea ? 8 : 5} Morale, +35 Quest XP)!`;
+      this.pushToast(msg, 'good');
+      this.saveActiveRun();
+      this.emitHud();
+      return { ok: true, curedPlague: true, message: msg };
+    }
+
+    if (!this.removeItem('herbal_tonic', 1)) {
+      return { ok: false, curedPlague: false, message: 'Need Moonleaf Tonic.' };
+    }
+    npc.trust = Math.min(100, npc.trust + 15);
+    this.world.patientsHealed += 1;
+    this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
+    this.grantSkillXp('alchemy', 30);
+    soundEngine.playSplash();
+    const msg = `Treated ${def.name} with Moonleaf Tonic (+4 Morale).`;
+    this.pushToast(msg, 'good');
+    this.saveActiveRun();
+    this.emitHud();
+    return { ok: true, curedPlague: false, message: msg };
+  }
+
   public completeTask(taskId: string, inPersonNpcId?: string): boolean {
     const task = TASK_BOARD_QUESTS.find((t) => t.id === taskId);
     if (!task || this.world.completedTaskIds.includes(taskId)) return false;
@@ -2897,16 +3057,90 @@ export class GameEngine {
   }
 
   private resolveDay365Climax() {
+    const synergyCount = (this.legacy.completedJobClimaxes || []).length;
     const score =
       this.world.armySupplies * 0.35 +
       this.world.villageMorale * 0.3 +
-      this.world.foodReserves * 0.35;
+      this.world.foodReserves * 0.35 +
+      Math.min(20, synergyCount * 2.5);
 
     if (this.world.demonKingDefeated || score >= 65) {
       this.commitVictoryLegacy('VICTORY_SURVIVOR', 'Day 365 Dawn: Walls of Hope endured the Demon King’s tide thanks to your preparation!');
     } else {
       this.commitFallenLegacy('FALLEN', 'Day 365: Reserves fell short as the crimson eclipse broke over the walls.');
     }
+  }
+
+  public getJobClimaxStatus(): EvaluatedJobClimax {
+    const sickCount = this.npcs.filter((n) => n.status === 'sick').length;
+    return evaluateJobClimax(this.player.professionId, {
+      player: this.player,
+      world: this.world,
+      legacy: this.legacy,
+      sickNpcCount: sickCount,
+    });
+  }
+
+  public attemptJobClimax(): { ok: boolean; message: string } {
+    if (this.world.climaxCompletedThisRun) {
+      return { ok: false, message: 'This run’s Guild War Climax has already been anchored.' };
+    }
+    const status = this.getJobClimaxStatus();
+    if (!status.allMet) {
+      return { ok: false, message: 'Not all Climax requirements are fulfilled yet.' };
+    }
+
+    const def = JOB_CLIMAXES[this.player.professionId];
+    this.world.climaxCompletedThisRun = true;
+
+    if (def.worldReward.army) {
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + def.worldReward.army);
+    }
+    if (def.worldReward.morale) {
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + def.worldReward.morale);
+    }
+    if (def.worldReward.food) {
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + def.worldReward.food);
+    }
+    if (def.worldReward.threatDelta) {
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat + def.worldReward.threatDelta).toFixed(1)));
+    }
+    if (def.worldReward.gold) {
+      this.player.gold += def.worldReward.gold;
+    }
+
+    // Alchemist climax also wipes out active village plague immediately
+    if (this.player.professionId === 'alchemist') {
+      for (const npc of this.npcs) {
+        if (npc.status === 'sick') {
+          npc.status = 'alive';
+          this.world.patientsHealed += 1;
+        }
+      }
+      this.world.plagueActiveCount = 0;
+      this.world.plagueCuredThisRun = true;
+    }
+
+    const updatedClimaxes = Array.from(
+      new Set<ProfessionId>([...(this.legacy.completedJobClimaxes || []), this.player.professionId])
+    );
+    this.legacy = {
+      ...this.legacy,
+      ...def.legacyFlagUpdates,
+      completedJobClimaxes: updatedClimaxes,
+    };
+    saveLegacy(this.legacy);
+
+    this.grantQuestXp(80, def.title);
+    soundEngine.playLevelUp();
+    this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#fde047', 24);
+    this.pushToast(
+      `WAR CLIMAX COMPLETE · ${def.title} (${updatedClimaxes.length}/16 Voices United!)`,
+      'good'
+    );
+    this.saveActiveRun();
+    this.emitHud();
+    return { ok: true, message: `${def.title} anchored into the United 16 Voices!` };
   }
 
   private syncNPCSchedules(instant: boolean) {
@@ -2954,6 +3188,10 @@ export class GameEngine {
     const nextHop: ZoneId = fromZone === 'plaza' ? toZone : 'plaza';
     const map = WORLD_MAPS[fromZone];
     return map.portals.find((p) => p.targetZone === nextHop) || map.portals[0] || null;
+  }
+
+  public findGridPath(zone: ZoneId, startX: number, startY: number, goalX: number, goalY: number): Array<{ x: number; y: number }> {
+    return this.computeGridPath(zone, startX, startY, goalX, goalY);
   }
 
   private computeGridPath(zone: ZoneId, startX: number, startY: number, goalX: number, goalY: number): Array<{ x: number; y: number }> {
@@ -3068,6 +3306,47 @@ export class GameEngine {
               npc.zone === npc.targetZone ? npc.currentActivity.slice(0, 30) : 'Passing through Plaza';
             npc.speechTimer = 2.8;
           }
+        } else if (npc.zone === this.player.zone) {
+          // Living micro-behaviors when settled at work/home!
+          if (Math.random() < dt * 0.14) {
+            if (npc.status === 'sick') {
+              this.spawnParticles(npc.x * TILE_SIZE + 21, npc.y * TILE_SIZE + 14, '#c084fc', 3);
+              if (npc.speechTimer <= 0) {
+                npc.speechBubble = '*cough* Fever rising...';
+                npc.speechTimer = 2.6;
+              }
+            } else {
+              const def = getNPCDef(npc.id);
+              // Co-located relationship banter check
+              if (def.relationships && npc.lastBanterDay !== this.world.day) {
+                const partner = def.relationships.find((r) => {
+                  const other = this.npcs.find((o) => o.id === r.npcId);
+                  return (
+                    other &&
+                    other.status !== 'dead' &&
+                    other.zone === npc.zone &&
+                    Math.hypot(other.x - npc.x, other.y - npc.y) < 5.5
+                  );
+                });
+                if (partner) {
+                  const partnerNpc = this.npcs.find((o) => o.id === partner.npcId);
+                  const partnerDef = getNPCDef(partner.npcId);
+                  npc.lastBanterDay = this.world.day;
+                  npc.speechBubble = `Hey ${partnerDef.name.split(' ').pop()}, stay sharp!`;
+                  npc.speechTimer = 3.2;
+                  if (partnerNpc && partnerNpc.speechTimer <= 0) {
+                    partnerNpc.lastBanterDay = this.world.day;
+                    partnerNpc.speechBubble = `${def.name.split(' ')[0]}, good to see you!`;
+                    partnerNpc.speechTimer = 3.2;
+                  }
+                }
+              } else if (npc.speechTimer <= 0 && Math.random() < 0.15) {
+                this.spawnParticles(npc.x * TILE_SIZE + 21, npc.y * TILE_SIZE + 12, def.color, 2);
+                npc.speechBubble = npc.currentActivity.slice(0, 28);
+                npc.speechTimer = 2.4;
+              }
+            }
+          }
         }
         continue;
       }
@@ -3104,43 +3383,23 @@ export class GameEngine {
     }
   }
 
-  private spawnEnemiesForPhase(phase: InvasionPhase) {
-    const spots: Array<{ zone: ZoneId; x: number; y: number; kind: EnemyEntity['kind'] }> = [
-      { zone: 'forest', x: 16, y: 12, kind: 'imp' },
-      { zone: 'forest', x: 24, y: 11, kind: phase >= 2 ? 'shadow_stalker' : 'imp' },
-      { zone: 'mine', x: 16, y: 10, kind: phase >= 2 ? 'abyss_golem' : 'imp' },
-      { zone: 'mine', x: 20, y: 5, kind: 'abyss_golem' },
-    ];
-    if (phase >= 3) {
-      spots.push({ zone: 'forest', x: 28, y: 12, kind: 'demon_vanguard' });
-      spots.push({ zone: 'tower', x: 14, y: 15, kind: 'shadow_stalker' });
-    }
-    if (phase >= 4) {
-      spots.push({ zone: 'plaza', x: 29, y: 13, kind: 'demon_vanguard' });
-    }
-
-    for (const s of spots) {
-      this.spawnEnemyNear(s.kind, s.zone, s.x, s.y);
-    }
-  }
-
-  private spawnEnemyNear(kind: EnemyEntity['kind'], zone: ZoneId, x: number, y: number) {
+  private spawnMonsterFromDef(
+    def: BestiaryDef,
+    zone: ZoneId,
+    x: number,
+    y: number,
+    idPrefix = 'enemy'
+  ) {
     const phaseMult = 1 + (this.world.phase - 1) * 0.22;
-    const baseStats =
-      kind === 'imp' ? { name: 'Ash Imp', hp: 32, dmg: 7, spd: 2.25, col: '#f43f5e' } :
-      kind === 'shadow_stalker' ? { name: 'Shadow Stalker', hp: 56, dmg: 11, spd: 2.85, col: '#a855f7' } :
-      kind === 'corrupted_ent' ? { name: 'Awakened Ent', hp: 78, dmg: 13, spd: 1.65, col: '#15803d' } :
-      kind === 'abyss_golem' ? { name: 'Abyss Golem', hp: 90, dmg: 15, spd: 1.55, col: '#6366f1' } :
-      { name: 'Demon Vanguard', hp: 130, dmg: 18, spd: 2.15, col: '#dc2626' };
-
-    const scaledHp = Math.round(baseStats.hp * phaseMult);
-    const scaledDmg = Math.round(baseStats.dmg * (1 + (this.world.phase - 1) * 0.15));
+    const scaledHp = Math.round(def.baseHp * phaseMult);
+    const scaledDmg = Math.round(def.baseDmg * (1 + (this.world.phase - 1) * 0.15));
 
     this.enemies.push({
-      id: `enemy_${this.nextId++}`,
+      id: `${idPrefix}_${this.nextId++}`,
+      bestiaryId: def.id,
       zone,
-      kind,
-      name: baseStats.name,
+      kind: def.kind,
+      name: def.name,
       x,
       y,
       vx: 0,
@@ -3148,18 +3407,96 @@ export class GameEngine {
       hp: scaledHp,
       maxHp: scaledHp,
       damage: scaledDmg,
-      speed: baseStats.spd,
-      color: baseStats.col,
+      speed: def.baseSpeed * 0.85,
+      color: def.color,
+      accentColor: def.accentColor,
       state: 'patrol',
-      stateTimer: 1 + Math.random() * 2,
+      stateTimer: 1 + Math.random() * 1.8,
       hitFlash: 0,
       attackAngle: 0,
+      bossPhase: 1,
+      bossActionTimer: 2.2,
+      shielded: false,
+      shieldHitsRemaining: 0,
+      isMiniBoss: def.isMiniBoss,
+      abilityKind: def.abilityKind,
+    });
+  }
+
+  private spawnEnemiesForPhase(phase: InvasionPhase) {
+    const forestPool = pickMonsterPoolForZone('forest', phase, this.world.hour, this.world.weather);
+    const minePool = pickMonsterPoolForZone('mine', phase, this.world.hour, this.world.weather);
+    const towerPool = pickMonsterPoolForZone('tower', phase, this.world.hour, this.world.weather);
+
+    const pickFrom = (pool: BestiaryDef[], idx: number) => pool[idx % pool.length] || getBestiaryDef('imp');
+
+    this.spawnMonsterFromDef(pickFrom(forestPool, 0), 'forest', 16, 12);
+    this.spawnMonsterFromDef(pickFrom(forestPool, 1), 'forest', 24, 11);
+    this.spawnMonsterFromDef(pickFrom(minePool, 0), 'mine', 16, 10);
+    this.spawnMonsterFromDef(pickFrom(minePool, 1), 'mine', 20, 5);
+
+    if (phase >= 2) {
+      this.spawnMonsterFromDef(pickFrom(towerPool, 0), 'tower', 14, 15);
+    }
+    if (phase >= 3) {
+      this.spawnMonsterFromDef(getBestiaryDef('demon_vanguard'), 'forest', 28, 12);
+    }
+    if (phase >= 4) {
+      this.spawnMonsterFromDef(getBestiaryDef('siege_colossus'), 'plaza', 29, 13);
+    }
+
+    this.ensureRegionalMiniBosses();
+  }
+
+  private ensureRegionalMiniBosses() {
+    const maybeSpawnMini = (id: string, zone: ZoneId, x: number, y: number) => {
+      if (!this.enemies.some((e) => e.bestiaryId === id && e.zone === zone && e.hp > 0)) {
+        this.spawnMonsterFromDef(getBestiaryDef(id), zone, x, y, 'miniboss');
+      }
+    };
+    maybeSpawnMini('gnarlheart_patriarch', 'forest', 23, 15);
+    maybeSpawnMini('obsidian_colossus', 'mine', 15, 5);
+    if (this.world.phase >= 2) {
+      maybeSpawnMini('void_harpy_matriarch', 'tower', 12, 10);
+      maybeSpawnMini('abyssal_leviathan', 'forest', 16, 17);
+    }
+  }
+
+  private spawnEnemyNear(kind: EnemyEntity['kind'], zone: ZoneId, x: number, y: number) {
+    const def = getBestiaryDef(kind);
+    this.spawnMonsterFromDef(def, zone, x, y);
+  }
+
+  private fireEnemyProjectile(
+    enemy: EnemyEntity,
+    angle: number,
+    kind: ProjectileEntity['kind'],
+    speed = 6.2,
+    dmgScale = 0.85
+  ) {
+    const color =
+      kind === 'enemy_fireball' ? '#fb923c' :
+      kind === 'enemy_spore' ? '#a3e635' :
+      kind === 'enemy_tidal' ? '#22d3ee' : '#e879f9';
+    this.projectiles.push({
+      id: this.nextId++,
+      zone: enemy.zone,
+      kind,
+      isEnemy: true,
+      x: enemy.x,
+      y: enemy.y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      damage: Math.max(4, Math.round(enemy.damage * dmgScale)),
+      color,
+      life: 2.1,
+      maxLife: 2.1,
     });
   }
 
   private updateEnemies(dt: number) {
     const disguiseFactor = this.player.equippedOutfitId === 'demon_disguise' ? 0.45 : 1.0;
-    const aggroRange = (this.player.isStealthed ? 2.2 : 6.2) * disguiseFactor;
+    const aggroRange = (this.player.isStealthed ? 2.2 : 6.5) * disguiseFactor;
 
     for (const e of this.enemies) {
       if (e.zone !== this.player.zone || e.hp <= 0) continue;
@@ -3168,6 +3505,53 @@ export class GameEngine {
       const dx = this.player.x - e.x;
       const dy = this.player.y - e.y;
       const dist = Math.hypot(dx, dy);
+      const baseAngle = Math.atan2(dy, dx);
+
+      // ALttP Multi-Phase Boss AI for Malakor + Shielded Mini-Boss Transitions
+      if (e.kind === 'demon_king') {
+        const hpRatio = e.hp / e.maxHp;
+        if ((e.bossPhase ?? 1) === 1 && hpRatio <= 0.66) {
+          e.bossPhase = 2;
+          e.shielded = true;
+          e.shieldHitsRemaining = 3;
+          this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE - 22, 'ECLIPSE SHIELD!', '#c084fc');
+          this.pushToast('Malakor raises an Eclipse Shield & summons Ash Imps! Strike 3x or break with Weakness.', 'danger');
+          const addsAlive = this.enemies.filter((o) => o.zone === 'forest' && o.kind === 'imp' && o.hp > 0).length;
+          if (addsAlive < 2) {
+            this.spawnMonsterFromDef(getBestiaryDef('imp'), 'forest', 28, 10, 'summon');
+            this.spawnMonsterFromDef(getBestiaryDef('imp'), 'forest', 28, 14, 'summon');
+          }
+          for (let k = -2; k <= 2; k++) {
+            this.fireEnemyProjectile(e, baseAngle + k * 0.34, 'enemy_fireball', 6.4, 0.85);
+          }
+        } else if ((e.bossPhase ?? 1) === 2 && hpRatio <= 0.33) {
+          e.bossPhase = 3;
+          e.shielded = false;
+          // Blink near Frontier Gate
+          const blinkSpots = [
+            { x: 27, y: 12 },
+            { x: 31, y: 10 },
+            { x: 31, y: 14 },
+          ];
+          const spot = blinkSpots[Math.floor(Math.random() * blinkSpots.length)];
+          if (this.isPositionWalkable('forest', spot.x, spot.y)) {
+            e.x = spot.x;
+            e.y = spot.y;
+          }
+          for (let k = 0; k < 6; k++) {
+            this.fireEnemyProjectile(e, (Math.PI * 2 * k) / 6, 'enemy_voidbolt', 6.8, 0.9);
+          }
+          e.state = 'recover';
+          e.stateTimer = 1.25;
+          this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE - 24, 'PHASE 3: ECLIPSE FURY!', '#fbbf24');
+          this.pushToast('Malakor blinks & unleashes Void Spirals—dodge with [Shift] and punish his recovery!', 'warn');
+        }
+      } else if (e.bestiaryId === 'obsidian_colossus' && !e.shielded && e.bossPhase !== 2 && e.hp <= e.maxHp * 0.5) {
+        e.bossPhase = 2;
+        e.shielded = true;
+        e.shieldHitsRemaining = 3;
+        this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE - 18, 'OBSIDIAN GUARD!', '#c084fc');
+      }
 
       if (e.state === 'patrol') {
         e.stateTimer -= dt;
@@ -3188,20 +3572,47 @@ export class GameEngine {
           this.recordEnemyEncounter(e);
         }
       } else if (e.state === 'chase') {
-        if (dist > aggroRange * 1.45) {
+        if (dist > aggroRange * 1.5 && e.kind !== 'demon_king' && !e.isMiniBoss) {
           e.state = 'patrol';
           continue;
         }
-        const engageDist = e.kind === 'abyss_golem' || e.kind === 'demon_king' ? 1.45 : 1.25;
+
+        // Periodic ranged projectile volley for Bolt / Mini-Boss / Boss enemies
+        if (
+          e.abilityKind === 'bolt' ||
+          e.kind === 'demon_king' ||
+          e.isMiniBoss
+        ) {
+          e.bossActionTimer = (e.bossActionTimer ?? 2.2) - dt;
+          if (e.bossActionTimer <= 0 && dist < 8.5 && dist > 1.8) {
+            e.bossActionTimer = e.kind === 'demon_king' ? ((e.bossPhase ?? 1) >= 3 ? 1.8 : 2.5) : e.isMiniBoss ? 2.6 : 3.2;
+            const shotKind: ProjectileEntity['kind'] =
+              e.kind === 'sea_serpent' ? 'enemy_tidal' :
+              e.kind === 'corrupted_ent' || e.kind === 'plague_shade' ? 'enemy_spore' :
+              e.kind === 'harpy_drake' || e.kind === 'demon_king' ? 'enemy_voidbolt' : 'enemy_fireball';
+            if (e.kind === 'demon_king') {
+              for (let k = -1; k <= 1; k++) {
+                this.fireEnemyProjectile(e, baseAngle + k * 0.28, 'enemy_fireball', 6.3, 0.8);
+              }
+            } else if (e.isMiniBoss) {
+              this.fireEnemyProjectile(e, baseAngle - 0.2, shotKind, 5.8, 0.78);
+              this.fireEnemyProjectile(e, baseAngle + 0.2, shotKind, 5.8, 0.78);
+            } else {
+              this.fireEnemyProjectile(e, baseAngle, shotKind, 5.2, 0.72);
+            }
+          }
+        }
+
+        const engageDist = e.kind === 'abyss_golem' || e.kind === 'war_colossus' || e.kind === 'demon_king' ? 1.55 : 1.25;
         if (dist < engageDist) {
           e.state = 'windup';
           e.stateTimer =
-            e.kind === 'shadow_stalker' ? 0.42 :
-            e.kind === 'abyss_golem' ? 0.72 :
-            e.kind === 'demon_king' ? 0.65 : 0.55;
-          e.attackAngle = Math.atan2(dy, dx);
+            e.abilityKind === 'dash' ? 0.42 :
+            e.abilityKind === 'slam' ? 0.72 :
+            e.kind === 'demon_king' ? 0.62 : 0.55;
+          e.attackAngle = baseAngle;
         } else {
-          const rushBoost = e.kind === 'shadow_stalker' ? 1.15 : 1.0;
+          const rushBoost = e.abilityKind === 'dash' ? 1.15 : 1.0;
           const nx = e.x + (dx / dist) * e.speed * rushBoost * dt;
           const ny = e.y + (dy / dist) * e.speed * rushBoost * dt;
           if (this.isPositionWalkable(e.zone, nx, e.y)) e.x = nx;
@@ -3210,15 +3621,15 @@ export class GameEngine {
       } else if (e.state === 'windup') {
         e.stateTimer -= dt;
         if (e.stateTimer <= 0) {
-          const hitRadius = e.kind === 'abyss_golem' || e.kind === 'demon_king' ? 1.95 : 1.6;
-          if (e.kind === 'abyss_golem' || e.kind === 'demon_king') {
-            this.spawnParticles(e.x * TILE_SIZE + 21, e.y * TILE_SIZE + 21, e.color, 12);
+          const hitRadius = e.abilityKind === 'slam' || e.kind === 'demon_king' ? 2.05 : 1.6;
+          if (e.abilityKind === 'slam' || e.kind === 'demon_king') {
+            this.spawnParticles(e.x * TILE_SIZE + 21, e.y * TILE_SIZE + 21, e.color, 14);
           }
           if (dist < hitRadius && this.player.invulnTimer <= 0) {
             this.damagePlayer(e.damage, e.name);
           }
           e.state = 'recover';
-          e.stateTimer = e.kind === 'shadow_stalker' ? 0.55 : e.kind === 'abyss_golem' ? 0.9 : 0.7;
+          e.stateTimer = e.abilityKind === 'dash' ? 0.55 : e.abilityKind === 'slam' ? 0.9 : 0.7;
         }
       } else if (e.state === 'recover') {
         e.stateTimer -= dt;
@@ -3248,7 +3659,6 @@ export class GameEngine {
       p.x = nx;
       p.y = ny;
 
-      // Trail particle
       if (Math.random() < 0.45) {
         this.particles.push({
           x: p.x * TILE_SIZE + 21,
@@ -3262,14 +3672,29 @@ export class GameEngine {
         });
       }
 
-      // Resonate with ambient objects as class projectiles fly past!
+      // Enemy Projectile -> hits dodgeable Player!
+      if (p.isEnemy) {
+        if (Math.hypot(this.player.x - p.x, this.player.y - p.y) < 0.72) {
+          if (this.player.invulnTimer <= 0) {
+            const label =
+              p.kind === 'enemy_fireball' ? 'Crimson Fireball' :
+              p.kind === 'enemy_spore' ? 'Blight Spore' :
+              p.kind === 'enemy_tidal' ? 'Tidal Bolt' : 'Void Bolt';
+            this.damagePlayer(p.damage, label);
+          }
+          this.spawnParticles(p.x * TILE_SIZE + 21, p.y * TILE_SIZE + 21, p.color, 8);
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
+
       for (const obj of this.ambientObjects) {
         if (obj.zone === p.zone && Math.hypot(obj.x - p.x, obj.y - p.y) < 0.95 && obj.resonanceTimer <= 0.4) {
           this.reactAmbientObject(obj, 'skill');
         }
       }
 
-      // Check Enemy Hit
+      // Check Player Projectile hitting Enemy
       let hit = false;
       for (const e of this.enemies) {
         if (e.zone !== p.zone || e.hp <= 0) continue;
@@ -3278,28 +3703,35 @@ export class GameEngine {
           const comboMult = this.getComboBonuses().dmgMult;
           const isSplash = p.kind === 'alchemy_flask' || p.kind === 'qi_crescent';
           let anyWeak = false;
+          const applyProjHit = (target: EnemyEntity, mult = 1) => {
+            this.recordEnemyEncounter(target);
+            const weak = isWeaknessHit(target.bestiaryId || target.kind, this.player.professionId, this.player.equippedWeaponId);
+            if (weak) anyWeak = true;
+            let raw = p.damage * comboMult * (weak ? 1.55 : 1) * mult;
+            if (target.shielded) {
+              target.shieldHitsRemaining = Math.max(0, (target.shieldHitsRemaining ?? 3) - (weak ? 2 : 1));
+              if (target.shieldHitsRemaining <= 0) {
+                target.shielded = false;
+                this.spawnFloatingText(target.x * TILE_SIZE + 21, target.y * TILE_SIZE - 16, 'BARRIER SHATTERED!', '#fde047');
+              } else {
+                raw *= 0.3;
+              }
+            }
+            const finalDmg = Math.max(2, Math.round(raw));
+            target.hp -= finalDmg;
+            target.hitFlash = 0.16;
+            this.spawnFloatingText(target.x * TILE_SIZE + 21, target.y * TILE_SIZE, weak ? `WEAKNESS -${finalDmg}!` : `-${finalDmg}`, weak ? '#fde047' : p.color);
+            if (target.hp <= 0) this.onEnemyDefeated(target);
+          };
+
           if (isSplash) {
             for (const other of this.enemies) {
               if (other.zone === p.zone && other.hp > 0 && Math.hypot(other.x - p.x, other.y - p.y) < 2.1) {
-                this.recordEnemyEncounter(other);
-                const weak = isWeaknessHit(other.kind, this.player.professionId, this.player.equippedWeaponId);
-                if (weak) anyWeak = true;
-                const finalDmg = Math.max(2, Math.round(p.damage * comboMult * (weak ? 1.5 : 1)));
-                other.hp -= finalDmg;
-                other.hitFlash = 0.16;
-                this.spawnFloatingText(other.x * TILE_SIZE + 21, other.y * TILE_SIZE, weak ? `WEAK -${finalDmg}!` : `-${finalDmg}`, weak ? '#fde047' : p.color);
-                if (other.hp <= 0) this.onEnemyDefeated(other);
+                applyProjHit(other, 0.95);
               }
             }
           } else {
-            this.recordEnemyEncounter(e);
-            const weak = isWeaknessHit(e.kind, this.player.professionId, this.player.equippedWeaponId);
-            anyWeak = weak;
-            const finalDmg = Math.max(2, Math.round(p.damage * comboMult * (weak ? 1.55 : 1)));
-            e.hp -= finalDmg;
-            e.hitFlash = 0.16;
-            this.spawnFloatingText(e.x * TILE_SIZE + 21, e.y * TILE_SIZE, weak ? `WEAKNESS -${finalDmg}!` : `-${finalDmg}`, weak ? '#fde047' : p.color);
-            if (e.hp <= 0) this.onEnemyDefeated(e);
+            applyProjHit(e, 1);
           }
 
           this.registerComboHit(anyWeak ? 2 : 1);
@@ -3590,21 +4022,26 @@ export class GameEngine {
   }
 
   private onEnemyDefeated(enemy: EnemyEntity) {
-    const res = logBestiaryEvent(this.legacy, enemy.kind, this.world.day, true);
+    const bId = enemy.bestiaryId || enemy.kind;
+    const res = logBestiaryEvent(this.legacy, bId, this.world.day, true);
     this.legacy = res.next;
 
     this.world.demonsSlainThisRun += 1;
-    this.world.demonThreat = Math.max(0, this.world.demonThreat - 4);
+    this.world.demonThreat = Math.max(0, this.world.demonThreat - (enemy.isMiniBoss ? 8 : 4));
     const killXp =
       enemy.kind === 'demon_king' ? 120 :
-      enemy.kind === 'demon_vanguard' ? 36 :
+      enemy.isMiniBoss ? 55 :
+      enemy.kind === 'demon_vanguard' || enemy.kind === 'war_colossus' ? 36 :
       enemy.kind === 'abyss_golem' ? 28 :
       enemy.kind === 'corrupted_ent' || enemy.kind === 'shadow_stalker' ? 22 : 14;
     this.grantSkillXp('combat', killXp);
     soundEngine.playCoin();
 
-    // Pop out magnetized glowing loot drops on the world floor!
-    const goldReward = enemy.kind === 'demon_king' ? 300 : enemy.kind === 'demon_vanguard' ? 34 : enemy.kind === 'abyss_golem' ? 28 : 18;
+    const goldReward =
+      enemy.kind === 'demon_king' ? 300 :
+      enemy.isMiniBoss ? 90 :
+      enemy.kind === 'demon_vanguard' || enemy.kind === 'war_colossus' ? 38 :
+      enemy.kind === 'abyss_golem' ? 28 : 18;
     this.spawnLootDrop(enemy.zone, enemy.x - 0.25, enemy.y, 'gold', undefined, goldReward, '#fde047', `+${goldReward}g`);
     this.spawnLootDrop(
       enemy.zone,
@@ -3612,16 +4049,22 @@ export class GameEngine {
       enemy.y,
       'item',
       'demon_ichor',
-      enemy.kind === 'demon_king' ? 5 : 1,
+      enemy.kind === 'demon_king' ? 5 : enemy.isMiniBoss ? 2 : 1,
       '#e879f9',
       'Demon Essence'
     );
-    if (enemy.kind === 'corrupted_ent') {
-      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'spirit_wood', 1, '#34d399', 'Spirit Wood');
-    } else if (enemy.kind === 'abyss_golem') {
-      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'abyssal_ore', 1, '#818cf8', 'Abyssal Ore');
-    } else if (enemy.kind === 'shadow_stalker') {
-      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'mana_crystal', 1, '#60a5fa', 'Mana Shard');
+    if (bId === 'abyssal_leviathan') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'sleepless_fish', 1, '#38bdf8', 'Leviathan-Fry');
+    } else if (enemy.kind === 'corrupted_ent') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'spirit_wood', enemy.isMiniBoss ? 2 : 1, '#34d399', 'Spirit Wood');
+    } else if (enemy.kind === 'abyss_golem' || enemy.kind === 'war_colossus') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'abyssal_ore', enemy.isMiniBoss ? 2 : 1, '#818cf8', 'Abyssal Ore');
+    } else if (enemy.kind === 'shadow_stalker' || enemy.kind === 'harpy_drake') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'mana_crystal', enemy.isMiniBoss ? 2 : 1, '#60a5fa', 'Mana Shard');
+    } else if (enemy.kind === 'plague_shade') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'wild_herb', 1, '#2dd4bf', 'Moonleaf Herb');
+    } else if (enemy.kind === 'sea_serpent') {
+      this.spawnLootDrop(enemy.zone, enemy.x, enemy.y + 0.25, 'item', 'river_fish', 1, '#38bdf8', 'Silver Perch');
     }
 
     if (enemy.id.startsWith('incursion_')) {
@@ -3640,10 +4083,15 @@ export class GameEngine {
         this.pushToast(`Raider defeated! ${aliveRaiders} incursion fiends left.`, 'warn');
       }
     } else {
-      if (enemy.kind === 'demon_vanguard') {
-        this.grantQuestXp(25, 'Vanguard Slain');
+      if (enemy.isMiniBoss) {
+        this.grantQuestXp(40, `${enemy.name} Slain`);
+        this.pushToast(`MINI-BOSS DEFEATED · ${enemy.name}! (+40 Quest XP & Rare Relics)`, 'good');
+      } else {
+        if (enemy.kind === 'demon_vanguard' || enemy.kind === 'war_colossus') {
+          this.grantQuestXp(25, 'Vanguard Slain');
+        }
+        this.pushToast(`Defeated ${enemy.name}! Collect drops & Bestiary updated.`, 'good');
       }
-      this.pushToast(`Defeated ${enemy.name}! Collect drops & Bestiary updated.`, 'good');
     }
 
     if (enemy.kind === 'demon_king') {
@@ -3753,7 +4201,8 @@ export class GameEngine {
   private recordEnemyEncounter(enemy: EnemyEntity) {
     if (this.encounteredInSession.has(enemy.id)) return;
     this.encounteredInSession.add(enemy.id);
-    const res = logBestiaryEvent(this.legacy, enemy.kind, this.world.day, false);
+    const bId = enemy.bestiaryId || enemy.kind;
+    const res = logBestiaryEvent(this.legacy, bId, this.world.day, false);
     this.legacy = res.next;
     if (res.isNewDiscovery) {
       this.pushToast(`Bestiary Discovered: ${enemy.name}! Press [J] to inspect.`, 'good');
@@ -3826,28 +4275,42 @@ export class GameEngine {
   private replenishFrontierDemons(zone: ZoneId) {
     if (zone !== 'forest' && zone !== 'mine' && zone !== 'tower') return;
     const aliveInZone = this.enemies.filter((e) => e.zone === zone && e.hp > 0).length;
-    const targetCap = zone === 'forest' ? 2 + this.world.phase : zone === 'mine' ? 2 + Math.floor(this.world.phase / 2) : this.world.phase >= 2 ? 1 : 0;
+    const targetCap = zone === 'forest' ? 3 + this.world.phase : zone === 'mine' ? 2 + Math.floor(this.world.phase / 2) : this.world.phase >= 2 ? 2 : 0;
     if (aliveInZone >= targetCap) return;
 
-    const candidates: Array<{ x: number; y: number; kind: EnemyKind }> =
-      zone === 'forest'
-        ? [
-            { x: 16, y: 12, kind: 'imp' },
-            { x: 24, y: 11, kind: this.world.phase >= 2 ? 'shadow_stalker' : 'imp' },
-            { x: 26, y: 14, kind: this.world.phase >= 3 ? 'demon_vanguard' : 'corrupted_ent' },
-          ]
-        : zone === 'mine'
-        ? [
-            { x: 16, y: 10, kind: 'imp' },
-            { x: 20, y: 6, kind: 'abyss_golem' },
-          ]
-        : [{ x: 14, y: 15, kind: 'shadow_stalker' }];
-
+    const pool = pickMonsterPoolForZone(zone, this.world.phase, this.world.hour, this.world.weather);
+    const spawnPts: Record<'forest' | 'mine' | 'tower', Array<{ x: number; y: number }>> = {
+      forest: [
+        { x: 14, y: 12 },
+        { x: 24, y: 10 },
+        { x: 26, y: 14 },
+        { x: 16, y: 17 },
+      ],
+      mine: [
+        { x: 16, y: 10 },
+        { x: 20, y: 6 },
+        { x: 12, y: 16 },
+      ],
+      tower: [
+        { x: 14, y: 15 },
+        { x: 8, y: 14 },
+      ],
+    };
+    const pts = spawnPts[zone];
     const needed = targetCap - aliveInZone;
     for (let i = 0; i < needed; i++) {
-      const pick = candidates[i % candidates.length];
-      this.spawnEnemyNear(pick.kind, zone, pick.x + (Math.random() - 0.5) * 1.5, pick.y + (Math.random() - 0.5) * 1.5);
+      const def = pool[Math.floor(Math.random() * pool.length)];
+      const pt = pts[i % pts.length];
+      if (def) {
+        this.spawnMonsterFromDef(
+          def,
+          zone,
+          pt.x + (Math.random() - 0.5) * 1.4,
+          pt.y + (Math.random() - 0.5) * 1.4
+        );
+      }
     }
+    this.ensureRegionalMiniBosses();
   }
 
   public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
@@ -4217,6 +4680,10 @@ export class GameEngine {
       legacyActiveNotes: describeActiveLegacyModifiers(this.legacy),
       bestiary: { ...(this.legacy.bestiary || {}) },
       highestProfessionLevels: { ...(this.legacy.highestProfessionLevels || {}) },
+      completedJobClimaxes: [...(this.legacy.completedJobClimaxes || [])],
+      climaxCompletedThisRun: Boolean(this.world.climaxCompletedThisRun),
+      sickNpcCount: this.npcs.filter((n) => n.status === 'sick').length,
+      warSynergyCount: (this.legacy.completedJobClimaxes || []).length,
       activeEvent: this.getCurrentTownEvent(),
       eventActionClaimed: this.world.eventResolvedDay === this.world.day,
       incursionRemaining: this.world.incursionEnemiesRemaining,
@@ -4247,6 +4714,11 @@ export class GameEngine {
         zoneName: WORLD_MAPS[npc.zone].name,
         activity: npc.currentActivity,
         isMoving: isCommuting,
+        status: npc.status,
+        trust: npc.trust,
+        relationships: (def.relationships || []).map(
+          (r) => `${r.kind}: ${getNPCDef(r.npcId).name} — ${r.note}`
+        ),
         hasOpportunityForPlayer: Boolean(opportunity && isMatch && !claimed),
         opportunityTitle: opportunity ? opportunity.title : null,
         opportunityClaimed: claimed,

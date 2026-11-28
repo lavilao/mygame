@@ -318,6 +318,12 @@ export interface NPCScheduleEntry {
   opportunity?: NPCOpportunityDef;
 }
 
+export interface NPCRelationshipDef {
+  npcId: string;
+  kind: string;
+  note: string;
+}
+
 export interface NPCDef {
   id: string;
   name: string;
@@ -326,6 +332,7 @@ export interface NPCDef {
   hairColor: string;
   secret: string;
   testimony: string;
+  relationships?: NPCRelationshipDef[];
   schedule: NPCScheduleEntry[];
   calendarSchedules?: Partial<Record<TownEventType, NPCScheduleEntry[]>>;
   dialogsByPhase: Record<InvasionPhase, string[]>;
@@ -354,6 +361,7 @@ export interface NPCRuntimeState {
   currentActivity: string;
   speechBubble: string;
   speechTimer: number;
+  lastBanterDay?: number;
 }
 
 export type EnemyKind =
@@ -362,10 +370,19 @@ export type EnemyKind =
   | 'corrupted_ent'
   | 'abyss_golem'
   | 'demon_vanguard'
-  | 'demon_king';
+  | 'demon_king'
+  | 'slime_wisp'
+  | 'bone_hound'
+  | 'harpy_drake'
+  | 'sea_serpent'
+  | 'plague_shade'
+  | 'war_colossus';
+
+export type EnemyAbilityKind = 'lunge' | 'bolt' | 'slam' | 'dash' | 'aura' | 'summon';
 
 export interface EnemyEntity {
   id: string;
+  bestiaryId?: string;
   zone: ZoneId;
   kind: EnemyKind;
   name: string;
@@ -378,10 +395,17 @@ export interface EnemyEntity {
   damage: number;
   speed: number;
   color: string;
+  accentColor?: string;
   state: 'patrol' | 'chase' | 'windup' | 'recover';
   stateTimer: number;
   hitFlash: number;
   attackAngle: number;
+  bossPhase?: number;
+  bossActionTimer?: number;
+  shielded?: boolean;
+  shieldHitsRemaining?: number;
+  isMiniBoss?: boolean;
+  abilityKind?: EnemyAbilityKind;
 }
 
 export interface FloatingText {
@@ -409,7 +433,17 @@ export interface Particle {
 export interface ProjectileEntity {
   id: number;
   zone: ZoneId;
-  kind: 'arcane_bolt' | 'qi_crescent' | 'alchemy_flask' | 'throwing_knife' | 'sonic_note';
+  kind:
+    | 'arcane_bolt'
+    | 'qi_crescent'
+    | 'alchemy_flask'
+    | 'throwing_knife'
+    | 'sonic_note'
+    | 'enemy_fireball'
+    | 'enemy_spore'
+    | 'enemy_voidbolt'
+    | 'enemy_tidal';
+  isEnemy?: boolean;
   x: number;
   y: number;
   vx: number;
@@ -461,9 +495,10 @@ export interface BestiaryRecord {
 export interface LegacyData {
   runsCompleted: number;
   completedProfessions: ProfessionId[];
+  completedJobClimaxes: ProfessionId[];
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
   records: LegacyProfessionRecord[];
-  bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
+  bestiary: Record<string, BestiaryRecord>;
   forgedWeaponId: string | null; // e.g., 'ultima_esperanza' | 'broken_sword' | 'demon_slayer'
   forgedWeaponQuality: number; // 0..100
   foodReserves: number; // 0..100
@@ -561,6 +596,9 @@ export interface WorldRuntimeState {
   fishRelicFoundThisRun?: boolean;
   forestPactMadeThisRun?: boolean;
   forgeOverdriveActive?: boolean;
+  climaxCompletedThisRun?: boolean;
+  plagueActiveCount?: number;
+  eclipseFissuresSealed?: number;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
@@ -576,6 +614,9 @@ export interface NPCHudSummary {
   zoneName: string;
   activity: string;
   isMoving: boolean;
+  status: NPCRuntimeState['status'];
+  trust: number;
+  relationships: string[];
   hasOpportunityForPlayer: boolean;
   opportunityTitle: string | null;
   opportunityClaimed: boolean;
@@ -643,8 +684,12 @@ export interface HUDSnapshot {
   skills: Record<SkillKey, SkillProgress>;
   discoveredZones: ZoneId[];
   legacyActiveNotes: string[];
-  bestiary: Partial<Record<EnemyKind, BestiaryRecord>>;
+  bestiary: Record<string, BestiaryRecord>;
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
+  completedJobClimaxes: ProfessionId[];
+  climaxCompletedThisRun: boolean;
+  sickNpcCount: number;
+  warSynergyCount: number;
   activeEvent: TownEventDef;
   eventActionClaimed: boolean;
   incursionRemaining: number;

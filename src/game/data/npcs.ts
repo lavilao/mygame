@@ -7,10 +7,12 @@ import {
   ProfessionId,
   TownEventType,
   WeatherType,
-  ZoneId,
 } from '../types';
 
 export const NPCS: NPCDef[] = [
+  // =========================================================================
+  // 1-8: CORE VILLAGE PILLARS (Retained with expanded Relationships)
+  // =========================================================================
   {
     id: 'bob',
     name: 'Master Bob',
@@ -22,6 +24,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Stoke the Old Hearth',
     questItemRequired: 'coal',
     questRewardGold: 45,
+    relationships: [
+      { npcId: 'bram', kind: 'Supplier', note: 'Relies on Bram’s quarry ore carts for high-carbon steel.' },
+      { npcId: 'kael', kind: 'Tension', note: 'Clashes with Sgt. Kael over rushed militia blades vs true craft.' },
+      { npcId: 'garrick', kind: 'Mentor', note: 'Shares scrap springs with Tinker Garrick beside the smithy hearth.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 6, zone: 'smithy', x: 9, y: 7, activity: 'Resting at the smithy quarters' },
       {
@@ -146,9 +153,7 @@ export const NPCS: NPCDef[] = [
         'Smoke rises over the eastern ridge. Every hammer blow feels like a heartbeat.',
         'Remember: even if I fall, the anvil belongs to whoever keeps creating.',
       ],
-      4: [
-        'This is the final fire. Put everything you have into steel before the gate breaks.',
-      ],
+      4: ['This is the final fire. Put everything you have into steel before the gate breaks.'],
     },
   },
   {
@@ -162,6 +167,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Harvest Assistance',
     questItemRequired: 'wheat',
     questRewardGold: 35,
+    relationships: [
+      { npcId: 'nora', kind: 'Partner', note: 'Supplies freshly threshed grain straight to Nora’s Bakery oven.' },
+      { npcId: 'barnaby', kind: 'Helper', note: 'Trusts Barnaby to haul compost & harness plow oxen at dawn.' },
+      { npcId: 'ivy', kind: 'Close Friend', note: 'Swaps drought-hardy root cuttings with Botanist Ivy.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 6, zone: 'farm', x: 23, y: 17, activity: 'Sleeping in the farmhouse' },
       {
@@ -254,11 +264,6 @@ export const NPCS: NPCDef[] = [
         { startHour: 6, endHour: 21, zone: 'tavern', x: 22, y: 15, activity: 'Guarding town grain sacks in Tavern shelter' },
         { startHour: 21, endHour: 24, zone: 'farm', x: 23, y: 17, activity: 'Checking on family stores' },
       ],
-      arcane_night: [
-        { startHour: 0, endHour: 16, zone: 'farm', x: 14, y: 12, activity: 'Tending crops under shimmering skies' },
-        { startHour: 16, endHour: 22, zone: 'tower', x: 12, y: 12, activity: 'Gathering dew-blessed herbs on Tower path' },
-        { startHour: 22, endHour: 24, zone: 'farm', x: 23, y: 17, activity: 'Resting after twilight' },
-      ],
     },
     dialogsByPhase: {
       1: [
@@ -273,15 +278,13 @@ export const NPCS: NPCDef[] = [
         'Ash fell on the carrots last night. Only the deep-rooted Demon-Root refuses to die.',
         'Please tell the garrison to leave enough hands for the autumn sowing!',
       ],
-      4: [
-        'I sealed seeds in wax jars. Even if everything burns, someone will plant again.',
-      ],
+      4: ['I sealed seeds in wax jars. Even if everything burns, someone will plant again.'],
     },
   },
   {
     id: 'elara',
     name: 'Elara',
-    role: 'Rival Artisan & Tailor',
+    role: 'Master Tailor',
     color: '#9333ea',
     hairColor: '#1e1b4b',
     secret: 'Elara secretly trades demon-silk patterns with a courier from the frontier to keep her loom running.',
@@ -289,6 +292,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Fresh Linen Bolt',
     questItemRequired: 'linen_cloth',
     questRewardGold: 40,
+    relationships: [
+      { npcId: 'lin', kind: 'Apprentice', note: 'Lin mixes botanical indigo & crimson dyes for Elara’s finest cloaks.' },
+      { npcId: 'vance', kind: 'Friction', note: 'Resents Elder Vance’s gilded civic banner orders during war.' },
+      { npcId: 'pip', kind: 'Secret Courier', note: 'Passes wrapped frontier bolts quietly via Courier Pip.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 7, zone: 'plaza', x: 7, y: 8, activity: 'Resting near the Tavern steps' },
       {
@@ -360,30 +368,7 @@ export const NPCS: NPCDef[] = [
       ],
       demon_incursion: [
         { startHour: 0, endHour: 6, zone: 'plaza', x: 7, y: 8, activity: 'Checking bar locks' },
-        { startHour: 6, endHour: 22, zone: 'tavern', x: 18, y: 10, activity: 'Stitching field bandages at Tavern shelter' },
-        { startHour: 22, endHour: 24, zone: 'tavern', x: 18, y: 10, activity: 'Tending wounded cloaks' },
-      ],
-      arcane_night: [
-        { startHour: 0, endHour: 16, zone: 'market', x: 21, y: 15, activity: 'Dyeing moonlit velvet' },
-        {
-          startHour: 16,
-          endHour: 22,
-          zone: 'tower',
-          x: 15,
-          y: 10,
-          activity: 'Collecting aurora-thread hues on Tower path',
-          opportunity: {
-            id: 'elara_aurora_thread',
-            title: 'Aurora Dye Inspiration',
-            description: 'Meet Elara under Wizard Tower auroras for enchanted lining and arcane insight.',
-            professions: ['tailor', 'mage', 'bard'],
-            actionLabel: 'Bottle Starlight Thread',
-            rewardSummary: '+1 Mana Shard, +1 Woven Linen, +25 Tailoring XP',
-            rewardItems: [{ id: 'mana_crystal', qty: 1 }, { id: 'linen_cloth', qty: 1 }],
-            rewardSkillXp: { skill: 'tailoring', amount: 25 },
-          },
-        },
-        { startHour: 22, endHour: 24, zone: 'tavern', x: 18, y: 10, activity: 'Sketching aurora motifs' },
+        { startHour: 6, endHour: 24, zone: 'tavern', x: 18, y: 10, activity: 'Stitching field bandages at Tavern shelter' },
       ],
     },
     dialogsByPhase: {
@@ -395,12 +380,8 @@ export const NPCS: NPCDef[] = [
         'Every militia recruit needs brigandine stitching before the eastern road closes.',
         'Your skill is sharpening. Perhaps rivalry makes both of us better.',
       ],
-      3: [
-        'Cloth is stained with soot now, yet people stand taller when wearing clean colors.',
-      ],
-      4: [
-        'Wear something worthy of memory when you walk to the gate.',
-      ],
+      3: ['Cloth is stained with soot now, yet people stand taller when wearing clean colors.'],
+      4: ['Wear something worthy of memory when you walk to the gate.'],
     },
   },
   {
@@ -414,6 +395,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Iron for the Line',
     questItemRequired: 'iron_ore',
     questRewardGold: 50,
+    relationships: [
+      { npcId: 'dorn', kind: 'Second-in-Command', note: 'Trusts Sentinel Dorn to keep East Gate spears standing straight.' },
+      { npcId: 'corvus', kind: 'Night Watch', note: 'Briefs Corvus before midnight curfew patrols.' },
+      { npcId: 'bob', kind: 'Tension', note: 'Argues weekly with Master Bob over forge quotas.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 5, zone: 'plaza', x: 27, y: 21, activity: 'Inspecting night watch at Barracks' },
       {
@@ -492,15 +478,9 @@ export const NPCS: NPCDef[] = [
         'Keep your eyes open past the east gate. Imps are testing the treeline earlier than last year.',
         'A sword without rations behind it breaks faster than rust.',
       ],
-      2: [
-        'Half the recruits are farm boys holding spears upside down. Donate supplies at the Barracks banner when you can.',
-      ],
-      3: [
-        'Sleep is a luxury. Every patrol returns with fewer boots.',
-      ],
-      4: [
-        'No speeches left. Hold the walls until breath runs out.',
-      ],
+      2: ['Half the recruits are farm boys holding spears upside down. Donate supplies at the Barracks banner when you can.'],
+      3: ['Sleep is a luxury. Every patrol returns with fewer boots.'],
+      4: ['No speeches left. Hold the walls until breath runs out.'],
     },
   },
   {
@@ -514,6 +494,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Resonant Shards',
     questItemRequired: 'mana_crystal',
     questRewardGold: 60,
+    relationships: [
+      { npcId: 'tomas', kind: 'Colleague', note: 'Debates forgotten First-Era texts nightly with Archivist Tomas.' },
+      { npcId: 'seraphina', kind: 'Respect', note: 'Monitors peak summit Qi resonance alongside Shrine Maiden Seraphina.' },
+      { npcId: 'finn', kind: 'Client', note: 'Purchases distilled clarity tonics from Finn during long cipher shifts.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 15, zone: 'tower', x: 20, y: 10, activity: 'Translating ancient runes in the Tower' },
       {
@@ -556,39 +541,6 @@ export const NPCS: NPCDef[] = [
       { startHour: 22, endHour: 24, zone: 'tower', x: 21, y: 9, activity: 'Recording star omens' },
     ],
     calendarSchedules: {
-      market_day: [
-        { startHour: 0, endHour: 11, zone: 'tower', x: 20, y: 10, activity: 'Cataloging rune shards' },
-        { startHour: 11, endHour: 16, zone: 'market', x: 7, y: 14, activity: 'Buying rare inks at Grand Market' },
-        { startHour: 16, endHour: 24, zone: 'tower', x: 21, y: 9, activity: 'Testing purchased crystal catalysts' },
-      ],
-      festival: [
-        { startHour: 0, endHour: 11, zone: 'tower', x: 20, y: 10, activity: 'Inking commemorative wards' },
-        { startHour: 11, endHour: 19, zone: 'plaza', x: 19, y: 15, activity: 'Checking Plaza fountain seals amidst celebration' },
-        { startHour: 19, endHour: 24, zone: 'tower', x: 21, y: 9, activity: 'Observing festival lanterns from the Tower' },
-      ],
-      demon_incursion: [
-        { startHour: 0, endHour: 6, zone: 'tower', x: 20, y: 10, activity: 'Sensing Abyssal tremors' },
-        {
-          startHour: 6,
-          endHour: 22,
-          zone: 'plaza',
-          x: 16,
-          y: 11,
-          activity: 'Anchoring protective wards by Plaza Fountain',
-          opportunity: {
-            id: 'orin_fountain_ward',
-            title: 'Fountain Ward Channeling',
-            description: 'Help Orin stabilize the Plaza Fountain bedrock seal while demons raid.',
-            professions: ['mage', 'cultivator', 'alchemist', 'bard'],
-            actionLabel: 'Anchor Protective Ward',
-            rewardSummary: '+1 Mana Shard, +40 Focus, +6 DEF Ward (8h)',
-            rewardItems: [{ id: 'mana_crystal', qty: 1 }],
-            rewardHeal: { focus: 40 },
-            rewardBuff: { name: 'Fountain Aegis Ward', attackBonus: 3, defenseBonus: 6, hoursLeft: 8 },
-          },
-        },
-        { startHour: 22, endHour: 24, zone: 'tower', x: 21, y: 9, activity: 'Re-sealing rift charts' },
-      ],
       arcane_night: [
         { startHour: 0, endHour: 15, zone: 'tower', x: 20, y: 10, activity: 'Preparing Ley Convergence apparatus' },
         {
@@ -617,15 +569,9 @@ export const NPCS: NPCDef[] = [
         'Mana is memory frozen into crystal. Handle the Tower altar with a steady mind.',
         'Beware draining your Sanity—runes answer back when you push too far.',
       ],
-      2: [
-        'The boundary between this realm and the Abyss grows paper-thin after dusk.',
-      ],
-      3: [
-        'Time and Death runes hum in unison now. Only fools ignore the countdown.',
-      ],
-      4: [
-        'All equations converge on Day 365. Make your choice count.',
-      ],
+      2: ['The boundary between this realm and the Abyss grows paper-thin after dusk.'],
+      3: ['Time and Death runes hum in unison now. Only fools ignore the countdown.'],
+      4: ['All equations converge on Day 365. Make your choice count.'],
     },
   },
   {
@@ -639,6 +585,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Fresh Catch for Stew',
     questItemRequired: 'river_fish',
     questRewardGold: 40,
+    relationships: [
+      { npcId: 'salty', kind: 'Regular Supplier', note: 'Buys Salty Pete’s whole morning bucket for Tavern chowder.' },
+      { npcId: 'mira', kind: 'Sponsor', note: 'Gives Mira free supper in exchange for evening lute sets.' },
+      { npcId: 'tessa', kind: 'Friend', note: 'Keeps spiced cider warm for Tessa when lantern shifts end.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 7, zone: 'tavern', x: 6, y: 5, activity: 'Resting upstairs at the Tavern' },
       {
@@ -680,36 +631,10 @@ export const NPCS: NPCDef[] = [
       },
     ],
     calendarSchedules: {
-      market_day: [
-        { startHour: 0, endHour: 7, zone: 'tavern', x: 6, y: 5, activity: 'Baking tavern spice loaves' },
-        {
-          startHour: 7,
-          endHour: 16,
-          zone: 'market',
-          x: 12,
-          y: 9,
-          activity: 'Running the Market Spice & Chowder Stand',
-          opportunity: {
-            id: 'lyra_market_chowder',
-            title: 'Grand Market Chowder Bowl',
-            description: 'Lyra ladles hot perch chowder to keep merchants and fishers energized.',
-            professions: 'all',
-            actionLabel: 'Grab Market Chowder',
-            rewardSummary: '+30 HP, +40 Stamina, +3 ATK Buff (8h)',
-            rewardHeal: { hp: 30, stamina: 40 },
-            rewardBuff: { name: 'Spiced Chowder Warmth', attackBonus: 3, defenseBonus: 2, hoursLeft: 8 },
-          },
-        },
-        { startHour: 16, endHour: 24, zone: 'tavern', x: 15, y: 8, activity: 'Hosting Market Night crowds' },
-      ],
       festival: [
         { startHour: 0, endHour: 10, zone: 'tavern', x: 15, y: 8, activity: 'Spicing festival punch barrels' },
         { startHour: 10, endHour: 19, zone: 'plaza', x: 15, y: 15, activity: 'Passing cider cups around the Plaza' },
         { startHour: 19, endHour: 24, zone: 'tavern', x: 15, y: 8, activity: 'Leading the Tavern Festival banquet' },
-      ],
-      demon_incursion: [
-        { startHour: 0, endHour: 7, zone: 'tavern', x: 6, y: 5, activity: 'Sheltering guests indoors' },
-        { startHour: 7, endHour: 24, zone: 'tavern', x: 15, y: 8, activity: 'Boiling broth & bandages at Tavern shelter' },
       ],
     },
     dialogsByPhase: {
@@ -717,15 +642,9 @@ export const NPCS: NPCDef[] = [
         'Welcome to The Cracked Cup! Warm hearth, cold ale, and every rumor in town.',
         'Use the kitchen hearth anytime if you want to cook rations for the road.',
       ],
-      2: [
-        'Laughter comes slower lately, so a hot meal matters twice as much.',
-      ],
-      3: [
-        'I’m watering down nothing—people deserve real strength before tomorrow comes.',
-      ],
-      4: [
-        'The Last Banquet pot is simmering. Eat well before you go.',
-      ],
+      2: ['Laughter comes slower lately, so a hot meal matters twice as much.'],
+      3: ['I’m watering down nothing—people deserve real strength before tomorrow comes.'],
+      4: ['The Last Banquet pot is simmering. Eat well before you go.'],
     },
   },
   {
@@ -739,6 +658,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Timber Shipment',
     questItemRequired: 'wood_common',
     questRewardGold: 38,
+    relationships: [
+      { npcId: 'pip', kind: 'Employer', note: 'Pays Courier Pip extra coin for road price dispatches.' },
+      { npcId: 'vance', kind: 'Debtor', note: 'Holds municipal bridge promissory notes signed by Vance.' },
+      { npcId: 'salty', kind: 'Rivalry', note: 'Constantly haggles harbor landing tariffs with Salty Pete.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 6, zone: 'tavern', x: 20, y: 9, activity: 'Counting coin by candlelight' },
       {
@@ -802,30 +726,12 @@ export const NPCS: NPCDef[] = [
         },
         { startHour: 18, endHour: 24, zone: 'tavern', x: 19, y: 11, activity: 'Auditing Grand Market profits' },
       ],
-      festival: [
-        { startHour: 0, endHour: 10, zone: 'market', x: 14, y: 9, activity: 'Hanging gilded merchant pennants' },
-        { startHour: 10, endHour: 20, zone: 'plaza', x: 20, y: 12, activity: 'Tossing festival coins near Plaza stalls' },
-        { startHour: 20, endHour: 24, zone: 'tavern', x: 19, y: 11, activity: 'Buying rounds for caravan guards' },
-      ],
-      demon_incursion: [
-        { startHour: 0, endHour: 6, zone: 'tavern', x: 20, y: 9, activity: 'Locking strongboxes' },
-        { startHour: 6, endHour: 22, zone: 'tavern', x: 12, y: 13, activity: 'Issuing emergency supply vouchers indoors' },
-        { startHour: 22, endHour: 24, zone: 'tavern', x: 19, y: 11, activity: 'Tallied losses at candlelit table' },
-      ],
     },
     dialogsByPhase: {
-      1: [
-        'Buy low while the roads are clear, friend. Peace is always undervalued.',
-      ],
-      2: [
-        'War tariffs just doubled metal and herb margins! Opportunity knocks loudly.',
-      ],
-      3: [
-        'Caravans stopped coming from the capital. Everything left in these walls is all we have.',
-      ],
-      4: [
-        'Gold feels lighter than ash today... yet maybe even a Demon Envoy has a price.',
-      ],
+      1: ['Buy low while the roads are clear, friend. Peace is always undervalued.'],
+      2: ['War tariffs just doubled metal and herb margins! Opportunity knocks loudly.'],
+      3: ['Caravans stopped coming from the capital. Everything left in these walls is all we have.'],
+      4: ['Gold feels lighter than ash today... yet maybe even a Demon Envoy has a price.'],
     },
   },
   {
@@ -839,6 +745,11 @@ export const NPCS: NPCDef[] = [
     questTitle: 'Soothing Moonleaf',
     questItemRequired: 'wild_herb',
     questRewardGold: 45,
+    relationships: [
+      { npcId: 'tomas', kind: 'Confidant', note: 'Trusts Tomas to archive delicate frontier treaties safely.' },
+      { npcId: 'kael', kind: 'Estranged Ally', note: 'Respects Kael’s discipline, yet conceals past tactical losses.' },
+      { npcId: 'cedric', kind: 'Political Weight', note: 'Relies on Cedric’s silver whenever granary coffers dip.' },
+    ],
     schedule: [
       { startHour: 0, endHour: 8, zone: 'plaza', x: 7, y: 21, activity: 'Inspecting the Town Hall steps at dawn' },
       {
@@ -863,11 +774,6 @@ export const NPCS: NPCDef[] = [
       { startHour: 17, endHour: 24, zone: 'plaza', x: 9, y: 21, activity: 'Drafting evening decrees near Town Hall' },
     ],
     calendarSchedules: {
-      market_day: [
-        { startHour: 0, endHour: 10, zone: 'plaza', x: 11, y: 14, activity: 'Checking trade tax seals' },
-        { startHour: 10, endHour: 16, zone: 'market', x: 16, y: 13, activity: 'Overseeing Grand Market weights & peace' },
-        { startHour: 16, endHour: 24, zone: 'plaza', x: 9, y: 21, activity: 'Filing weekly market charters' },
-      ],
       festival: [
         { startHour: 0, endHour: 9, zone: 'plaza', x: 9, y: 21, activity: 'Polishing the Magistrate chain' },
         {
@@ -891,30 +797,738 @@ export const NPCS: NPCDef[] = [
         },
         { startHour: 21, endHour: 24, zone: 'tavern', x: 10, y: 12, activity: 'Dining with guildmasters at Tavern' },
       ],
-      demon_incursion: [
-        { startHour: 0, endHour: 6, zone: 'plaza', x: 9, y: 21, activity: 'Dispatching emergency riders' },
-        { startHour: 6, endHour: 22, zone: 'plaza', x: 12, y: 15, activity: 'Coordinating citizen shelter in Plaza west' },
-        { startHour: 22, endHour: 24, zone: 'plaza', x: 9, y: 21, activity: 'Signing emergency supply writs' },
-      ],
-      arcane_night: [
-        { startHour: 0, endHour: 17, zone: 'plaza', x: 11, y: 14, activity: 'Reviewing Orin’s arcane warnings' },
-        { startHour: 17, endHour: 22, zone: 'tower', x: 13, y: 12, activity: 'Consulting Orin beneath the Leylines' },
-        { startHour: 22, endHour: 24, zone: 'plaza', x: 9, y: 21, activity: 'Writing sealed night dispatches' },
-      ],
     },
     dialogsByPhase: {
-      1: [
-        'Walls of Hope endures because every trade—from fisher to smith—pulls the same rope.',
-      ],
-      2: [
-        'Hard decrees leave scars, yet indecision destroys a town faster than monsters.',
-      ],
-      3: [
-        'Keep the Chronicle inspiring, Bard, or panic will open the gates before the demons do.',
-      ],
-      4: [
-        'Whatever happens at Day 365, let future generations know we stood.',
-      ],
+      1: ['Walls of Hope endures because every trade—from fisher to smith—pulls the same rope.'],
+      2: ['Hard decrees leave scars, yet indecision destroys a town faster than monsters.'],
+      3: ['Keep the Chronicle inspiring, Bard, or panic will open the gates before the demons do.'],
+      4: ['Whatever happens at Day 365, let future generations know we stood.'],
+    },
+  },
+
+  // =========================================================================
+  // 9-24: EXTENDED VILLAGE CAST (Stardew Valley / Fantasy Life Density)
+  // =========================================================================
+  {
+    id: 'finn',
+    name: 'Apothecary Finn',
+    role: 'Field Physician',
+    color: '#0891b2',
+    hairColor: '#f59e0b',
+    secret: 'Finn tested diluted Demon Essence on his own frostbitten fingers and found they stopped aching.',
+    testimony: 'The first fever victims didn’t die of hunger—black dust settled in their lungs after the forest burns.',
+    questTitle: 'Pestle Supply',
+    questItemRequired: 'wild_herb',
+    questRewardGold: 42,
+    relationships: [
+      { npcId: 'ivy', kind: 'Field Partner', note: 'Depends on Ivy’s dawn herb baskets for tonic infusions.' },
+      { npcId: 'orin', kind: 'Scholar Tie', note: 'Exchanges herbal sedatives for Archmage Orin’s crystal mortars.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 7, zone: 'market', x: 7, y: 17, activity: 'Sleeping beside the Apothecary racks' },
+      {
+        startHour: 7,
+        endHour: 15,
+        zone: 'market',
+        x: 7,
+        y: 15,
+        activity: 'Grinding Moonleaf poultices at the Bench',
+        opportunity: {
+          id: 'finn_reagent_prep',
+          title: 'Tincture Cleanse Check',
+          description: 'Assist Finn at the Apothecary Bench to receive field bandages and Alchemy practice.',
+          professions: ['alchemist', 'hero', 'soldier', 'farmer'],
+          actionLabel: 'Brew Sample Vial',
+          rewardSummary: '+1 Moonleaf Tonic, +25 Alchemy XP',
+          rewardItems: [{ id: 'herbal_tonic', qty: 1 }],
+          rewardSkillXp: { skill: 'alchemy', amount: 25 },
+        },
+      },
+      { startHour: 15, endHour: 20, zone: 'plaza', x: 13, y: 15, activity: 'Checking villagers for early coughs' },
+      { startHour: 20, endHour: 24, zone: 'tavern', x: 16, y: 14, activity: 'Sharing ginger tea at The Cracked Cup' },
+    ],
+    dialogsByPhase: {
+      1: ['Boil ditch-water before drinking, and save every crisp Moonleaf leaf you spot!'],
+      2: ['Coughs are drifting in from the eastern hamlets. Stock up on Tonics early.'],
+      3: ['The plague isn’t natural—we need true Panacea or healers walking every ward!'],
+      4: ['I’ll keep boiling herbs until every last glass vial shatters.'],
+    },
+  },
+  {
+    id: 'nora',
+    name: 'Baker Nora',
+    role: 'Village Miller & Baker',
+    color: '#d97706',
+    hairColor: '#fde047',
+    secret: 'Nora slips honey rolls onto orphan steps before sunrise so nobody has to beg at the Town Hall.',
+    testimony: 'Half our flour barrels got commandeered by noble seals, leaving laborers chewing stale oats.',
+    questTitle: 'Flour for the Ovens',
+    questItemRequired: 'wheat',
+    questRewardGold: 36,
+    relationships: [
+      { npcId: 'maria', kind: 'Partner', note: 'Waits by the north road every morning for Maria’s wheat sacks.' },
+      { npcId: 'lyra', kind: 'Cousin', note: 'Bakes dark rye loaves specifically for Lyra’s Tavern tables.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 5, zone: 'farm', x: 24, y: 17, activity: 'Kneading dawn dough by lantern light' },
+      {
+        startHour: 5,
+        endHour: 13,
+        zone: 'plaza',
+        x: 13,
+        y: 11,
+        activity: 'Passing fresh loaves in Plaza Mayor',
+        opportunity: {
+          id: 'nora_dawn_loaf',
+          title: 'Warm Hearth Loaf',
+          description: 'Early risers near the Plaza catch Nora distributing hot seeded bread.',
+          professions: ['cook', 'farmer', 'lumberjack', 'hero', 'soldier', 'miner'],
+          actionLabel: 'Grab Warm Rye Loaf',
+          rewardSummary: '+35 Stamina, +15 HP, +22 Cooking XP',
+          rewardHeal: { hp: 15, stamina: 35 },
+          rewardSkillXp: { skill: 'cooking', amount: 22 },
+        },
+      },
+      { startHour: 13, endHour: 18, zone: 'farm', x: 9, y: 16, activity: 'Milling wheat beside the Family Barn' },
+      { startHour: 18, endHour: 24, zone: 'tavern', x: 23, y: 14, activity: 'Helping Lyra scrub baking pans' },
+    ],
+    dialogsByPhase: {
+      1: ['Nothing rallies a sleepy morning like crust crisp out of the brick oven!'],
+      2: ['More mouths arrive every week, yet somehow Maria’s wheat still stretches.'],
+      3: ['Even when ash dust settles on the sill, people line up before dawn for warm bread.'],
+      4: ['I’ll bake till the last scoop of flour leaves the bin.'],
+    },
+  },
+  {
+    id: 'salty',
+    name: 'Salty Pete',
+    role: 'Harbor Master & Angler',
+    color: '#0284c7',
+    hairColor: '#94a3b8',
+    secret: 'Pete hooked an iron chest bearing a royal traitor crest at low tide and sank it back under the pilings.',
+    testimony: 'The sea went quiet a month before the demons came—no gulls, only cold lanterns under the waves.',
+    questTitle: 'Bait & Tackle Repair',
+    questItemRequired: 'river_fish',
+    questRewardGold: 42,
+    relationships: [
+      { npcId: 'lyra', kind: 'Buyer', note: 'Brings his heaviest Silver Perch straight up to Lyra’s kitchen.' },
+      { npcId: 'cedric', kind: 'Rivalry', note: 'Grumbles over Cedric’s pier docking levies every market day.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'plaza', x: 16, y: 21, activity: 'Mending hemp nets beside the Pier' },
+      {
+        startHour: 6,
+        endHour: 14,
+        zone: 'plaza',
+        x: 18,
+        y: 22,
+        activity: 'Casting lines off Southern Pier',
+        opportunity: {
+          id: 'salty_pier_cast',
+          title: 'Tide-Reading Lesson',
+          description: 'Stand beside Salty Pete at the harbor planks to learn deep-bite rhythm.',
+          professions: ['fisher', 'cook', 'rogue', 'alchemist'],
+          actionLabel: 'Pull Spare Catch',
+          rewardSummary: '+2 Silver Perch, +28 Fishing XP',
+          rewardItems: [{ id: 'river_fish', qty: 2 }],
+          rewardSkillXp: { skill: 'fishing', amount: 28 },
+        },
+      },
+      { startHour: 14, endHour: 19, zone: 'market', x: 10, y: 10, activity: 'Weighing fish baskets at Market' },
+      { startHour: 19, endHour: 24, zone: 'tavern', x: 11, y: 12, activity: 'Spinning sea yarns at The Cracked Cup' },
+    ],
+    dialogsByPhase: {
+      1: ['Watch the ripple ring twice—yank too early and all you catch is wet boots!'],
+      2: ['Tides taste faintly of brimstone lately. Something huge stirs down in the trench.'],
+      3: ['Even the perch swim nervously toward shallow pilings now. Keep your rod tight.'],
+      4: ['I’ve survived three hurricanes—this Crimson sky won’t capsize my pier!'],
+    },
+  },
+  {
+    id: 'seraphina',
+    name: 'Sister Seraphina',
+    role: 'Summit Shrine Maiden',
+    color: '#7c3aed',
+    hairColor: '#1e293b',
+    secret: 'Seraphina hears the fallen Hero’s lingering echo resonating inside the mountain meditation stone.',
+    testimony: 'Those on the peaks preach detachment, yet they still light incense hoping the valley survives.',
+    questTitle: 'Mountain Incense',
+    questItemRequired: 'wild_herb',
+    questRewardGold: 46,
+    relationships: [
+      { npcId: 'orin', kind: 'Peak Neighbor', note: 'Respects Orin’s vigilance though their disciplines differ.' },
+      { npcId: 'ivy', kind: 'Old Friend', note: 'Leaves prayer blossoms for Ivy along the lower ridge.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'tower', x: 8, y: 8, activity: 'Keeping dawn vigil at Summit Shrine' },
+      {
+        startHour: 6,
+        endHour: 15,
+        zone: 'tower',
+        x: 7,
+        y: 9,
+        activity: 'Sweeping stone steps & burning incense',
+        opportunity: {
+          id: 'seraphina_qi_bell',
+          title: 'Morning Clarity Bell',
+          description: 'Sit beside Sister Seraphina’s bronze wind-bell to settle Focus and fatigue.',
+          professions: ['cultivator', 'mage', 'bard', 'noble'],
+          actionLabel: 'Breathe with the Shrine Bell',
+          rewardSummary: '+45 Focus, +25 Stamina, +28 Cultivation XP',
+          rewardHeal: { focus: 45, stamina: 25 },
+          rewardSkillXp: { skill: 'cultivation', amount: 28 },
+        },
+      },
+      { startHour: 15, endHour: 20, zone: 'plaza', x: 15, y: 14, activity: 'Blessing Plaza fountain waters' },
+      { startHour: 20, endHour: 24, zone: 'tower', x: 9, y: 7, activity: 'Meditating beneath starlight' },
+    ],
+    dialogsByPhase: {
+      1: ['Calm breath weighs more than frantic steel. The mountain remembers every step.'],
+      2: ['Even clouds feel heavier lately—steady your core before darkness climbs higher.'],
+      3: ['Should you reach Stage 10 Awakening, descend with mercy, not pride.'],
+      4: ['The bell tolls across every realm tonight. Walk unafraid.'],
+    },
+  },
+  {
+    id: 'bram',
+    name: 'Foreman Bram',
+    role: 'Mine Overseer',
+    color: '#52525b',
+    hairColor: '#a16207',
+    secret: 'Bram bricked up Drift Seven himself after his crew saw an amethyst vein whisper names.',
+    testimony: 'The Baron taxed every ore cart twice while refusing to fund spare bracing timber.',
+    questTitle: 'Timber Pit Props',
+    questItemRequired: 'wood_common',
+    questRewardGold: 44,
+    relationships: [
+      { npcId: 'bob', kind: 'Trusted Trade', note: 'Sends his cleanest iron blooms straight to Master Bob.' },
+      { npcId: 'rowan', kind: 'Partner', note: 'Needs Rowan’s pine trunks to shore up unstable mine ceilings.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'plaza', x: 4, y: 11, activity: 'Sharpening pick wedges near West Gate' },
+      {
+        startHour: 6,
+        endHour: 16,
+        zone: 'mine',
+        x: 15,
+        y: 17,
+        activity: 'Inspecting mine bracing & ore veins',
+        opportunity: {
+          id: 'bram_vein_tip',
+          title: 'Vein Fault Read',
+          description: 'Foreman Bram points out soft seam strikes in the Abyssal Mine.',
+          professions: ['miner', 'blacksmith', 'soldier'],
+          actionLabel: 'Chip Tagged Vein',
+          rewardSummary: '+2 Iron Ore, +1 Black Coal, +28 Mining XP',
+          rewardItems: [{ id: 'iron_ore', qty: 2 }, { id: 'coal', qty: 1 }],
+          rewardSkillXp: { skill: 'mining', amount: 28 },
+        },
+      },
+      { startHour: 16, endHour: 20, zone: 'smithy', x: 20, y: 12, activity: 'Delivering ore sacks to Smithy' },
+      { startHour: 20, endHour: 24, zone: 'tavern', x: 10, y: 9, activity: 'Washing stone dust down with ale' },
+    ],
+    dialogsByPhase: {
+      1: ['Tap the beam twice before swinging—if it rings hollow, back out slowly!'],
+      2: ['Purple ore grows brighter down by the northern chasm. Don’t linger past midnight.'],
+      3: ['Golems walk right over loose rubble now. Carry a heavy hammer or strong pick.'],
+      4: ['Only thing tougher than granite is a miner who refuses to abandon his tunnel.'],
+    },
+  },
+  {
+    id: 'rowan',
+    name: 'Rowan',
+    role: 'Master Forester',
+    color: '#166534',
+    hairColor: '#7c2d12',
+    secret: 'Rowan carved quiet truces onto three boundary oaks so Awakened Ents spare northern logging camps.',
+    testimony: 'Every spear handle Sgt. Kael breaks costs an ancient sapling twenty years of growth.',
+    questTitle: 'Coal for Boundary Bonfires',
+    questItemRequired: 'coal',
+    questRewardGold: 42,
+    relationships: [
+      { npcId: 'bram', kind: 'Supplier', note: 'Hauls felled oak props up to Bram’s Abyssal Mine yard.' },
+      { npcId: 'ivy', kind: 'Sibling', note: 'Grew up foraging Old Forest clearings beside Botanist Ivy.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'plaza', x: 32, y: 11, activity: 'Resting beside East Timber Yard' },
+      {
+        startHour: 6,
+        endHour: 15,
+        zone: 'forest',
+        x: 11,
+        y: 12,
+        activity: 'Clearing fallen timber & watching saplings',
+        opportunity: {
+          id: 'rowan_sweetspot',
+          title: 'Ring-Grain Axe Rhythm',
+          description: 'Rowan teaches deep woodland swing timing along the Old Forest trail.',
+          professions: ['lumberjack', 'farmer', 'hero'],
+          actionLabel: 'Split Stacked Logs',
+          rewardSummary: '+3 Oak Timber, +28 Woodcutting XP',
+          rewardItems: [{ id: 'wood_common', qty: 3 }],
+          rewardSkillXp: { skill: 'woodcutting', amount: 28 },
+        },
+      },
+      { startHour: 15, endHour: 19, zone: 'market', x: 24, y: 9, activity: 'Pricing clean lumber planks' },
+      { startHour: 19, endHour: 24, zone: 'tavern', x: 14, y: 10, activity: 'Playing dice by the hearth' },
+    ],
+    dialogsByPhase: {
+      1: ['Read the lean of the crown before your axe kisses bark.'],
+      2: ['The Heartwood Shrine still answers kindly if you carry respect instead of fire.'],
+      3: ['Briarbeasts choke the eastern clearings—keep an edge sharp when felling!'],
+      4: ['If we survive, I mean to plant two acorns for every shield we split.'],
+    },
+  },
+  {
+    id: 'pip',
+    name: 'Courier Pip',
+    role: 'Swift Messenger',
+    color: '#0d9488',
+    hairColor: '#fbbf24',
+    secret: 'Pip memorized secret smuggler footpaths linking the Tavern cellar directly to Old Forest trails.',
+    testimony: 'Roads stay open longer for kids with fast shoes and small mouths.',
+    questTitle: 'Traveller’s Rations',
+    questItemRequired: 'carrot',
+    questRewardGold: 34,
+    relationships: [
+      { npcId: 'cedric', kind: 'Contract', note: 'Runs Cedric’s price slips across plaza stalls faster than bells ring.' },
+      { npcId: 'elara', kind: 'Whisperer', note: 'Delivers wrapped twilight bolts discreetly to Elara’s corner.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'tavern', x: 5, y: 9, activity: 'Snoozing on stacked grain bags' },
+      {
+        startHour: 6,
+        endHour: 12,
+        zone: 'plaza',
+        x: 16,
+        y: 10,
+        activity: 'Pinning bulletins near the Task Board',
+        opportunity: {
+          id: 'pip_rumor_run',
+          title: 'Early Dispatch Tipoff',
+          description: 'Courier Pip swaps fast alley shortcuts and dropped coins from road deliveries.',
+          professions: ['rogue', 'bard', 'merchant', 'noble'],
+          actionLabel: 'Trade Street Tips',
+          rewardSummary: '+18g Gold, +24 Stealth XP',
+          rewardGold: 18,
+          rewardSkillXp: { skill: 'stealth', amount: 24 },
+        },
+      },
+      { startHour: 12, endHour: 17, zone: 'market', x: 16, y: 11, activity: 'Delivering receipts across stalls' },
+      { startHour: 17, endHour: 21, zone: 'farm', x: 15, y: 14, activity: 'Dropping mail at Family Farmstead' },
+      { startHour: 21, endHour: 24, zone: 'tavern', x: 9, y: 12, activity: 'Sipping apple juice & eavesdropping' },
+    ],
+    dialogsByPhase: {
+      1: ['Bet I can cross Plaza Mayor faster than your dash roll! Need any letters sent?'],
+      2: ['Refugees say south bridges are packed bumper to bumper with carts.'],
+      3: ['Even demons can’t hit what never stands still on open cobbles!'],
+      4: ['I’ll carry every last dispatch while these boots still hold soles!'],
+    },
+  },
+  {
+    id: 'mira',
+    name: 'Mira',
+    role: 'Apprentice Lutenist',
+    color: '#db2777',
+    hairColor: '#fb7185',
+    secret: 'Mira wrote three verses mocking Elder Vance’s gold taxes—tucked inside an old ballad scroll.',
+    testimony: 'Songs don’t fill bellies, yet folks stop crying inside The Cracked Cup once strings start singing.',
+    questTitle: 'Fresh Stage Candle',
+    questItemRequired: 'linen_cloth',
+    questRewardGold: 38,
+    relationships: [
+      { npcId: 'lyra', kind: 'Grateful Friend', note: 'Rehearses beside Lyra’s counter until tavern chairs empty.' },
+      { npcId: 'tomas', kind: 'Muse', note: 'Turns Archivist Tomas’s dry dust histories into sung ballads.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 8, zone: 'tavern', x: 6, y: 16, activity: 'Tuning lute pegs beside the Stage' },
+      { startHour: 8, endHour: 14, zone: 'plaza', x: 16, y: 15, activity: 'Humming melodies by Plaza Fountain' },
+      {
+        startHour: 14,
+        endHour: 24,
+        zone: 'tavern',
+        x: 5,
+        y: 16,
+        activity: 'Playing evening ballads at The Cracked Cup',
+        opportunity: {
+          id: 'mira_stage_duet',
+          title: 'Evening Hearth Duet',
+          description: 'Step onto The Cracked Cup floor with Mira to lift town spirits and sharpen Lore.',
+          professions: ['bard', 'noble', 'cook', 'tailor'],
+          actionLabel: 'Join Tavern Harmonies',
+          rewardSummary: '+4 Village Morale, +25 Focus, +26 Lore XP',
+          rewardTownStats: { morale: 4 },
+          rewardHeal: { focus: 25 },
+          rewardSkillXp: { skill: 'lore', amount: 26 },
+        },
+      },
+    ],
+    dialogsByPhase: {
+      1: ['Every good tavern needs at least three songs nobody cries to—yet!'],
+      2: ['Townsfolk ask for brave ballads louder whenever bad news arrives from the East Gate.'],
+      3: ['Keep playing! Silence lets fear grow louder than steel.'],
+      4: ['If tomorrow’s dawn comes, every voice in Walls of Hope will belong to the song!'],
+    },
+  },
+  {
+    id: 'dorn',
+    name: 'Sentinel Dorn',
+    role: 'East Gate Spearman',
+    color: '#991b1b',
+    hairColor: '#475569',
+    secret: 'Dorn sneaks sweet carrots out to tired watch-dogs rather than slaughtering strays.',
+    testimony: 'Half my boots wore through last winter while garrison requisitions bought gilded spurs for captains.',
+    questTitle: 'Hot Broth on Watch',
+    questItemRequired: 'hearth_stew',
+    questRewardGold: 52,
+    relationships: [
+      { npcId: 'kael', kind: 'Commander', note: 'Follows Sgt. Kael’s shield drills without blinking.' },
+      { npcId: 'corvus', kind: 'Watch Relief', note: 'Hands the east lantern directly to Corvus every dusk.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 7, zone: 'plaza', x: 27, y: 21, activity: 'Resting beside Barracks south brazier' },
+      {
+        startHour: 7,
+        endHour: 18,
+        zone: 'plaza',
+        x: 32,
+        y: 13,
+        activity: 'Guarding East Forest Gatehouse',
+        opportunity: {
+          id: 'dorn_gate_watch',
+          title: 'East Gate Pike Inspection',
+          description: 'Compare stances with Sentinel Dorn at the East Gate before crossing into Old Forest.',
+          professions: ['soldier', 'hero', 'lumberjack'],
+          actionLabel: 'Stand Watch Drill',
+          rewardSummary: '+4 Defense Buff (8h), +3 Army Supplies, +22 Combat XP',
+          rewardBuff: { name: 'Gatehouse Pike Brace', attackBonus: 3, defenseBonus: 4, hoursLeft: 8 },
+          rewardTownStats: { army: 3 },
+          rewardSkillXp: { skill: 'combat', amount: 22 },
+        },
+      },
+      { startHour: 18, endHour: 24, zone: 'plaza', x: 24, y: 19, activity: 'Polishing helm by Barracks wall' },
+    ],
+    dialogsByPhase: {
+      1: ['Forest trail is quiet enough today—still, keep steel clear of scabbards past the post.'],
+      2: ['Ash Imps love testing the brush just out of lantern sight.'],
+      3: ['Hellfire Hounds bark across the ditch every sunset now. Stand firm.'],
+      4: ['None pass East Gate while my two heels still grip stone.'],
+    },
+  },
+  {
+    id: 'tomas',
+    name: 'Archivist Tomas',
+    role: 'Civic Chronicler',
+    color: '#4338ca',
+    hairColor: '#e2e8f0',
+    secret: 'Tomas preserved banned First-Eclipse scrolls inside false bottoms beneath Elder Vance’s tax shelves.',
+    testimony: 'Every war ends twice: first in iron, and again when someone erases who bled for it.',
+    questTitle: 'Ink & Ore Tannin',
+    questItemRequired: 'iron_ore',
+    questRewardGold: 44,
+    relationships: [
+      { npcId: 'orin', kind: 'Scholar', note: 'Swaps illegible stone rubbings weekly with Archmage Orin.' },
+      { npcId: 'vance', kind: 'Archivist', note: 'Quietly guards Elder Vance’s unredacted correspondence.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 8, zone: 'plaza', x: 8, y: 21, activity: 'Cataloging shelves near Town Hall' },
+      {
+        startHour: 8,
+        endHour: 17,
+        zone: 'plaza',
+        x: 10,
+        y: 15,
+        activity: 'Indexing Plaza archives & decrees',
+        opportunity: {
+          id: 'tomas_archive_notes',
+          title: 'Forgotten Eclipse Gloss',
+          description: 'Read early-run margin notes with Archivist Tomas for Politics & Lore growth.',
+          professions: ['bard', 'noble', 'mage', 'cultivator'],
+          actionLabel: 'Transcribe Old Ledger',
+          rewardSummary: '+15g Fee, +28 Lore XP',
+          rewardGold: 15,
+          rewardSkillXp: { skill: 'lore', amount: 28 },
+        },
+      },
+      { startHour: 17, endHour: 24, zone: 'tower', x: 20, y: 11, activity: 'Cross-checking runes with Orin' },
+    ],
+    dialogsByPhase: {
+      1: ['Truth is fragile—ink fades faster than brick unless someone checks the margins.'],
+      2: ['Three centuries ago, a valley just like ours stood by sixteen united crafts.'],
+      3: ['Tell the Bard: whatever chronicle enters print echoes across generations.'],
+      4: ['Record every name on the walls today. Memory outlasts stone.'],
+    },
+  },
+  {
+    id: 'lin',
+    name: 'Weaver Lin',
+    role: 'Botanical Dyer',
+    color: '#c026d3',
+    hairColor: '#1e293b',
+    secret: 'Lin harvests iridescent beetle shells from Old Forest to weave stealth sheen into cloak hems.',
+    testimony: 'Silk shortages forced militia scarves to be dyed with common soot and beet juice.',
+    questTitle: 'Dye Vat Mordant',
+    questItemRequired: 'coal',
+    questRewardGold: 38,
+    relationships: [
+      { npcId: 'elara', kind: 'Master', note: 'Admires Elara’s sharp shears while gently hiding softer dye secrets.' },
+      { npcId: 'ivy', kind: 'Forage Mate', note: 'Walks forest creek beds with Ivy seeking rare moss pigments.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 7, zone: 'market', x: 24, y: 17, activity: 'Steeping overnight indigo vats' },
+      {
+        startHour: 7,
+        endHour: 16,
+        zone: 'market',
+        x: 24,
+        y: 14,
+        activity: 'Drying dyed linen beside the Loom',
+        opportunity: {
+          id: 'lin_dye_trim',
+          title: 'Silk-Thread Trim',
+          description: 'Weaver Lin gifts trimmed bolt ends to Tailors, Rogues, and Nobles.',
+          professions: ['tailor', 'rogue', 'noble', 'merchant'],
+          actionLabel: 'Collect Dyed Bolt Trim',
+          rewardSummary: '+1 Woven Linen, +26 Tailoring XP',
+          rewardItems: [{ id: 'linen_cloth', qty: 1 }],
+          rewardSkillXp: { skill: 'tailoring', amount: 26 },
+        },
+      },
+      { startHour: 16, endHour: 20, zone: 'plaza', x: 14, y: 12, activity: 'Rinsing brushes near the Fountain' },
+      { startHour: 20, endHour: 24, zone: 'tavern', x: 17, y: 12, activity: 'Sketching floral patterns' },
+    ],
+    dialogsByPhase: {
+      1: ['A stitch in bright cobalt makes a traveler look like nobility from twenty paces!'],
+      2: ['Even scarred cloaks mend cleanly with silver thread and steady hands.'],
+      3: ['Black ash stains every white bolt outside—boil dyes twice!'],
+      4: ['I dyed twenty gold ribbons tonight for whoever walks back through the gate.'],
+    },
+  },
+  {
+    id: 'barnaby',
+    name: 'Barnaby',
+    role: 'Stablehand & Carter',
+    color: '#a16207',
+    hairColor: '#78350f',
+    secret: 'Barnaby quietly unhitched two conscripted draft horses so sick farmers could finish planting.',
+    testimony: 'When wagon axles crack from bad timber, it’s carters who bleed in the mud, not nobles.',
+    questTitle: 'Axle Timber Spares',
+    questItemRequired: 'wood_common',
+    questRewardGold: 36,
+    relationships: [
+      { npcId: 'maria', kind: 'Farmhand', note: 'Hauls Maria’s full grain carts before morning heat climbs.' },
+      { npcId: 'garrick', kind: 'Repair Pal', note: 'Has Garrick oil crooked wagon hubs twice a week.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'farm', x: 8, y: 16, activity: 'Currying draft oxen in the Barn' },
+      {
+        startHour: 6,
+        endHour: 14,
+        zone: 'farm',
+        x: 11,
+        y: 13,
+        activity: 'Loading hay & root wagons',
+        opportunity: {
+          id: 'barnaby_hay_cart',
+          title: 'Hay-Wagon Provision',
+          description: 'Help Barnaby heave morning baskets onto the Family Farmstead wagon.',
+          professions: ['farmer', 'lumberjack', 'merchant', 'soldier'],
+          actionLabel: 'Heave Harvest Sacks',
+          rewardSummary: '+2 Sweet Carrot, +2 Food Reserves, +24 Farming XP',
+          rewardItems: [{ id: 'carrot', qty: 2 }],
+          rewardTownStats: { food: 2 },
+          rewardSkillXp: { skill: 'farming', amount: 24 },
+        },
+      },
+      { startHour: 14, endHour: 19, zone: 'plaza', x: 17, y: 7, activity: 'Parking supply carts near North Gate' },
+      { startHour: 19, endHour: 24, zone: 'tavern', x: 12, y: 14, activity: 'Resting aching shoulders by fire' },
+    ],
+    dialogsByPhase: {
+      1: ['Strong shoulders and dry hay keep the whole valley turning!'],
+      2: ['Oxen catch the tremor smell miles before we spot any smoke.'],
+      3: ['No wagon rolls east anymore—we haul straight for town silos now.'],
+      4: ['Hitched and ready—nobody leaves anyone behind in these walls.'],
+    },
+  },
+  {
+    id: 'ivy',
+    name: 'Ivy',
+    role: 'Wilderness Botanist',
+    color: '#0d9488',
+    hairColor: '#16a34a',
+    secret: 'Ivy cultivates Demon-Root hybrids peacefully inside hollow logs to study how they resist blight.',
+    testimony: 'Wild Moonleaf died out wherever troops salted camp ditches without listening to locals.',
+    questTitle: 'Root Study Samples',
+    questItemRequired: 'potato',
+    questRewardGold: 40,
+    relationships: [
+      { npcId: 'rowan', kind: 'Sibling', note: 'Follows Rowan’s axe paths collecting unbroken moss & herbs.' },
+      { npcId: 'finn', kind: 'Partner', note: 'Supplies crisp silver Moonleaf leaves straight to Finn’s mortar.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'market', x: 5, y: 17, activity: 'Pressing dried flora specimens' },
+      {
+        startHour: 6,
+        endHour: 14,
+        zone: 'forest',
+        x: 18,
+        y: 16,
+        activity: 'Cataloging wild Moonleaf near the Shrine',
+        opportunity: {
+          id: 'ivy_herb_forage',
+          title: 'Shrine-Side Herb Walk',
+          description: 'Forage beside Botanist Ivy near Old Forest’s Heartwood clearing.',
+          professions: ['alchemist', 'farmer', 'lumberjack', 'cultivator'],
+          actionLabel: 'Gather Fresh Moonleaf',
+          rewardSummary: '+2 Moonleaf Herb, +24 Alchemy XP',
+          rewardItems: [{ id: 'wild_herb', qty: 2 }],
+          rewardSkillXp: { skill: 'alchemy', amount: 24 },
+        },
+      },
+      { startHour: 14, endHour: 19, zone: 'market', x: 8, y: 15, activity: 'Stocking Apothecary herb trays' },
+      { startHour: 19, endHour: 24, zone: 'plaza', x: 13, y: 10, activity: 'Tending courtyard flower boxes' },
+    ],
+    dialogsByPhase: {
+      1: ['Listen to pale leaves before plucking—healthy soil heals faster than potions!'],
+      2: ['Even blighted roots carry one silver shoot if watered with spring water.'],
+      3: ['When coughs sweep Plaza Mayor, Moonleaf and Panacea become gold dust.'],
+      4: ['I pressed one leaf for every season. We’ll bloom again after the Eclipse.'],
+    },
+  },
+  {
+    id: 'corvus',
+    name: 'Watchman Corvus',
+    role: 'Night Lantern Warden',
+    color: '#334155',
+    hairColor: '#0f172a',
+    secret: 'Corvus once ran lockpicks for a border thieves’ guild before Sgt. Kael offered him honest armor.',
+    testimony: 'At 2 AM you learn who sneaks crates out through drainage grates—nobles and merchants both.',
+    questTitle: 'Night Watch Ration',
+    questItemRequired: 'river_fish',
+    questRewardGold: 45,
+    relationships: [
+      { npcId: 'kael', kind: 'Loyalty', note: 'Repays Kael’s second chance by walking the coldest midnight shifts.' },
+      { npcId: 'tessa', kind: 'Co-Worker', note: 'Trims lamp wicks together with Tessa before curfew strikes.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 6, zone: 'plaza', x: 15, y: 12, activity: 'Patrolling Plaza shadows after midnight' },
+      { startHour: 6, endHour: 14, zone: 'plaza', x: 29, y: 21, activity: 'Sleeping in Barracks shuttered loft' },
+      { startHour: 14, endHour: 19, zone: 'tavern', x: 7, y: 10, activity: 'Sipping black chicory before shift' },
+      {
+        startHour: 19,
+        endHour: 24,
+        zone: 'plaza',
+        x: 23,
+        y: 12,
+        activity: 'Watching East Gate wall approaches',
+        opportunity: {
+          id: 'corvus_night_shift',
+          title: 'Shadow Perimeter Tip',
+          description: 'Cross paths with Corvus on night patrol for stealth tips and dropped contraband.',
+          professions: ['rogue', 'soldier', 'hero', 'mage'],
+          actionLabel: 'Share Night Sightings',
+          rewardSummary: '+22g Gold, +26 Stealth XP',
+          rewardGold: 22,
+          rewardSkillXp: { skill: 'stealth', amount: 26 },
+        },
+      },
+    ],
+    dialogsByPhase: {
+      1: ['Watch the roof silhouettes after ten—implying peace doesn’t mean shadows sleep.'],
+      2: ['Shadow Stalkers hate loud brass and sudden dashes.'],
+      3: ['I know every crack in these cobblestones—none open on my watch!'],
+      4: ['Dawn is overdue, yet our wall lanterns haven’t flickered once.'],
+    },
+  },
+  {
+    id: 'tessa',
+    name: 'Lantern-Keeper Tessa',
+    role: 'Town Wick & Lampwright',
+    color: '#eab308',
+    hairColor: '#92400e',
+    secret: 'Tessa blends tiny pinches of crushed Mana Shard into Plaza street-lamps to keep wraiths back.',
+    testimony: 'City oil funds vanished weeks ago—we burn lard scraps and prayer wicks now.',
+    questTitle: 'Resin for Street Lamps',
+    questItemRequired: 'coal',
+    questRewardGold: 38,
+    relationships: [
+      { npcId: 'corvus', kind: 'Night Ally', note: 'Signals Watchman Corvus by lighting West corner lanterns twice.' },
+      { npcId: 'lyra', kind: 'Friend', note: 'Warms frostbitten hands beside Lyra’s Tavern stove after rounds.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 7, zone: 'tavern', x: 22, y: 12, activity: 'Resting near Tavern warm bricks' },
+      { startHour: 7, endHour: 14, zone: 'smithy', x: 21, y: 14, activity: 'Fetching tallow & tin shades' },
+      {
+        startHour: 14,
+        endHour: 21,
+        zone: 'plaza',
+        x: 19,
+        y: 10,
+        activity: 'Trimming & lighting Plaza street lamps',
+        opportunity: {
+          id: 'tessa_lamp_oil',
+          title: 'Blessed Wick Polish',
+          description: 'Help Tessa spark Plaza street lamps before dusk settles.',
+          professions: ['mage', 'blacksmith', 'rogue', 'bard'],
+          actionLabel: 'Light Plaza Lanterns',
+          rewardSummary: '+3 Village Morale, +20 Focus, +22 Arcana XP',
+          rewardTownStats: { morale: 3 },
+          rewardHeal: { focus: 20 },
+          rewardSkillXp: { skill: 'arcana', amount: 22 },
+        },
+      },
+      { startHour: 21, endHour: 24, zone: 'plaza', x: 12, y: 16, activity: 'Checking lantern flames against wind' },
+    ],
+    dialogsByPhase: {
+      1: ['One honest street lamp turns three nervous corners into a welcoming neighborhood!'],
+      2: ['Even misty nights don’t dare swallow Plaza Mayor while my lanterns hold steady.'],
+      3: ['People hurry indoors faster now, yet small flames remind them neighbors are awake.'],
+      4: ['I’ll keep every last wick burning right through the Eclipse!'],
+    },
+  },
+  {
+    id: 'garrick',
+    name: 'Tinker Garrick',
+    role: 'Locksmith & Gearwright',
+    color: '#64748b',
+    hairColor: '#cbd5e1',
+    secret: 'Garrick quietly disarmed three Baron tax-trap chests so desperate families could eat.',
+    testimony: 'Locks never keep starving men out—only honest ironcraft held together by trust does.',
+    questTitle: 'Scrap Ore Hinges',
+    questItemRequired: 'iron_ore',
+    questRewardGold: 42,
+    relationships: [
+      { npcId: 'bob', kind: 'Workshop Neighbor', note: 'Borrows hammer blows from Master Bob for tempered springs.' },
+      { npcId: 'barnaby', kind: 'Friend', note: 'Tunes wagon axles & iron wheel-rims with Barnaby.' },
+    ],
+    schedule: [
+      { startHour: 0, endHour: 7, zone: 'smithy', x: 21, y: 7, activity: 'Oil-oiling brass springs in shed' },
+      {
+        startHour: 7,
+        endHour: 15,
+        zone: 'smithy',
+        x: 15,
+        y: 12,
+        activity: 'Filing hinges beside Master Smithy',
+        opportunity: {
+          id: 'garrick_gear_tune',
+          title: 'Fine-Tuned Gear Balance',
+          description: 'Let Tinker Garrick balance your tool hilt or lockpick spring at the Smithy.',
+          professions: ['blacksmith', 'rogue', 'miner', 'fisher'],
+          actionLabel: 'Calibrate Gear Balance',
+          rewardSummary: '+5 ATK Buff (8h), +24 Smithing XP',
+          rewardBuff: { name: 'Precision Springs', attackBonus: 5, defenseBonus: 2, hoursLeft: 8 },
+          rewardSkillXp: { skill: 'smithing', amount: 24 },
+        },
+      },
+      { startHour: 15, endHour: 20, zone: 'market', x: 18, y: 12, activity: 'Fixing stall latches & scales' },
+      { startHour: 20, endHour: 24, zone: 'tavern', x: 16, y: 9, activity: 'Teaching cup-tricks at the bar' },
+    ],
+    dialogsByPhase: {
+      1: ['Everything’s got a sweet pin if you listen close—locks, tools, even obstinate wagons!'],
+      2: ['Garrison crossbows are snapping springs from overuse. Keep extra iron close.'],
+      3: ['Even Obsidian automatons run on gears and fault lines once you study them!'],
+      4: ['I greased every hinge on East Gate—when we push back, the door flies wide!'],
     },
   },
 ];
@@ -957,30 +1571,30 @@ export function resolveNPCScheduleEntry(
   let chosen = entries.find((s) => hour >= s.startHour && hour < s.endHour) || entries[0];
   let sourceLabel = label;
 
-  // Weather shelter override: during heavy rain or ash-fall, civilians who aren't on festival/market/military patrol
-  // duck indoors instead of standing outside in Plaza Plaza fountain or Farm fields.
   const severeWeather = weather === 'rain' || weather === 'ash_fall';
   if (
     severeWeather &&
     !incursionActive &&
     eventType !== 'festival' &&
     chosen.zone === 'plaza' &&
-    npcId !== 'kael'
+    npcId !== 'kael' &&
+    npcId !== 'dorn' &&
+    npcId !== 'corvus'
   ) {
-    if (npcId === 'bob' || npcId === 'elara' || npcId === 'cedric') {
+    if (npcId === 'bob' || npcId === 'elara' || npcId === 'cedric' || npcId === 'garrick' || npcId === 'nora') {
       chosen = {
         ...chosen,
         zone: 'tavern',
-        x: npcId === 'bob' ? 12 : npcId === 'elara' ? 18 : 19,
+        x: npcId === 'bob' ? 12 : npcId === 'elara' ? 18 : npcId === 'cedric' ? 19 : npcId === 'nora' ? 22 : 16,
         y: 10,
         activity: weather === 'ash_fall' ? 'Sheltering inside Tavern from ash-fall' : 'Ducked inside Tavern out of the rain',
       };
       sourceLabel = 'Weather Shelter';
-    } else if (npcId === 'maria') {
+    } else if (npcId === 'maria' || npcId === 'barnaby') {
       chosen = {
         ...chosen,
         zone: 'farm',
-        x: 23,
+        x: npcId === 'maria' ? 23 : 24,
         y: 16,
         activity: weather === 'ash_fall' ? 'Sealing seed jars indoors from ash' : 'Waiting out the rain in the farmhouse',
       };
@@ -988,7 +1602,6 @@ export function resolveNPCScheduleEntry(
     }
   }
 
-  // Late-phase vigilance: Sgt. Kael & Master Bob guard Plaza east road later into the evening in Phase 3-4
   if (phase >= 3 && eventType === 'none' && hour >= 19 && hour < 22 && npcId === 'kael') {
     chosen = {
       ...chosen,
@@ -1030,6 +1643,7 @@ export function createInitialNPCRuntimeStates(): NPCRuntimeState[] {
       currentActivity: first.activity,
       speechBubble: '',
       speechTimer: 0,
+      lastBanterDay: 0,
     };
   });
 }

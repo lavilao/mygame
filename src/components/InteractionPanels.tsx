@@ -141,22 +141,27 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
   };
 
   const handleHealNpc = () => {
-    if (engine.removeItem('herbal_tonic', 1)) {
-      npc.trust = Math.min(100, npc.trust + 15);
-      engine.world.patientsHealed += 1;
-      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
-      engine.grantSkillXp('alchemy', 30);
-      soundEngine.playSplash();
-      engine.pushToast(`Treated ${def.name} with Moonleaf Tonic (+Morale).`, 'good');
-      onRefresh();
+    const res = engine.cureOrTreatNpc(npcId);
+    if (!res.ok) {
+      engine.pushToast(res.message, 'warn');
     }
+    onRefresh();
   };
+
+  const hasCureItem = engine.getItemCount('plague_panacea') > 0 || engine.getItemCount('herbal_tonic') > 0;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-        <span>
-          {def.role} · {WORLD_MAPS[npc.zone].name} · {npc.currentActivity}
+        <span className="flex flex-wrap items-center gap-2">
+          <span>
+            {def.role} · {WORLD_MAPS[npc.zone].name} · {npc.currentActivity}
+          </span>
+          {npc.status === 'sick' && (
+            <span className="px-2 py-0.5 rounded bg-purple-900/70 border border-purple-500/40 text-purple-200 font-semibold">
+              Demon Plague
+            </span>
+          )}
         </span>
         <div className="flex items-center gap-3">
           <span className="font-mono tabular-nums text-amber-300">
@@ -289,6 +294,17 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
         </div>
       )}
 
+      {def.relationships && def.relationships.length > 0 && (
+        <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1 text-xs">
+          <div className="font-semibold text-amber-200">Town Relationships</div>
+          {def.relationships.map((rel, idx) => (
+            <div key={idx} className="text-slate-300 text-[11px]">
+              <span className="text-amber-300 font-medium">{rel.kind}</span> ({getNPCDef(rel.npcId).name}) — {rel.note}
+            </div>
+          ))}
+        </div>
+      )}
+
       {npc.secretDiscovered && (
         <div className="p-3 rounded-lg bg-purple-950/30 border border-purple-700/40 text-xs text-purple-200">
           Secret Known: {def.secret}
@@ -334,12 +350,23 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
           </button>
         )}
 
-        {engine.getItemCount('herbal_tonic') > 0 && (
+        {(npc.status === 'sick' || engine.getItemCount('herbal_tonic') > 0) && (
           <button
+            disabled={npc.status === 'sick' && !hasCureItem}
             onClick={handleHealNpc}
-            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-cyan-500/40 cursor-pointer"
+            className={`px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer ${
+              npc.status === 'sick'
+                ? hasCureItem
+                  ? 'bg-purple-600 hover:bg-purple-500 text-white font-semibold'
+                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                : 'bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-cyan-500/40'
+            }`}
           >
-            Offer Moonleaf Tonic (+Morale)
+            {npc.status === 'sick'
+              ? hasCureItem
+                ? 'Cure Plague (Panacea / Moonleaf Tonic)'
+                : 'Cure Plague (Need Panacea or Moonleaf Tonic)'
+              : 'Offer Moonleaf Tonic (+Morale)'}
           </button>
         )}
       </div>
@@ -1194,10 +1221,12 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
   const { buyMult, sellMult } = engine.getEffectiveMarketMultiplier();
   const isMarketDay = engine.getCurrentTownEvent().type === 'market_day';
   const hasLedgerBuff = engine.player.activeBuff?.name === 'Golden Ledger';
+  const cedricTrust = engine.npcs.find((n) => n.id === 'cedric')?.trust || 0;
+  const trustDiscountMult = cedricTrust >= 50 ? 0.9 : 1;
   const skillBonus = 1 + engine.player.skills.commerce.level * 0.04;
   const dailyXpUsed = engine.world.dailyTradeXp ?? 0;
 
-  const getBuyPrice = (id: string) => Math.max(2, Math.round(getItem(id).basePrice * buyMult));
+  const getBuyPrice = (id: string) => Math.max(2, Math.round(getItem(id).basePrice * buyMult * trustDiscountMult));
   const getSellPrice = (id: string) => {
     const buyP = getBuyPrice(id);
     const rawSell = Math.max(1, Math.round(getItem(id).basePrice * sellMult * 0.85 * skillBonus));
@@ -1245,6 +1274,7 @@ const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({
       <div className="flex flex-wrap justify-between gap-2 text-slate-300 font-mono-num">
         <span>
           {isMarketDay ? 'Grand Market Day (-15% Buy · +35% Sell)' : `${engine.world.marketEventLabel} (Price x${buyMult})`}
+          {cedricTrust >= 50 ? ' · Patron Trust (-10% Buy)' : ''}
           {hasLedgerBuff ? ' · Golden Ledger (+25% Sell)' : ''}
         </span>
         <span className="text-slate-400">Trade XP Today: {dailyXpUsed}/60</span>

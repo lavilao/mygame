@@ -667,9 +667,10 @@ export function drawDetailedNPC(
   cy: number,
   facing: 'down' | 'up' | 'left' | 'right',
   walkFrame: number,
-  timeSec: number
+  timeSec: number,
+  isSick?: boolean
 ) {
-  const npcToProf: Record<string, { prof: ProfessionId; hair: string; skin: string; style: 'short' | 'long' }> = {
+  const npcToProf: Record<string, { prof: ProfessionId; hair: string; skin: string; style: 'short' | 'long'; cloak?: string }> = {
     bob: { prof: 'blacksmith', hair: '#78716c', skin: '#f1c27d', style: 'short' },
     maria: { prof: 'farmer', hair: '#92400e', skin: '#f8d9c0', style: 'long' },
     elara: { prof: 'tailor', hair: '#1e1b4b', skin: '#f8d9c0', style: 'long' },
@@ -678,11 +679,27 @@ export function drawDetailedNPC(
     lyra: { prof: 'cook', hair: '#f59e0b', skin: '#f8d9c0', style: 'long' },
     cedric: { prof: 'merchant', hair: '#451a03', skin: '#f1c27d', style: 'short' },
     vance: { prof: 'noble', hair: '#cbd5e1', skin: '#f1c27d', style: 'short' },
+    finn: { prof: 'alchemist', hair: '#f59e0b', skin: '#f8d9c0', style: 'short' },
+    nora: { prof: 'cook', hair: '#fde047', skin: '#f1c27d', style: 'long', cloak: '#d97706' },
+    salty: { prof: 'fisher', hair: '#94a3b8', skin: '#c68642', style: 'short' },
+    seraphina: { prof: 'cultivator', hair: '#1e293b', skin: '#f8d9c0', style: 'long' },
+    bram: { prof: 'miner', hair: '#a16207', skin: '#c68642', style: 'short' },
+    rowan: { prof: 'lumberjack', hair: '#7c2d12', skin: '#f1c27d', style: 'short' },
+    pip: { prof: 'rogue', hair: '#fbbf24', skin: '#f8d9c0', style: 'short', cloak: '#0d9488' },
+    mira: { prof: 'bard', hair: '#fb7185', skin: '#f8d9c0', style: 'long' },
+    dorn: { prof: 'soldier', hair: '#475569', skin: '#f1c27d', style: 'short', cloak: '#991b1b' },
+    tomas: { prof: 'noble', hair: '#e2e8f0', skin: '#f1c27d', style: 'short', cloak: '#4338ca' },
+    lin: { prof: 'tailor', hair: '#1e293b', skin: '#f8d9c0', style: 'long', cloak: '#c026d3' },
+    barnaby: { prof: 'farmer', hair: '#78350f', skin: '#c68642', style: 'short', cloak: '#a16207' },
+    ivy: { prof: 'alchemist', hair: '#16a34a', skin: '#f8d9c0', style: 'long', cloak: '#0d9488' },
+    corvus: { prof: 'rogue', hair: '#0f172a', skin: '#f1c27d', style: 'short', cloak: '#334155' },
+    tessa: { prof: 'merchant', hair: '#92400e', skin: '#f8d9c0', style: 'long', cloak: '#eab308' },
+    garrick: { prof: 'blacksmith', hair: '#cbd5e1', skin: '#f1c27d', style: 'short', cloak: '#64748b' },
   };
   const cfg = npcToProf[npcId] || { prof: 'farmer' as ProfessionId, hair: '#451a03', skin: '#f1c27d', style: 'short' as const };
   drawProfessionCharacter(ctx, cx, cy, {
     professionId: cfg.prof,
-    cloakColor: '#475569',
+    cloakColor: cfg.cloak || '#475569',
     hairColor: cfg.hair,
     skinColor: cfg.skin,
     hairStyle: cfg.style,
@@ -690,6 +707,16 @@ export function drawDetailedNPC(
     walkFrame,
     timeSec,
   });
+  if (isSick) {
+    const pulse = 0.4 + Math.sin(timeSec * 5) * 0.25;
+    ctx.save();
+    ctx.strokeStyle = `rgba(168, 85, 247, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 13, 14, 5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 export function drawDetailedEnemy(
@@ -701,15 +728,26 @@ export function drawDetailedEnemy(
   options?: { silhouetteOnly?: boolean; hideHp?: boolean; scale?: number }
 ) {
   const isBoss = enemy.kind === 'demon_king';
-  const r = isBoss ? 21 : enemy.kind === 'demon_vanguard' || enemy.kind === 'abyss_golem' ? 15 : 12;
+  const isMiniBoss = Boolean(enemy.isMiniBoss);
+  const r = isBoss
+    ? 22
+    : isMiniBoss
+      ? 18
+      : enemy.kind === 'demon_vanguard' || enemy.kind === 'abyss_golem' || enemy.kind === 'war_colossus'
+        ? 15
+        : 12;
   const hover = Math.sin(timeSec * 4.5 + enemy.x) * 2;
   const flash = enemy.hitFlash > 0;
   const sil = !!options?.silhouetteOnly;
+  const baseCol = enemy.color || '#f43f5e';
+  const accentCol = enemy.accentColor || '#fde047';
 
   ctx.save();
   ctx.translate(cx, cy);
   if (options?.scale) {
     ctx.scale(options.scale, options.scale);
+  } else if (isMiniBoss && !isBoss) {
+    ctx.scale(1.18, 1.18);
   }
 
   // Radial windup attack telegraph!
@@ -740,17 +778,26 @@ export function drawDetailedEnemy(
 
   const solidFill = (col: string) => (sil ? '#1e293b' : flash ? '#ffffff' : col);
 
+  // Mini-boss ground aura
+  if (isMiniBoss && !sil) {
+    ctx.strokeStyle = accentCol;
+    ctx.globalAlpha = 0.45 + Math.sin(timeSec * 5) * 0.2;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, r + 2, r + 4, 6.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
   if (enemy.kind === 'imp') {
     const flap = Math.sin(timeSec * 12) * 4;
-    // Forked tail
-    ctx.strokeStyle = solidFill('#9f1239');
+    ctx.strokeStyle = solidFill(baseCol);
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(0, 4 + hover);
     ctx.quadraticCurveTo(14, 8 + hover, 13, -3 + hover);
     ctx.stroke();
-    // Bat wings
-    ctx.fillStyle = solidFill('#4c0519');
+    ctx.fillStyle = solidFill('#3b071e');
     ctx.beginPath();
     ctx.moveTo(-4, -1 + hover);
     ctx.lineTo(-r - 10, -10 + flap + hover);
@@ -763,13 +810,11 @@ export function drawDetailedEnemy(
     ctx.lineTo(r + 3, 5 + hover);
     ctx.closePath();
     ctx.fill();
-    // Body
-    ctx.fillStyle = solidFill('#f43f5e');
+    ctx.fillStyle = solidFill(baseCol);
     ctx.beginPath();
     ctx.arc(0, hover, r - 1, 0, Math.PI * 2);
     ctx.fill();
-    // Curved horns
-    ctx.fillStyle = solidFill('#fecdd3');
+    ctx.fillStyle = solidFill(accentCol);
     ctx.beginPath();
     ctx.moveTo(-6, -7 + hover);
     ctx.lineTo(-10, -17 + hover);
@@ -782,8 +827,7 @@ export function drawDetailedEnemy(
     ctx.fill();
   } else if (enemy.kind === 'shadow_stalker') {
     const wisp = Math.sin(timeSec * 7) * 3;
-    // Trailing spectral shroud
-    ctx.fillStyle = solidFill('#3b0764');
+    ctx.fillStyle = solidFill('#1e1b4b');
     ctx.beginPath();
     ctx.moveTo(-10, -4 + hover);
     ctx.lineTo(10, -4 + hover);
@@ -794,17 +838,15 @@ export function drawDetailedEnemy(
     ctx.lineTo(-13 - wisp * 0.4, 15);
     ctx.closePath();
     ctx.fill();
-    // Pointed hood
-    ctx.fillStyle = solidFill('#6b21a8');
+    ctx.fillStyle = solidFill(baseCol);
     ctx.beginPath();
     ctx.moveTo(0, -19 + hover);
     ctx.lineTo(11, -3 + hover);
     ctx.lineTo(-11, -3 + hover);
     ctx.closePath();
     ctx.fill();
-    // Twin void claws
     if (!sil) {
-      ctx.strokeStyle = flash ? '#ffffff' : '#d8b4fe';
+      ctx.strokeStyle = flash ? '#ffffff' : accentCol;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(-9, 2 + hover);
@@ -814,12 +856,10 @@ export function drawDetailedEnemy(
       ctx.stroke();
     }
   } else if (enemy.kind === 'corrupted_ent') {
-    // Bark trunk & root legs
     ctx.fillStyle = solidFill('#3f2e21');
     ctx.fillRect(-8, -8 + hover * 0.5, 16, 22);
     ctx.fillRect(-11, 8, 5, 7);
     ctx.fillRect(6, 8, 5, 7);
-    // Twisted branch antlers
     ctx.strokeStyle = solidFill('#292018');
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -828,36 +868,32 @@ export function drawDetailedEnemy(
     ctx.moveTo(6, -8);
     ctx.lineTo(14, -18);
     ctx.stroke();
-    // Blighted leaf crown & glowing corruption knot
-    ctx.fillStyle = solidFill('#166534');
+    ctx.fillStyle = solidFill(baseCol);
     ctx.beginPath();
     ctx.arc(-6, -10 + hover * 0.4, 7, 0, Math.PI * 2);
     ctx.arc(6, -10 + hover * 0.4, 7, 0, Math.PI * 2);
     ctx.arc(0, -13 + hover * 0.4, 8, 0, Math.PI * 2);
     ctx.fill();
     if (!sil) {
-      ctx.fillStyle = flash ? '#ffffff' : '#a855f7';
+      ctx.fillStyle = flash ? '#ffffff' : accentCol;
       ctx.beginPath();
-      ctx.arc(0, 2, 3.5, 0, Math.PI * 2);
+      ctx.arc(0, 2, 3.8, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (enemy.kind === 'abyss_golem') {
-    // Hovering stone fists
     const punch = Math.sin(timeSec * 4) * 2.5;
-    ctx.fillStyle = solidFill('#312e81');
+    ctx.fillStyle = solidFill('#1e1b4b');
     ctx.fillRect(-r - 5, -2 + punch, 6, 11);
     ctx.fillRect(r - 1, -2 - punch, 6, 11);
-    // Monolith torso
-    ctx.fillStyle = solidFill('#4338ca');
+    ctx.fillStyle = solidFill(baseCol);
     ctx.beginPath();
     ctx.roundRect(-r, -r + hover * 0.6, r * 2, r * 1.9, 4);
     ctx.fill();
     if (!sil) {
-      ctx.strokeStyle = flash ? '#ffffff' : '#c084fc';
+      ctx.strokeStyle = flash ? '#ffffff' : accentCol;
       ctx.lineWidth = 2;
       ctx.strokeRect(-r + 3, -r + 3 + hover * 0.6, r * 2 - 6, r * 1.9 - 6);
-      // Glowing rune core
-      ctx.fillStyle = '#e879f9';
+      ctx.fillStyle = accentCol;
       ctx.beginPath();
       ctx.moveTo(0, -5 + hover * 0.6);
       ctx.lineTo(5, 1 + hover * 0.6);
@@ -867,7 +903,6 @@ export function drawDetailedEnemy(
       ctx.fill();
     }
   } else if (enemy.kind === 'demon_vanguard') {
-    // Crimson war cloak & spiked pauldrons
     ctx.fillStyle = solidFill('#450a0a');
     ctx.beginPath();
     ctx.moveTo(-14, -4);
@@ -876,18 +911,15 @@ export function drawDetailedEnemy(
     ctx.lineTo(-17, 14);
     ctx.closePath();
     ctx.fill();
-    // Armored torso
-    ctx.fillStyle = solidFill('#991b1b');
+    ctx.fillStyle = solidFill(baseCol);
     ctx.beginPath();
     ctx.roundRect(-12, -10 + hover * 0.5, 24, 21, 4);
     ctx.fill();
-    // Spiked shoulder pauldrons
-    ctx.fillStyle = solidFill('#dc2626');
+    ctx.fillStyle = solidFill(accentCol);
     ctx.beginPath();
-    ctx.arc(-12, -6 + hover * 0.5, 6.5, 0, Math.PI * 2);
-    ctx.arc(12, -6 + hover * 0.5, 6.5, 0, Math.PI * 2);
+    ctx.arc(-12, -6 + hover * 0.5, 5.8, 0, Math.PI * 2);
+    ctx.arc(12, -6 + hover * 0.5, 5.8, 0, Math.PI * 2);
     ctx.fill();
-    // Horned helm
     ctx.fillStyle = solidFill('#f1f5f9');
     ctx.beginPath();
     ctx.moveTo(-7, -12 + hover * 0.5);
@@ -899,7 +931,6 @@ export function drawDetailedEnemy(
     ctx.lineTo(13, -23 + hover * 0.5);
     ctx.lineTo(3, -14 + hover * 0.5);
     ctx.fill();
-    // Glaive blade
     if (!sil) {
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 2.5;
@@ -908,17 +939,132 @@ export function drawDetailedEnemy(
       ctx.lineTo(17, -18);
       ctx.stroke();
     }
+  } else if (enemy.kind === 'slime_wisp') {
+    const squish = Math.sin(timeSec * 6 + enemy.x) * 2.2;
+    ctx.fillStyle = solidFill(baseCol);
+    ctx.beginPath();
+    ctx.ellipse(0, 3 - squish * 0.4, r + squish * 0.5, r - 2 - squish * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (!sil) {
+      ctx.fillStyle = accentCol;
+      ctx.globalAlpha = 0.6;
+      ctx.beginPath();
+      ctx.arc(-4, -2 - squish * 0.3, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  } else if (enemy.kind === 'bone_hound') {
+    const step = Math.sin(timeSec * 9) * 2.5;
+    ctx.fillStyle = solidFill(baseCol);
+    ctx.beginPath();
+    ctx.ellipse(0, 1 + hover * 0.4, 13, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-10, 5 + step * 0.4, 4, 7);
+    ctx.fillRect(6, 5 - step * 0.4, 4, 7);
+    // Snout & ears
+    ctx.fillStyle = solidFill(accentCol);
+    ctx.beginPath();
+    ctx.moveTo(-7, -6);
+    ctx.lineTo(-11, -15);
+    ctx.lineTo(-2, -8);
+    ctx.moveTo(7, -6);
+    ctx.lineTo(11, -15);
+    ctx.lineTo(2, -8);
+    ctx.fill();
+    ctx.fillStyle = solidFill(baseCol);
+    ctx.beginPath();
+    ctx.arc(0, -5 + hover * 0.3, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (enemy.kind === 'harpy_drake') {
+    const flap = Math.sin(timeSec * 10) * 6;
+    ctx.fillStyle = solidFill(accentCol);
+    ctx.beginPath();
+    ctx.moveTo(-4, -2 + hover);
+    ctx.lineTo(-r - 12, -14 + flap + hover);
+    ctx.lineTo(-r - 2, 6 + hover);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(4, -2 + hover);
+    ctx.lineTo(r + 12, -14 + flap + hover);
+    ctx.lineTo(r + 2, 6 + hover);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = solidFill(baseCol);
+    ctx.beginPath();
+    ctx.ellipse(0, hover, 9, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = solidFill(accentCol);
+    ctx.beginPath();
+    ctx.moveTo(-4, -12 + hover);
+    ctx.lineTo(0, -19 + hover);
+    ctx.lineTo(4, -12 + hover);
+    ctx.closePath();
+    ctx.fill();
+  } else if (enemy.kind === 'sea_serpent') {
+    const wave = Math.sin(timeSec * 5.5 + enemy.x) * 4;
+    ctx.fillStyle = solidFill(baseCol);
+    for (let seg = 3; seg >= 0; seg--) {
+      ctx.beginPath();
+      ctx.arc(wave * (seg * 0.35), 9 - seg * 4.8 + hover * 0.5, 9 - seg * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = solidFill(accentCol);
+    ctx.beginPath();
+    ctx.moveTo(-7, -10 + hover * 0.5);
+    ctx.lineTo(-12, -19 + hover * 0.5);
+    ctx.lineTo(-3, -12 + hover * 0.5);
+    ctx.moveTo(7, -10 + hover * 0.5);
+    ctx.lineTo(12, -19 + hover * 0.5);
+    ctx.lineTo(3, -12 + hover * 0.5);
+    ctx.fill();
+  } else if (enemy.kind === 'plague_shade') {
+    const floatY = Math.sin(timeSec * 4) * 3;
+    ctx.fillStyle = solidFill(baseCol);
+    ctx.beginPath();
+    ctx.moveTo(0, -18 + floatY);
+    ctx.lineTo(11, -2 + floatY);
+    ctx.lineTo(9, 14 + floatY * 0.5);
+    ctx.lineTo(-9, 14 + floatY * 0.5);
+    ctx.lineTo(-11, -2 + floatY);
+    ctx.closePath();
+    ctx.fill();
+    if (!sil) {
+      ctx.fillStyle = accentCol;
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.arc(0, 2 + floatY, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  } else if (enemy.kind === 'war_colossus') {
+    const stomp = Math.sin(timeSec * 3.5) * 2;
+    ctx.fillStyle = solidFill(baseCol);
+    ctx.beginPath();
+    ctx.roundRect(-r, -r + stomp * 0.5, r * 2, r * 2, 5);
+    ctx.fill();
+    ctx.fillStyle = solidFill(accentCol);
+    ctx.fillRect(-r - 5, -5 - stomp * 0.5, 6, 14);
+    ctx.fillRect(r - 1, -5 + stomp * 0.5, 6, 14);
+    // Horned crest
+    ctx.beginPath();
+    ctx.moveTo(-8, -r + stomp * 0.5);
+    ctx.lineTo(-14, -r - 10 + stomp * 0.5);
+    ctx.lineTo(-3, -r + stomp * 0.5);
+    ctx.moveTo(8, -r + stomp * 0.5);
+    ctx.lineTo(14, -r - 10 + stomp * 0.5);
+    ctx.lineTo(3, -r + stomp * 0.5);
+    ctx.fill();
   } else {
     // Demon King (Malakor)
     const flap = Math.sin(timeSec * 6) * 5;
     if (!sil) {
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = enemy.bossPhase === 3 ? 'rgba(251, 191, 36, 0.7)' : 'rgba(244, 63, 94, 0.45)';
+      ctx.lineWidth = enemy.bossPhase && enemy.bossPhase > 1 ? 3 : 2;
       ctx.beginPath();
       ctx.arc(0, hover, r + 9, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // Sovereign wings
     ctx.fillStyle = solidFill('#4c0519');
     ctx.beginPath();
     ctx.moveTo(-6, -4 + hover);
@@ -932,12 +1078,10 @@ export function drawDetailedEnemy(
     ctx.lineTo(r + 7, 10 + hover);
     ctx.closePath();
     ctx.fill();
-    // Armored sovereign body
     ctx.fillStyle = solidFill('#9f1239');
     ctx.beginPath();
     ctx.arc(0, hover, r, 0, Math.PI * 2);
     ctx.fill();
-    // Golden eclipse crown + horns
     ctx.fillStyle = solidFill('#fbbf24');
     ctx.beginPath();
     ctx.moveTo(-12, -13 + hover);
@@ -951,22 +1095,35 @@ export function drawDetailedEnemy(
     ctx.fill();
   }
 
+  // Boss / Mini-Boss Eclipse Barrier Shield!
+  if (enemy.shielded && !sil) {
+    const sp = 0.55 + Math.sin(timeSec * 8) * 0.2;
+    ctx.strokeStyle = `rgba(168, 85, 247, ${sp.toFixed(2)})`;
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.14)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, hover * 0.5, r + 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   // Glowing Eyes
   if (!sil) {
-    ctx.fillStyle = isBoss ? '#fde047' : enemy.kind === 'abyss_golem' ? '#e879f9' : '#fef08a';
+    ctx.fillStyle = isBoss ? '#fde047' : enemy.kind === 'abyss_golem' || enemy.kind === 'war_colossus' ? '#e879f9' : '#fef08a';
     ctx.fillRect(-5, -4 + hover * 0.6, 3.5, 3.5);
     ctx.fillRect(1.5, -4 + hover * 0.6, 3.5, 3.5);
   }
 
-  // HP Bar
-  if (!options?.hideHp && !sil && (enemy.hp < enemy.maxHp || isBoss)) {
+  // HP Bar (with shield badge if shielded)
+  if (!options?.hideHp && !sil && (enemy.hp < enemy.maxHp || isBoss || isMiniBoss)) {
     const pct = Math.max(0, enemy.hp / enemy.maxHp);
-    const bw = isBoss ? 52 : 32;
+    const bw = isBoss ? 56 : isMiniBoss ? 44 : 32;
     ctx.fillStyle = 'rgba(0,0,0,0.8)';
     ctx.fillRect(-bw / 2, -r - 14, bw, 5);
-    ctx.fillStyle = '#e11d48';
+    ctx.fillStyle = enemy.shielded ? '#a855f7' : isMiniBoss ? '#f59e0b' : '#e11d48';
     ctx.fillRect(-bw / 2, -r - 14, bw * pct, 5);
   }
 
   ctx.restore();
 }
+

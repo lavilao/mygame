@@ -1,4 +1,4 @@
-import { BestiaryRecord, EnemyKind, LegacyData, LegacyProfessionRecord, ProfessionId } from '../types';
+import { BestiaryRecord, LegacyData, LegacyProfessionRecord, ProfessionId } from '../types';
 
 const LEGACY_KEY = 'walls_of_hope_legacy_v1';
 
@@ -6,6 +6,7 @@ export function getDefaultLegacy(): LegacyData {
   return {
     runsCompleted: 0,
     completedProfessions: [],
+    completedJobClimaxes: [],
     highestProfessionLevels: {},
     records: [],
     bestiary: {},
@@ -38,6 +39,7 @@ export function loadLegacy(): LegacyData {
     return {
       ...defaults,
       ...parsed,
+      completedJobClimaxes: parsed.completedJobClimaxes || [],
       highestProfessionLevels: parsed.highestProfessionLevels || {},
       bestiary: parsed.bestiary || {},
     };
@@ -48,11 +50,11 @@ export function loadLegacy(): LegacyData {
 
 export function logBestiaryEvent(
   current: LegacyData,
-  kind: EnemyKind,
+  bestiaryId: string,
   day: number,
   defeated: boolean
 ): { next: LegacyData; isNewDiscovery: boolean } {
-  const existing: BestiaryRecord = current.bestiary?.[kind] || {
+  const existing: BestiaryRecord = current.bestiary?.[bestiaryId] || {
     encountered: 0,
     defeated: 0,
     firstSeenDay: day,
@@ -69,7 +71,7 @@ export function logBestiaryEvent(
     ...current,
     bestiary: {
       ...(current.bestiary || {}),
-      [kind]: updatedRecord,
+      [bestiaryId]: updatedRecord,
     },
   };
   saveLegacy(next);
@@ -110,11 +112,19 @@ export function recordRunIntoLegacy(
     mergedLevels[record.professionId] = Math.max(prevPeak, record.peakSkillLevel);
   }
 
+  const completedClimaxes = Array.from(
+    new Set<ProfessionId>([
+      ...(current.completedJobClimaxes || []),
+      ...(updates.completedJobClimaxes || []),
+    ])
+  );
+
   const next: LegacyData = {
     ...current,
     ...updates,
     runsCompleted: current.runsCompleted + 1,
     completedProfessions: Array.from(completedSet),
+    completedJobClimaxes: completedClimaxes,
     highestProfessionLevels: mergedLevels,
     records: [record, ...current.records].slice(0, 24),
     secretsUnlocked: mergedSecrets,
@@ -175,6 +185,13 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
 
   if (legacy.demonKingDefeated) {
     notes.push('Victory Echo: A prior Hero shattered the Demon King’s vanguard.');
+  }
+
+  const climaxCount = (legacy.completedJobClimaxes || []).length;
+  if (climaxCount > 0) {
+    notes.push(
+      `United 16 Voices (${climaxCount}/16 Climaxes): Malakor HP reduced by ${Math.min(35, Math.round(climaxCount * 2.5))}% and garrison fortified.`
+    );
   }
 
   return notes;

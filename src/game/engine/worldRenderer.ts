@@ -301,19 +301,20 @@ export function renderGameWorld(
         py + TILE_SIZE / 2,
         npc.facing,
         npc.walkFrame,
-        timeSec
+        timeSec,
+        npc.status === 'sick'
       );
       ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       const nameW = ctx.measureText(def.name).width + 12;
-      ctx.fillStyle = 'rgba(10, 14, 20, 0.78)';
+      ctx.fillStyle = npc.status === 'sick' ? 'rgba(88, 28, 135, 0.88)' : 'rgba(10, 14, 20, 0.78)';
       ctx.beginPath();
       ctx.roundRect(px + TILE_SIZE / 2 - nameW / 2, py - 24, nameW, 15, 4);
       ctx.fill();
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = npc.status === 'sick' ? '#e9d5ff' : '#f8fafc';
       ctx.fillText(def.name, px + TILE_SIZE / 2, py - 13);
 
-      // Live schedule opportunity star & quest turn-in marker
+      // Live schedule opportunity star, plague treat marker, or quest turn-in marker
       const activeEv = getTownEventForDay(world.day, world.phase);
       const sched = resolveNPCScheduleEntry(
         npc.id,
@@ -334,7 +335,15 @@ export function renderGameWorld(
         !npc.questCompleted &&
         player.inventory.some((s) => s.id === def.questItemRequired && s.qty > 0);
 
-      if (hasQuestTurnIn || hasOpp) {
+      if (npc.status === 'sick') {
+        const markerY = py - 35 + Math.sin(timeSec * 5 + px) * 2.5;
+        const markerX = px + TILE_SIZE / 2;
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#090b0f';
+        ctx.fillText('✚ PLAGUE', markerX + 1, markerY + 1);
+        ctx.fillStyle = '#c084fc';
+        ctx.fillText('✚ PLAGUE', markerX, markerY);
+      } else if (hasQuestTurnIn || hasOpp) {
         const markerY = py - 35 + Math.sin(timeSec * 5 + px) * 2.5;
         const markerX = px + TILE_SIZE / 2;
         ctx.font = 'bold 12px "JetBrains Mono", monospace';
@@ -1552,6 +1561,48 @@ function drawProjectile(
     ctx.lineTo(-6, 3);
     ctx.closePath();
     ctx.fill();
+  } else if (proj.kind === 'enemy_fireball') {
+    const pulse = 1 + Math.sin(timeSec * 20) * 0.18;
+    ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 11 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (proj.kind === 'enemy_spore') {
+    ctx.fillStyle = 'rgba(132, 204, 22, 0.36)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a3e635';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (proj.kind === 'enemy_voidbolt') {
+    ctx.rotate(ang);
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.4)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 11, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e879f9';
+    ctx.beginPath();
+    ctx.ellipse(2, 0, 6, 3.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (proj.kind === 'enemy_tidal') {
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.38)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#67e8f9';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     ctx.fillStyle = '#f472b6';
     ctx.beginPath();
@@ -1816,19 +1867,58 @@ function drawAtmosphericOverlay(
     ctx.fillRect(0, 0, width, height);
   }
 
+  if (world.phase === 3) {
+    // Wartime smoke & plague miasma tension along viewport perimeter
+    const pulse = 0.09 + Math.sin(timeSec * 1.6) * 0.03;
+    const grad = ctx.createRadialGradient(
+      width / 2,
+      height / 2,
+      Math.min(width, height) * 0.35,
+      width / 2,
+      height / 2,
+      Math.max(width, height) * 0.75
+    );
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, `rgba(120, 53, 15, ${pulse.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  }
+
   if (world.phase === 4) {
     const grad = ctx.createRadialGradient(
       width / 2,
       height / 2,
-      Math.min(width, height) * 0.32,
+      Math.min(width, height) * 0.28,
       width / 2,
       height / 2,
       Math.max(width, height) * 0.72
     );
-    const pulse = 0.22 + Math.sin(timeSec * 2) * 0.06;
+    const pulse = 0.24 + Math.sin(timeSec * 2.2) * 0.06;
     grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, `rgba(136, 19, 55, ${pulse})`);
+    grad.addColorStop(1, `rgba(136, 19, 55, ${pulse.toFixed(3)})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
+
+    // Subtle Crimson Eclipse Halo indicator on outdoor upper sky edge
+    if (!isIndoor) {
+      const ex = width - 84;
+      const ey = 66;
+      const corona = ctx.createRadialGradient(ex, ey, 6, ex, ey, 34);
+      corona.addColorStop(0, 'rgba(244, 63, 94, 0.55)');
+      corona.addColorStop(0.55, 'rgba(159, 18, 57, 0.22)');
+      corona.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = corona;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#090b10';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.85)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
   }
 }
