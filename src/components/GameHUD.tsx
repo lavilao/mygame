@@ -50,8 +50,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span aria-hidden="true">·</span>
             <span className="text-slate-200">{hud.zoneName}</span>
             <span aria-hidden="true">·</span>
-            <span className={hud.weather === 'ash_fall' ? 'text-rose-300' : hud.weather === 'rain' ? 'text-sky-300' : hud.weather === 'mist' ? 'text-slate-300' : 'text-amber-200'}>
+            <span
+              title={`Day ${hud.day} Weather (${hud.weatherLabel}) · Stamina Recovery: ${Math.round(hud.weatherStaminaMult * 100)}%`}
+              className={hud.weather === 'ash_fall' ? 'text-rose-300' : hud.weather === 'rain' ? 'text-sky-300' : hud.weather === 'mist' ? 'text-slate-300' : 'text-amber-200'}
+            >
               {hud.weatherLabel}
+              {hud.weatherStaminaMult !== 1
+                ? ` (${hud.weatherStaminaMult > 1 ? '+' : ''}${Math.round((hud.weatherStaminaMult - 1) * 100)}% STA)`
+                : ''}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 mt-1 font-mono-num">

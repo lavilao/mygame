@@ -1703,8 +1703,48 @@ function drawAtmosphericOverlay(
   playerScreenY: number,
   timeSec: number
 ) {
-  if (cycle.alpha > 0.004) {
-    ctx.fillStyle = `rgba(${cycle.r}, ${cycle.g}, ${cycle.b}, ${cycle.alpha.toFixed(3)})`;
+  // Subtle seasonal & daily atmospheric shift (Spring breeze -> Summer gold -> Autumn amber -> Winter frost)
+  const day = Math.max(1, world.day);
+  let r = cycle.r;
+  let g = cycle.g;
+  let b = cycle.b;
+  let alpha = cycle.alpha;
+
+  if (!isIndoor) {
+    if (day > 270) {
+      r = Math.round(lerp(r, 24, 0.25));
+      g = Math.round(lerp(g, 36, 0.25));
+      b = Math.round(lerp(b, 68, 0.25));
+      alpha = Math.min(0.65, alpha + 0.06);
+    } else if (day > 180) {
+      r = Math.round(lerp(r, 82, 0.18));
+      g = Math.round(lerp(g, 48, 0.18));
+      b = Math.round(lerp(b, 38, 0.18));
+      alpha = Math.min(0.62, alpha + 0.03);
+    }
+    const wtOverlay = world.weather !== 'clear' ? Math.max(0, Math.min(1, world.weatherIntensity)) : 0;
+    if (wtOverlay > 0.02) {
+      if (world.weather === 'rain') {
+        r = Math.round(lerp(r, 18, 0.35 * wtOverlay));
+        g = Math.round(lerp(g, 34, 0.35 * wtOverlay));
+        b = Math.round(lerp(b, 64, 0.35 * wtOverlay));
+        alpha = Math.min(0.66, alpha + 0.09 * wtOverlay);
+      } else if (world.weather === 'mist') {
+        r = Math.round(lerp(r, 165, 0.28 * wtOverlay));
+        g = Math.round(lerp(g, 184, 0.28 * wtOverlay));
+        b = Math.round(lerp(b, 204, 0.28 * wtOverlay));
+        alpha = Math.min(0.55, alpha + 0.06 * wtOverlay);
+      } else if (world.weather === 'ash_fall') {
+        r = Math.round(lerp(r, 56, 0.35 * wtOverlay));
+        g = Math.round(lerp(g, 24, 0.35 * wtOverlay));
+        b = Math.round(lerp(b, 32, 0.35 * wtOverlay));
+        alpha = Math.min(0.68, alpha + 0.1 * wtOverlay);
+      }
+    }
+  }
+
+  if (alpha > 0.004) {
+    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
     ctx.fillRect(0, 0, width, height);
   }
 

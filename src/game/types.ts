@@ -581,6 +581,7 @@ export interface HUDSnapshot {
   phaseName: string;
   weather: WeatherType;
   weatherLabel: string;
+  weatherStaminaMult: number;
   zone: ZoneId;
   zoneName: string;
   profession: ProfessionDef;

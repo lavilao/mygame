@@ -685,6 +685,38 @@ export class GameEngine {
     const targetWeatherIntensity = this.getTargetWeatherIntensity();
     this.world.weatherIntensity += (targetWeatherIntensity - this.world.weatherIntensity) * Math.min(1, dt * 1.4);
 
+    // Passive stamina recovery scaled by weather & current day (blocked when exhausted >= 95)
+    if (
+      this.player.stamina < this.player.maxStamina &&
+      this.player.fatigue < 95 &&
+      this.dashTimer <= 0 &&
+      this.player.attackSwingTimer <= 0
+    ) {
+      const isMovingNow =
+        this.heldKeys.has('w') ||
+        this.heldKeys.has('a') ||
+        this.heldKeys.has('s') ||
+        this.heldKeys.has('d') ||
+        this.heldKeys.has('arrowup') ||
+        this.heldKeys.has('arrowdown') ||
+        this.heldKeys.has('arrowleft') ||
+        this.heldKeys.has('arrowright');
+      const basePerSec = isMovingNow
+        ? this.player.fatigue >= 70
+          ? 0
+          : 0.45
+        : this.player.fatigue >= 70
+          ? 0.65
+          : 1.8;
+      if (basePerSec > 0) {
+        const recMult = this.getWeatherStaminaRecoveryMultiplier();
+        this.player.stamina = Math.min(
+          this.player.maxStamina,
+          this.player.stamina + basePerSec * recMult * dt
+        );
+      }
+    }
+
     // 4. Dynamic NPC movement & multi-zone portal commuting
     this.updateNPCMovement(dt);
 
@@ -848,21 +880,26 @@ export class GameEngine {
   }
 
   private computeWeatherForTime(day: number, hour: number, phase: InvasionPhase): WeatherType {
+    const dailySeed = (day * 7 + Math.floor(day / 3)) % 10;
+
     if (
       (phase >= 3 && (hour >= 19 || hour < 5)) ||
-      (phase >= 2 && hour >= 21 && (day + hour) % 4 === 0)
+      (phase >= 2 && hour >= 21 && (day + hour) % 4 === 0) ||
+      (day >= 181 && phase >= 3 && dailySeed >= 8)
     ) {
       return 'ash_fall';
     }
-    if (hour >= 5 && hour <= 8) {
-      if ((day + Math.floor(hour / 4)) % 2 === 0 || phase >= 2) {
-        return 'mist';
-      }
+    if (
+      (hour >= 5 && hour <= 8 && ((day + Math.floor(hour / 4)) % 2 === 0 || phase >= 2)) ||
+      (dailySeed <= 1 && hour < 13)
+    ) {
+      return 'mist';
     }
-    if (hour >= 13 && hour <= 20) {
-      if ((day + Math.floor((hour - 13) / 4)) % 3 === 1) {
-        return 'rain';
-      }
+    if (
+      (hour >= 13 && hour <= 20 && (day + Math.floor((hour - 13) / 4)) % 3 === 1) ||
+      (dailySeed === 2 || dailySeed === 3)
+    ) {
+      return 'rain';
     }
     if (phase >= 3 && (day + Math.floor(hour / 6)) % 3 === 2) {
       return 'ash_fall';
@@ -886,16 +923,58 @@ export class GameEngine {
   private getTargetWeatherIntensity(): number {
     if (!this.player || !this.world) return 0;
     if (WORLD_MAPS[this.player.zone].isIndoor) return 0;
+    const dayWave = Math.sin(this.world.day * 0.9) * 0.08;
     switch (this.world.weather) {
       case 'mist':
-        return 0.6 + Math.max(0, 1 - Math.abs(this.visualHour - 6.5) / 3) * 0.35;
+        return Math.max(0.45, Math.min(0.96, 0.62 + Math.max(0, 1 - Math.abs(this.visualHour - 6.5) / 3.5) * 0.28 + dayWave));
       case 'rain':
-        return 0.72 + Math.sin(this.world.day * 1.9 + this.world.hour * 0.5) * 0.18;
+        return Math.max(0.5, Math.min(0.96, 0.72 + Math.sin(this.world.day * 1.9 + this.world.hour * 0.5) * 0.16));
       case 'ash_fall':
-        return this.world.phase === 4 ? 0.96 : 0.74;
+        return Math.min(1, (this.world.phase === 4 ? 0.92 : 0.72) + Math.max(0, dayWave));
       default:
         return 0;
     }
+  }
+
+  public getWeatherStaminaRecoveryMultiplier(): number {
+    if (!this.player || !this.world) return 1;
+    const day = Math.max(1, this.world.day);
+    // Subtle seasonal + daily barometric drift across the 365-day countdown
+    const seasonMod =
+      day <= 90 ? 0.04 :
+      day <= 180 ? 0.0 :
+      day <= 270 ? -0.03 : -0.06;
+    const dailyBarometer = Math.sin(day * 0.85) * 0.02;
+
+    const zone = this.player.zone;
+    const isIndoor = WORLD_MAPS[zone].isIndoor;
+    if (isIndoor) {
+      const shelterMod = zone === 'mine' ? -0.04 : 0.05;
+      return Number(Math.max(0.8, Math.min(1.14, 1 + seasonMod * 0.5 + shelterMod)).toFixed(2));
+    }
+
+    const intensity = Math.max(0, Math.min(1, this.world.weatherIntensity));
+    const prof = this.player.professionId;
+    let weatherMod = 0;
+
+    switch (this.world.weather) {
+      case 'clear': {
+        const isDaylight = this.world.hour >= 6 && this.world.hour <= 18;
+        weatherMod = isDaylight ? 0.06 : 0.02;
+        break;
+      }
+      case 'mist':
+        weatherMod = (prof === 'mage' || prof === 'cultivator' ? -0.02 : -0.06) * intensity;
+        break;
+      case 'rain':
+        weatherMod = (prof === 'fisher' || prof === 'alchemist' ? 0.02 : -0.10) * intensity;
+        break;
+      case 'ash_fall':
+        weatherMod = (prof === 'hero' || prof === 'soldier' ? -0.09 : -0.15) * intensity;
+        break;
+    }
+
+    return Number(Math.max(0.76, Math.min(1.14, 1 + seasonMod + dailyBarometer + weatherMod)).toFixed(2));
   }
 
   private getWeatherSpeedMultiplier(): number {
@@ -993,14 +1072,21 @@ export class GameEngine {
     }
     this.world.restsUsedToday = (this.world.restsUsedToday || 0) + 1;
     this.advanceHours(2, false);
-    const staGain = 55 + this.legacyBonuses.bonusRestStamina;
+    const recMult = this.getWeatherStaminaRecoveryMultiplier();
+    const staGain = Math.round((55 + this.legacyBonuses.bonusRestStamina) * recMult);
     this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + staGain);
     this.player.fatigue = Math.max(0, this.player.fatigue - 55);
     this.player.hp = Math.min(this.player.maxHp, this.player.hp + 16);
     this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 16);
     soundEngine.playSplash();
+    const weatherNote =
+      recMult >= 1.05
+        ? ' (Brisk air)'
+        : recMult <= 0.92
+          ? ` (${this.getWeatherLabel(this.world.weather)} drag)`
+          : '';
     this.pushToast(
-      `Rested 2h (+${staGain} Stamina, -55% Fatigue, +16 HP).`,
+      `Rested 2h (+${staGain} Stamina, -55% Fatigue, +16 HP)${weatherNote}.`,
       'good'
     );
     this.emitHud();
@@ -1855,9 +1941,10 @@ export class GameEngine {
         if (this.player.activeBuff.hoursLeft <= 0) this.player.activeBuff = null;
       }
       if (recoverStamina) {
+        const recMult = this.getWeatherStaminaRecoveryMultiplier();
         this.player.stamina = Math.min(
           this.player.maxStamina,
-          this.player.stamina + 18 + this.legacyBonuses.bonusRestStamina
+          this.player.stamina + Math.round((18 + this.legacyBonuses.bonusRestStamina) * recMult)
         );
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 6);
       }
@@ -3623,6 +3710,7 @@ export class GameEngine {
       phaseName,
       weather: this.world.weather,
       weatherLabel: this.getWeatherLabel(this.world.weather),
+      weatherStaminaMult: this.getWeatherStaminaRecoveryMultiplier(),
       zone: this.player.zone,
       zoneName: WORLD_MAPS[this.player.zone].name,
       profession: prof,
