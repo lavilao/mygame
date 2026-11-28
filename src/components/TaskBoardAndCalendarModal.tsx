@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Calendar, CheckCircle2, ClipboardList, Lock, ShieldAlert, Sparkles, X } from 'lucide-react';
 import { soundEngine } from '../game/audio/soundEngine';
 import { getSeasonForDay, getUpcomingTownEvents } from '../game/data/calendarEvents';
+import { getItem } from '../game/data/itemsAndRecipes';
 import { getNPCDef } from '../game/data/npcs';
 import { GameEngine } from '../game/engine/GameEngine';
 import { HUDSnapshot, TaskBoardQuest } from '../game/types';
@@ -24,6 +25,7 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
   const tasks = engine.getBoardTasksForProfession();
   const classTasks = tasks.filter((t) => t.professionId !== 'any');
   const openTasks = tasks.filter((t) => t.professionId === 'any');
+  const dailyContracts = engine.getDailyGuildContracts();
 
   const season = getSeasonForDay(hud.day);
   const upcomingEvents = getUpcomingTownEvents(hud.day, hud.phase, 14);
@@ -222,7 +224,64 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
 
           {tab === 'tasks' && (
             <div className="space-y-5">
+              {/* Rotating Daily Guild Commissions */}
               <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-emerald-300">
+                    Daily Guild Commissions (Repeatable · Day {hud.day})
+                  </span>
+                  <span className="text-slate-400 font-mono tabular-nums">
+                    Claimed Today: {dailyContracts.filter((c) => c.claimed).length} / {dailyContracts.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {dailyContracts.map((c) => {
+                    const owned = engine.getItemCount(c.reqItemId);
+                    const reqName = getItem(c.reqItemId).name;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`p-3 rounded-lg border flex flex-col justify-between gap-2.5 ${
+                          c.claimed
+                            ? 'bg-slate-900/40 border-slate-800/70 opacity-60'
+                            : c.ready
+                              ? 'bg-[#111c22] border-emerald-600/60'
+                              : 'bg-slate-900/80 border-slate-800'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-xs text-amber-100">{c.title}</span>
+                            {c.claimed && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-amber-200">
+                            {reqName}: {owned}/{c.reqQty}
+                          </div>
+                          <div className="text-[11px] text-emerald-300/90">
+                            +{c.rewardGold}g · +{c.rewardQuestXp} Quest XP · {c.reserveNote}
+                          </div>
+                        </div>
+                        {c.claimed ? (
+                          <div className="text-[11px] text-emerald-400 font-medium">Delivered Today</div>
+                        ) : (
+                          <button
+                            disabled={!c.ready}
+                            onClick={() => {
+                              engine.completeDailyContract(c.id);
+                              refresh();
+                            }}
+                            className="w-full py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold text-xs cursor-pointer"
+                          >
+                            {c.ready ? 'Deliver Goods' : 'Gather Required'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-2 border-t border-slate-800">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-amber-200">
                     {hud.profession.name} Contracts (Issued by Townsfolk)

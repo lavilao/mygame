@@ -522,42 +522,48 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                 </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {(Object.keys(hud.skills) as SkillKey[]).map((k) => {
-                  const s = hud.skills[k];
-                  const rank = getSkillRankInfo(s.level);
-                  const pct = Math.min(100, Math.round((s.xp / s.nextXp) * 100));
-                  const isPrimary = k === hud.profession.primarySkill;
-                  const atCap = s.level >= hud.playerLevel;
-                  return (
-                    <div
-                      key={k}
-                      className={`p-3 rounded-lg border ${
-                        isPrimary ? 'bg-slate-800/80 border-amber-500/60' : 'bg-slate-900 border-slate-800'
-                      }`}
-                    >
-                      <div className="flex justify-between items-baseline text-xs">
-                        <span className="capitalize font-semibold text-slate-100">{k}</span>
-                        <span className="font-mono tabular-nums text-amber-300">
-                          Lv.{s.level}/{hud.playerLevel}
-                        </span>
+                {(() => {
+                  const legacyBonuses = computeAggregateLegacyBonuses(engine.legacy);
+                  const bonusMap = legacyBonuses.bonusSkillLevels as Partial<Record<SkillKey, number>>;
+                  return (Object.keys(hud.skills) as SkillKey[]).map((k) => {
+                    const s = hud.skills[k];
+                    const rank = getSkillRankInfo(s.level);
+                    const pct = Math.min(100, Math.round((s.xp / s.nextXp) * 100));
+                    const isPrimary = k === hud.profession.primarySkill;
+                    const perkBonus = bonusMap[k] || 0;
+                    const effectiveCap = hud.playerLevel + perkBonus;
+                    const atCap = s.level >= effectiveCap;
+                    return (
+                      <div
+                        key={k}
+                        className={`p-3 rounded-lg border ${
+                          isPrimary ? 'bg-slate-800/80 border-amber-500/60' : 'bg-slate-900 border-slate-800'
+                        }`}
+                      >
+                        <div className="flex justify-between items-baseline text-xs">
+                          <span className="capitalize font-semibold text-slate-100">{k}</span>
+                          <span className="font-mono tabular-nums text-amber-300">
+                            Lv.{s.level}/{effectiveCap}
+                          </span>
+                        </div>
+                        <div className="text-[11px] mt-0.5 font-medium" style={{ color: rank.color }}>
+                          {rank.title}
+                          {atCap
+                            ? ' · Cap reached (Quest to raise)'
+                            : rank.nextRankTitle
+                              ? ` · Next: ${rank.nextRankTitle} Lv.${rank.nextRankLevel}`
+                              : ' · Pinnacle'}
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-950 rounded-full mt-2 overflow-hidden">
+                          <div className="h-full bg-amber-500" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-1">
+                          {s.xp} / {s.nextXp} XP
+                        </div>
                       </div>
-                      <div className="text-[11px] mt-0.5 font-medium" style={{ color: rank.color }}>
-                        {rank.title}
-                        {atCap
-                          ? ' · Cap reached (Quest to raise)'
-                          : rank.nextRankTitle
-                            ? ` · Next: ${rank.nextRankTitle} Lv.${rank.nextRankLevel}`
-                            : ' · Pinnacle'}
-                      </div>
-                      <div className="w-full h-1.5 bg-slate-950 rounded-full mt-2 overflow-hidden">
-                        <div className="h-full bg-amber-500" style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-1">
-                        {s.xp} / {s.nextXp} XP
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  });
+                })()}
               </div>
             </div>
           )}

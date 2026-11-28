@@ -192,10 +192,15 @@ export function renderGameWorld(
         st.kind === 'anvil' ? '∩' :
         st.kind === 'furnace' || st.kind === 'hearth' ? '&' :
         st.kind === 'demon_gate' ? 'Ω' :
+        st.kind === 'abyss_seal' ? 'Θ' :
+        st.kind === 'forest_shrine' ? '♣' :
         st.kind === 'rune_altar' ? '⬡' :
         st.kind === 'meditation_shrine' ? '◈' :
         st.kind === 'bed' ? 'B' : '¤';
-      ctx.fillStyle = st.kind === 'demon_gate' ? '#f43f5e' : '#fbbf24';
+      ctx.fillStyle =
+        st.kind === 'demon_gate' ? '#f43f5e' :
+        st.kind === 'abyss_seal' ? '#a855f7' :
+        st.kind === 'forest_shrine' ? '#34d399' : '#fbbf24';
       ctx.fillText(sym, px + TILE_SIZE / 2, py + TILE_SIZE / 2);
       continue;
     }
@@ -1267,6 +1272,38 @@ function drawStation(
       ctx.arc(cx + Math.cos(timeSec * 4) * 6, cy + Math.sin(timeSec * 4) * 6, 3, 0, Math.PI * 2);
       ctx.fill();
       lightSources.push({ x: cx, y: cy, r: 120, color: 'rgba(244, 63, 94, 0.35)' });
+      break;
+    }
+    case 'abyss_seal': {
+      const pulse = 0.65 + Math.sin(timeSec * 3.8) * 0.28;
+      ctx.fillStyle = '#150d26';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(168, 85, 247, ${pulse})`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 9, timeSec * 1.6, timeSec * 1.6 + Math.PI * 1.3);
+      ctx.stroke();
+      lightSources.push({ x: cx, y: cy, r: 110, color: 'rgba(168, 85, 247, 0.32)' });
+      break;
+    }
+    case 'forest_shrine': {
+      const sway = Math.sin(timeSec * 2.4) * 2;
+      ctx.fillStyle = '#2e2118';
+      ctx.fillRect(cx - 8, cy - 2, 16, 16);
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(cx + sway * 0.4, cy - 6, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6ee7b7';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 6, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      lightSources.push({ x: cx, y: cy - 4, r: 95, color: 'rgba(52, 211, 153, 0.28)' });
       break;
     }
     case 'fishing_pier':

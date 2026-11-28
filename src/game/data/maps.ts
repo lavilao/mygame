@@ -325,6 +325,7 @@ function buildForest(): ZoneMap {
     ],
     stations: [
       { id: 'forest_fishing', x: 16, y: 18, kind: 'fishing_pier', label: 'Forest Stream Fishing Spot' },
+      { id: 'forest_heart', x: 20, y: 17, kind: 'forest_shrine', label: 'Heartwood Spirit Shrine' },
       { id: 'forest_gate', x: 33, y: 12, kind: 'demon_gate', label: 'Demon Frontier Gate (Final Confrontation)' },
     ],
   };
@@ -363,7 +364,7 @@ function buildMine(): ZoneMap {
       { x: 17, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
     ],
     stations: [
-      { id: 'mine_shrine', x: 15, y: 3, kind: 'demon_gate', label: 'Abyssal Core Seal (Mine Depths)' },
+      { id: 'mine_shrine', x: 15, y: 3, kind: 'abyss_seal', label: 'Abyssal Core Seal (Mine Depths)' },
     ],
   };
 }

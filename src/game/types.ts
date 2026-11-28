@@ -136,6 +136,8 @@ export interface InteractiveStation {
     | 'army_banner'
     | 'fishing_pier'
     | 'demon_gate'
+    | 'abyss_seal'
+    | 'forest_shrine'
     | 'notice_board';
   label: string;
 }
@@ -552,6 +554,13 @@ export interface WorldRuntimeState {
   lastDecreeDay?: number;
   lastPerformDay?: number;
   dailyTradeXp?: number;
+  dailyContractsClaimedToday?: string[];
+  lastWellHourStamp?: number;
+  zoneLastEnemyDay?: Partial<Record<ZoneId, number>>;
+  plagueCuredThisRun?: boolean;
+  fishRelicFoundThisRun?: boolean;
+  forestPactMadeThisRun?: boolean;
+  forgeOverdriveActive?: boolean;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;

@@ -28,7 +28,7 @@ export const BESTIARY_DEFS: BestiaryDef[] = [
     dropsLabel: 'Demon Essence · Gold Coins',
     weaknessLabel: 'Arcana · Water Splash · Alchemical Frost',
     weaknessProfessions: ['mage', 'fisher', 'alchemist'],
-    weaknessWeapons: ['arcane_staff', 'fisher_rod'],
+    weaknessWeapons: ['arcane_staff', 'oak_rod', 'alembic_kit'],
     tacticsTip: 'Flaps rapidly and telegraphs a short lunge. Ranged bolts or tidal splashes shatter its ember wings mid-flight.',
     loreStages: [
       'Born from soot blown over the eastern wall, Ash Imps slip through forest thickets weeks before larger armies muster.',
@@ -44,10 +44,10 @@ export const BESTIARY_DEFS: BestiaryDef[] = [
     color: '#a855f7',
     habitats: ['forest', 'tower'],
     habitatLabel: 'Old Forest · Wizard Peaks (Twilight)',
-    dropsLabel: 'Demon Essence · Void Silk Coins',
+    dropsLabel: 'Demon Essence · Mana Shard · Gold',
     weaknessLabel: 'Sonic Resonance · Ambush Crit · Radiant Nobility',
     weaknessProfessions: ['bard', 'rogue', 'noble'],
-    weaknessWeapons: ['bard_lute', 'rogue_dagger'],
+    weaknessWeapons: ['lute_quill', 'shadow_dagger', 'signet_ring'],
     tacticsTip: 'High movement speed with swift dashes. Use [Shift] to dodge its crimson windup, then break its stealth veil with sound or a counter-blade.',
     loreStages: [
       'Tall, hooded phantoms that haunt mountain trails when darkness settles over Walls of Hope.',
@@ -66,7 +66,7 @@ export const BESTIARY_DEFS: BestiaryDef[] = [
     dropsLabel: 'Spirit Wood · Demon Essence · Gold',
     weaknessLabel: 'Heavy Axes · Hearth Flame · Heroic Steel',
     weaknessProfessions: ['lumberjack', 'hero', 'cook'],
-    weaknessWeapons: ['iron_axe', 'hero_sword', 'demon_slayer', 'ultima_esperanza'],
+    weaknessWeapons: ['felling_axe', 'iron_skillet', 'rusty_sword', 'demon_slayer', 'ultima_esperanza'],
     tacticsTip: 'Sluggish stride but thick bark armor. Lumberjack axes and blazing skillets cleave its glowing corruption core cleanly.',
     loreStages: [
       'Centuries-old guardians whose sap turned bitter as demon roots crept beneath the eastern soil.',
@@ -82,10 +82,10 @@ export const BESTIARY_DEFS: BestiaryDef[] = [
     color: '#6366f1',
     habitats: ['mine'],
     habitatLabel: 'Whispering Mine (Lower Shafts)',
-    dropsLabel: 'Abyssal Shards · Demon Essence · Heavy Gold',
+    dropsLabel: 'Abyssal Ore · Demon Essence · Heavy Gold',
     weaknessLabel: 'Mining Picks · Forge Hammers · Internal Qi',
     weaknessProfessions: ['miner', 'blacksmith', 'cultivator'],
-    weaknessWeapons: ['iron_pick', 'smith_hammer', 'jade_focus'],
+    weaknessWeapons: ['iron_pickaxe', 'smith_hammer', 'jade_focus'],
     tacticsTip: 'Heavy seismic slams punch hard up close. Watch the expanding ring and dodge sideways; crack its purple chest runes with heavy impacts.',
     loreStages: [
       'Slabs of amethyst-veined basalt animated by tremors echoing up from the sealed bottom shaft.',
@@ -104,7 +104,7 @@ export const BESTIARY_DEFS: BestiaryDef[] = [
     dropsLabel: 'War Spoils · Demon Essence',
     weaknessLabel: 'Polearm Reach · Demon-Slayer Steel · Valor',
     weaknessProfessions: ['soldier', 'hero', 'blacksmith'],
-    weaknessWeapons: ['soldier_spear', 'demon_slayer', 'ultima_esperanza', 'steel_blade'],
+    weaknessWeapons: ['iron_spear', 'demon_slayer', 'ultima_esperanza', 'steel_blade'],
     tacticsTip: 'Relentless shock-trooper in horned plate. Soldier spears out-range its cleave; keep combo momentum high to stagger its guard.',
     loreStages: [
       'Armored captains of the eclipse tide who lead assaults once winter nears.',
