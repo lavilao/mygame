@@ -179,15 +179,38 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <div>
                 <div className="text-[11px] text-slate-300 flex items-center gap-2">
                   <span>
-                    {hud.appearance.name} · {hud.primarySkillRank} {hud.profession.name} Lv.{hud.primarySkillLevel}
+                    {hud.appearance.name} · {hud.primarySkillRank} {hud.profession.name} Lv.{hud.playerLevel}
+                  </span>
+                  <span className="text-slate-400">
+                    ({hud.questXp}/{hud.questNextXp} Quest XP)
                   </span>
                 </div>
-                <div className="flex items-center gap-3 mt-0.5">
+                <div className="flex flex-wrap items-center gap-3 mt-0.5">
                   <span className="text-rose-300 font-semibold">
                     HP {Math.round(hud.hp)}/{hud.maxHp}
                   </span>
                   <span className="text-emerald-300 font-semibold">
                     STA {Math.round(hud.stamina)}/{hud.maxStamina}
+                  </span>
+                  <span
+                    title={
+                      hud.fatigue >= 95
+                        ? 'Exhausted: Use [T] Rest or sleep in a Bed before acting'
+                        : hud.fatigue >= 70
+                          ? 'Fatigued: -15% Speed, -20% Power, +25% STA Cost'
+                          : 'Fatigue accumulates with exertion and recovers via [T] Rest or Sleep'
+                    }
+                    className={
+                      hud.fatigue >= 95
+                        ? 'text-rose-400 font-bold'
+                        : hud.fatigue >= 70
+                          ? 'text-rose-300 font-semibold'
+                          : hud.fatigue >= 50
+                            ? 'text-amber-300 font-semibold'
+                            : 'text-slate-300'
+                    }
+                  >
+                    FAT {Math.round(hud.fatigue)}%
                   </span>
                   <span className="text-sky-300 font-semibold">
                     {hud.focusLabel} {Math.round(hud.focus)}/{hud.maxFocus}
@@ -202,10 +225,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <span className="text-rose-400 font-semibold">Trauma {hud.trauma}%</span>
                   )}
                 </div>
-                <div className="w-full h-1 bg-slate-900 rounded-full mt-1.5 overflow-hidden">
+                <div
+                  title={`Profession Level ${hud.playerLevel}: ${hud.questXp}/${hud.questNextXp} Quest XP (${hud.questsCompletedCount} quests completed)`}
+                  className="w-full h-1 bg-slate-900 rounded-full mt-1.5 overflow-hidden"
+                >
                   <div
                     className="h-full bg-amber-400/90"
-                    style={{ width: `${Math.min(100, Math.round((hud.primarySkillXp / Math.max(1, hud.primarySkillNextXp)) * 100))}%` }}
+                    style={{ width: `${Math.min(100, Math.round((hud.questXp / Math.max(1, hud.questNextXp)) * 100))}%` }}
                   />
                 </div>
               </div>
@@ -216,10 +242,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 onClick={onDash}
-                disabled={!hud.dashReady}
+                disabled={!hud.dashReady || hud.fatigue >= 95}
                 title="Dodge Dash (Shift)"
                 className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  hud.dashReady
+                  hud.dashReady && hud.fatigue < 95
                     ? 'bg-slate-800 hover:bg-slate-700 text-sky-200 border border-slate-700'
                     : 'bg-slate-900 text-slate-500 border border-slate-800 cursor-not-allowed'
                 }`}
@@ -230,27 +256,26 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <button
                 onClick={onUseSkill}
                 disabled={!hud.cheatReady}
-                title={hud.profession.cheatSkillDesc}
+                title={`${hud.profession.cheatSkillDesc} (${hud.skillUsesRemaining}/${hud.skillUsesMax} uses today · Cap scales with Lv.${hud.playerLevel})`}
                 className={`px-3 py-1.5 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   hud.cheatReady
                     ? 'bg-amber-600 hover:bg-amber-500 text-slate-950 font-semibold'
                     : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                 }`}
               >
-                [F] {hud.profession.cheatSkillName}{!hud.cheatReady && hud.cheatCooldownSec > 0 ? ` (${hud.cheatCooldownSec}s)` : ''}
+                [F] {hud.profession.cheatSkillName} ({hud.skillUsesRemaining}/{hud.skillUsesMax}){!hud.cheatReady && hud.cheatCooldownSec > 0 ? ` ${hud.cheatCooldownSec}s` : ''}
               </button>
 
               <button
                 onClick={onRest}
-                disabled={hud.restsRemaining <= 0}
-                title={`Field Rest: +1h, restores HP/STA/Focus (${hud.restsRemaining}/2 left today)`}
+                title="Rest 2h out of danger: recovers +55 Stamina, -55% Fatigue & +16 HP"
                 className={`px-3 py-1.5 rounded text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  hud.restsRemaining > 0
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                    : 'bg-slate-900 text-slate-500 border-slate-800 cursor-not-allowed'
+                  hud.fatigue >= 70 || hud.stamina < 25
+                    ? 'bg-emerald-900/60 hover:bg-emerald-800/70 text-emerald-200 border-emerald-500/70'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
                 }`}
               >
-                [T] Rest ({hud.restsRemaining})
+                [T] Rest (+2h)
               </button>
 
               {consumables.map((c, idx) => (

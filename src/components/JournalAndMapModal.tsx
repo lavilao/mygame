@@ -163,7 +163,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono tabular-nums">
                 <span>Charted {hud.discoveredZones.length}/8 Districts</span>
-                <span className="text-slate-400">Fast Travel: 1h · 8 STA · Out of Danger</span>
+                <span className="text-slate-400">Fast Travel: 1h · 10 STA · +6% FAT · Out of Danger</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 {(['mine', 'farm', 'tower', 'smithy', 'plaza', 'forest', 'tavern', 'market'] as ZoneId[]).map(
@@ -498,8 +498,28 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
 
           {tab === 'skills' && (
             <div className="space-y-4">
-              <div className="text-xs text-slate-300">
-                Current Calling: <span className="text-amber-300 font-semibold">{hud.primarySkillRank} {hud.profession.name}</span> · Higher ranks boost movement stride, combat power, and rank-up gold rewards.
+              <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-200">
+                    <span className="text-amber-300 font-semibold">
+                      {hud.primarySkillRank} {hud.profession.name} Lv.{hud.playerLevel}
+                    </span>{' '}
+                    · Complete quests &amp; contracts to raise Profession Level &amp; unlock higher Skill Caps
+                  </span>
+                  <span className="font-mono tabular-nums text-emerald-300">
+                    Skill Uses: {hud.skillUsesRemaining}/{hud.skillUsesMax} today
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-400">
+                  <span>Quest XP: {hud.questXp} / {hud.questNextXp}</span>
+                  <span>Quests Completed: {hud.questsCompletedCount} · Skill Cap: Lv.{hud.playerLevel}</span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-amber-400"
+                    style={{ width: `${Math.min(100, Math.round((hud.questXp / Math.max(1, hud.questNextXp)) * 100))}%` }}
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {(Object.keys(hud.skills) as SkillKey[]).map((k) => {
@@ -507,6 +527,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                   const rank = getSkillRankInfo(s.level);
                   const pct = Math.min(100, Math.round((s.xp / s.nextXp) * 100));
                   const isPrimary = k === hud.profession.primarySkill;
+                  const atCap = s.level >= hud.playerLevel;
                   return (
                     <div
                       key={k}
@@ -516,11 +537,17 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                     >
                       <div className="flex justify-between items-baseline text-xs">
                         <span className="capitalize font-semibold text-slate-100">{k}</span>
-                        <span className="font-mono tabular-nums text-amber-300">Lv.{s.level}</span>
+                        <span className="font-mono tabular-nums text-amber-300">
+                          Lv.{s.level}/{hud.playerLevel}
+                        </span>
                       </div>
                       <div className="text-[11px] mt-0.5 font-medium" style={{ color: rank.color }}>
                         {rank.title}
-                        {rank.nextRankTitle ? ` · Next: ${rank.nextRankTitle} Lv.${rank.nextRankLevel}` : ' · Pinnacle'}
+                        {atCap
+                          ? ' · Cap reached (Quest to raise)'
+                          : rank.nextRankTitle
+                            ? ` · Next: ${rank.nextRankTitle} Lv.${rank.nextRankLevel}`
+                            : ' · Pinnacle'}
                       </div>
                       <div className="w-full h-1.5 bg-slate-950 rounded-full mt-2 overflow-hidden">
                         <div className="h-full bg-amber-500" style={{ width: `${pct}%` }} />

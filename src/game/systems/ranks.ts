@@ -10,6 +10,11 @@ export function getNextXpForLevel(level: number): number {
   return Math.floor(45 * Math.pow(1.48, Math.max(0, level - 1)));
 }
 
+export function getQuestXpForLevel(level: number): number {
+  const lv = Math.max(1, level);
+  return Math.floor(50 + (lv - 1) * 35 + Math.pow(lv - 1, 1.6) * 12);
+}
+
 export function getSkillRankInfo(level: number): SkillRankInfo {
   if (level >= 14) {
     return {

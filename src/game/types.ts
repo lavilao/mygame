@@ -484,6 +484,10 @@ export interface LegacyData {
 export interface PlayerRuntimeState {
   appearance: CharacterAppearance;
   professionId: ProfessionId;
+  level: number;
+  questXp: number;
+  questNextXp: number;
+  questsCompletedCount: number;
   zone: ZoneId;
   x: number;
   y: number;
@@ -493,6 +497,8 @@ export interface PlayerRuntimeState {
   maxHp: number;
   stamina: number;
   maxStamina: number;
+  fatigue: number;
+  maxFatigue: number;
   focus: number;
   maxFocus: number;
   gold: number;
@@ -542,6 +548,7 @@ export interface WorldRuntimeState {
   eventResolvedDay: number;
   incursionEnemiesRemaining: number;
   restsUsedToday?: number;
+  skillUsesToday?: number;
   lastDecreeDay?: number;
   lastPerformDay?: number;
   dailyTradeXp?: number;
@@ -582,6 +589,9 @@ export interface HUDSnapshot {
   maxHp: number;
   stamina: number;
   maxStamina: number;
+  fatigue: number;
+  maxFatigue: number;
+  isFatigued: boolean;
   focus: number;
   maxFocus: number;
   focusLabel: string;
@@ -595,11 +605,18 @@ export interface HUDSnapshot {
   activeBuffName: string | null;
   cheatReady: boolean;
   cheatCooldownSec: number;
+  skillUsesUsed: number;
+  skillUsesMax: number;
+  skillUsesRemaining: number;
   restsRemaining: number;
   asciiVision: boolean;
   isStealthed: boolean;
   qiStage: number;
   trauma: number;
+  playerLevel: number;
+  questXp: number;
+  questNextXp: number;
+  questsCompletedCount: number;
   primarySkillLevel: number;
   primarySkillRank: string;
   primarySkillXp: number;

@@ -24,7 +24,7 @@ import {
   logBestiaryEvent,
   recordRunIntoLegacy,
 } from '../systems/legacy';
-import { getNextXpForLevel, getSkillRankInfo } from '../systems/ranks';
+import { getNextXpForLevel, getQuestXpForLevel, getSkillRankInfo } from '../systems/ranks';
 import {
   ActivePanelType,
   AmbientObject,
@@ -169,11 +169,14 @@ export class GameEngine {
     this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
     const prof = getProfessionById(professionId);
 
+    const startLevel = 1;
     const skills = {} as Record<SkillKey, SkillProgress>;
     for (const k of ALL_SKILL_KEYS) {
       const perkLvBonus =
-        (this.legacyBonuses.bonusSkillLevels as Partial<Record<SkillKey, number>>)[k] || 0;
-      const startLv = (k === prof.primarySkill ? 2 : 1) + perkLvBonus;
+        k === prof.primarySkill
+          ? 0
+          : (this.legacyBonuses.bonusSkillLevels as Partial<Record<SkillKey, number>>)[k] || 0;
+      const startLv = Math.min(startLevel, 1 + perkLvBonus);
       skills[k] = { level: startLv, xp: 0, nextXp: getNextXpForLevel(startLv) };
     }
 
@@ -232,6 +235,10 @@ export class GameEngine {
     this.player = {
       appearance,
       professionId,
+      level: startLevel,
+      questXp: 0,
+      questNextXp: getQuestXpForLevel(startLevel),
+      questsCompletedCount: 0,
       zone: prof.startZone,
       x: prof.startX,
       y: prof.startY,
@@ -241,6 +248,8 @@ export class GameEngine {
       maxHp: startMaxHp,
       stamina: startMaxStamina,
       maxStamina: startMaxStamina,
+      fatigue: 0,
+      maxFatigue: 100,
       focus: startMaxFocus,
       maxFocus: startMaxFocus,
       gold: startGold,
@@ -295,6 +304,7 @@ export class GameEngine {
       eventResolvedDay: 0,
       incursionEnemiesRemaining: 0,
       restsUsedToday: 0,
+      skillUsesToday: 0,
       lastDecreeDay: 0,
       lastPerformDay: 0,
       dailyTradeXp: 0,
@@ -368,10 +378,24 @@ export class GameEngine {
         this.world.incursionEnemiesRemaining = 0;
       }
       if (typeof this.world.restsUsedToday !== 'number') this.world.restsUsedToday = 0;
+      if (typeof this.world.skillUsesToday !== 'number') this.world.skillUsesToday = 0;
       if (typeof this.world.lastDecreeDay !== 'number') this.world.lastDecreeDay = 0;
       if (typeof this.world.lastPerformDay !== 'number') this.world.lastPerformDay = 0;
       if (typeof this.world.dailyTradeXp !== 'number') this.world.dailyTradeXp = 0;
       if (typeof this.player.cheatCooldownSec !== 'number') this.player.cheatCooldownSec = 0;
+      if (typeof this.player.level !== 'number') {
+        const primary = getProfessionById(this.player.professionId).primarySkill;
+        this.player.level = Math.max(1, this.player.skills[primary]?.level || 1);
+      }
+      if (typeof this.player.questXp !== 'number') this.player.questXp = 0;
+      if (typeof this.player.questNextXp !== 'number') {
+        this.player.questNextXp = getQuestXpForLevel(this.player.level);
+      }
+      if (typeof this.player.questsCompletedCount !== 'number') {
+        this.player.questsCompletedCount = this.world.completedTaskIds?.length || 0;
+      }
+      if (typeof this.player.fatigue !== 'number') this.player.fatigue = 0;
+      if (typeof this.player.maxFatigue !== 'number') this.player.maxFatigue = 100;
       this.npcPathCache.clear();
       this.npcs = (saved.npcs || []).map((n: NPCRuntimeState) => ({
         ...n,
@@ -580,13 +604,15 @@ export class GameEngine {
         }
 
         const prof = getProfessionById(this.player.professionId);
-        const rankBonus = getSkillRankInfo(this.player.skills[prof.primarySkill].level).powerBonus;
+        const rankBonus = getSkillRankInfo(this.player.level).powerBonus;
         const comboBonus = this.getComboBonuses();
+        const fatigueSpeedMult = this.player.fatigue >= 70 ? 0.85 : 1.0;
         const baseSpeed = (this.player.isStealthed ? 7.2 : 5.1) * (1 + rankBonus * 0.015);
         const speed =
           baseSpeed *
           this.getWeatherSpeedMultiplier() *
           comboBonus.speedMult *
+          fatigueSpeedMult *
           this.legacyBonuses.bonusSpeedMult;
         const nextX = this.player.x + moveX * speed * dt;
         const nextY = this.player.y + moveY * speed * dt;
@@ -919,6 +945,27 @@ export class GameEngine {
     );
   }
 
+  public getMaxSkillUsesForLevel(): number {
+    return 1 + Math.floor(Math.max(1, this.player?.level || 1) / 2);
+  }
+
+  public consumeActionEffort(staminaCost: number, fatigueGain: number, actionLabel: string = 'act'): boolean {
+    if (!this.player) return false;
+    if (this.player.fatigue >= 95) {
+      this.pushToast('Exhausted! Use [T] Rest or sleep in a Bed to recover.', 'warn');
+      return false;
+    }
+    const effectiveCost = this.player.fatigue >= 70 ? Math.ceil(staminaCost * 1.25) : staminaCost;
+    if (this.player.stamina < effectiveCost) {
+      this.pushToast(`Low Stamina (${Math.ceil(effectiveCost)} STA needed to ${actionLabel}). Use [T] Rest.`, 'warn');
+      return false;
+    }
+    this.player.stamina = Math.max(0, this.player.stamina - effectiveCost);
+    this.player.fatigue = Math.min(this.player.maxFatigue, this.player.fatigue + fatigueGain);
+    this.emitHud();
+    return true;
+  }
+
   public fastTravelToZone(zone: ZoneId, x: number, y: number): boolean {
     if (!this.player || !this.world || this.world.runEnded) return false;
     if (this.player.zone === zone) return true;
@@ -930,11 +977,9 @@ export class GameEngine {
       this.pushToast('Enemies nearby! Defeat them or escape through a gate on foot.', 'warn');
       return false;
     }
-    if (this.player.stamina < 8) {
-      this.pushToast('Too exhausted to fast travel (Need 8 Stamina).', 'warn');
+    if (!this.consumeActionEffort(10, 6, 'fast travel')) {
       return false;
     }
-    this.player.stamina = Math.max(0, this.player.stamina - 8);
     this.advanceHours(1, false);
     this.teleportToZone(zone, x, y);
     return true;
@@ -946,18 +991,17 @@ export class GameEngine {
       this.pushToast('Danger nearby! Clear foes or flee to safety before resting.', 'warn');
       return;
     }
-    const used = this.world.restsUsedToday || 0;
-    if (used >= 2) {
-      this.pushToast('Already caught breath twice today. Sleep in a Bed to fully recover.', 'warn');
-      return;
-    }
-    this.world.restsUsedToday = used + 1;
-    this.advanceHours(1, true);
-    this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 12);
+    this.world.restsUsedToday = (this.world.restsUsedToday || 0) + 1;
+    this.advanceHours(2, false);
+    const staGain = 55 + this.legacyBonuses.bonusRestStamina;
+    this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + staGain);
+    this.player.fatigue = Math.max(0, this.player.fatigue - 55);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 16);
+    this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 16);
     soundEngine.playSplash();
     this.pushToast(
-      `Caught breath for 1h (+Stamina, +Focus). Field rests left today: ${2 - this.world.restsUsedToday}/2.`,
-      'info'
+      `Rested 2h (+${staGain} Stamina, -55% Fatigue, +16 HP).`,
+      'good'
     );
     this.emitHud();
   }
@@ -1079,7 +1123,11 @@ export class GameEngine {
       }
     }
 
-    // 4. Swing Attack / Class Action!
+    // 4. Swing Attack / Class Action (requires Stamina & acceptable Fatigue!)
+    if (!this.consumeActionEffort(4, 3, 'strike')) {
+      return;
+    }
+
     const angle =
       this.player.facing === 'right' ? 0 :
       this.player.facing === 'down' ? Math.PI / 2 :
@@ -1102,14 +1150,17 @@ export class GameEngine {
     const weapon = getItem(this.player.equippedWeaponId);
     const buffAtk = this.player.activeBuff ? this.player.activeBuff.attackBonus : 0;
     const combatLvl = this.player.skills.combat.level;
-    const rankPower = getSkillRankInfo(this.player.skills[getProfessionById(profId).primarySkill].level).powerBonus;
+    const rankPower = getSkillRankInfo(this.player.level).powerBonus;
     const comboBonuses = this.getComboBonuses();
+    const fatigueDmgMult = this.player.fatigue >= 70 ? 0.8 : 1.0;
     const baseDmg =
-      (weapon.attackBonus || 6) +
-      buffAtk +
-      this.legacyBonuses.bonusAttack +
-      Math.floor(combatLvl * 1.4) +
-      Math.floor(rankPower * 0.6);
+      ((weapon.attackBonus || 6) +
+        buffAtk +
+        this.legacyBonuses.bonusAttack +
+        Math.floor(this.player.level * 1.2) +
+        Math.floor(combatLvl * 0.8) +
+        Math.floor(rankPower * 0.6)) *
+      fatigueDmgMult;
     const wasStealthed = this.player.isStealthed;
 
     for (const enemy of this.enemies) {
@@ -1156,7 +1207,6 @@ export class GameEngine {
       }
     }
     if (hitAnyEnemy) {
-      this.player.stamina = Math.max(0, this.player.stamina - 1.5);
       this.emitHud();
       return;
     }
@@ -1296,11 +1346,9 @@ export class GameEngine {
   }
 
   private strikeDestructible(node: DestructibleNode) {
-    if (this.player.stamina < 3) {
-      this.pushToast('Too exhausted! Eat food or press [T] to rest.', 'warn');
+    if (!this.consumeActionEffort(2, 1.5, 'gather')) {
       return;
     }
-    this.player.stamina = Math.max(0, this.player.stamina - 3);
 
     // Sweet Spot timing check (oscillates cleanly)
     const phase = (this.elapsedSec * 1.4) % 1;
@@ -1309,12 +1357,14 @@ export class GameEngine {
     const isOre = node.kind.startsWith('ore');
 
     const comboBonuses = this.getComboBonuses();
+    const fatigueMult = this.player.fatigue >= 70 ? 0.8 : 1.0;
     let power = Math.round(
       (12 +
         this.legacyBonuses.bonusGatherPower +
         (isWood && this.player.professionId === 'lumberjack' ? 10 : 0) +
         (isOre && this.player.professionId === 'miner' ? 10 : 0)) *
-        comboBonuses.dmgMult
+        comboBonuses.dmgMult *
+        fatigueMult
     );
     if (sweet) {
       power = Math.floor(power * 1.8);
@@ -1399,11 +1449,7 @@ export class GameEngine {
 
   private interactCropPlot(plot: CropPlot) {
     if (!plot.cropType) {
-      if (this.player.stamina < 3) {
-        this.pushToast('Too tired to plant! Eat food or rest.', 'warn');
-        return;
-      }
-      this.player.stamina -= 3;
+      if (!this.consumeActionEffort(5, 4, 'plant')) return;
       const cropCycle: Array<CropPlot['cropType']> =
         this.world.phase >= 3 ? ['demon_root', 'potato', 'carrot', 'wheat'] : ['wheat', 'carrot', 'potato'];
       const chosen = cropCycle[Math.floor(Math.random() * cropCycle.length)] || 'wheat';
@@ -1417,6 +1463,7 @@ export class GameEngine {
       this.grantSkillXp('farming', 8);
       this.spawnFloatingText(plot.x * TILE_SIZE + 21, plot.y * TILE_SIZE, `Planted ${chosen.replace('_', ' ')}`, '#86efac');
     } else if (plot.stage >= 3) {
+      if (!this.consumeActionEffort(2, 2, 'harvest')) return;
       const qty = this.player.professionId === 'farmer' ? 3 : 2;
       this.addItem(plot.cropType, qty);
       this.world.foodReserves = Math.min(100, this.world.foodReserves + 4);
@@ -1428,11 +1475,7 @@ export class GameEngine {
       plot.daysGrown = 0;
       plot.wateredToday = false;
     } else if (!plot.wateredToday) {
-      if (this.player.stamina < 2) {
-        this.pushToast('Too tired to haul water! Eat food or rest.', 'warn');
-        return;
-      }
-      this.player.stamina -= 2;
+      if (!this.consumeActionEffort(3, 2, 'water crops')) return;
       plot.wateredToday = true;
       soundEngine.playSplash();
       this.grantSkillXp('farming', 6);
@@ -1499,11 +1542,12 @@ export class GameEngine {
         this.sleepUntilMorning();
         break;
       case 'well':
-        this.player.stamina = this.player.maxStamina;
+        this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 30);
+        this.player.fatigue = Math.max(0, this.player.fatigue - 15);
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 15);
         this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 20);
         soundEngine.playSplash();
-        this.pushToast('Drank cool spring water (+Stamina, +Focus, +15 HP).', 'good');
+        this.pushToast('Drank spring water (+30 STA, -15% Fatigue, +Focus).', 'good');
         this.emitHud();
         break;
       case 'shipping_bin':
@@ -1512,12 +1556,13 @@ export class GameEngine {
       case 'bar_counter':
         if (this.player.gold >= 10) {
           this.player.gold -= 10;
-          this.player.stamina = this.player.maxStamina;
+          this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 55);
+          this.player.fatigue = Math.max(0, this.player.fatigue - 40);
           this.player.hp = Math.min(this.player.maxHp, this.player.hp + 25);
           this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 25);
           this.player.trauma = Math.max(0, this.player.trauma - 12);
           soundEngine.playCoin();
-          this.pushToast('Bought hot tavern meal (-10g, +Stamina, +Focus, +25 HP, -Trauma).', 'good');
+          this.pushToast('Bought hot tavern meal (-10g, +55 STA, -40% Fatigue, +Focus).', 'good');
         } else {
           this.pushToast('Lyra smiles: "10 gold for a full mug and hot bowl."', 'info');
         }
@@ -1612,22 +1657,34 @@ export class GameEngine {
     const starved = this.world.foodReserves <= 0;
     this.player.hp = starved ? Math.round(this.player.maxHp * 0.65) : this.player.maxHp;
     this.player.stamina = starved ? Math.round(this.player.maxStamina * 0.65) : this.player.maxStamina;
+    this.player.fatigue = starved ? 30 : 0;
     this.player.focus = starved ? Math.round(this.player.maxFocus * 0.7) : this.player.maxFocus;
     this.player.cheatCooldownHours = 0;
     this.player.cheatCooldownSec = 0;
     this.world.restsUsedToday = 0;
+    this.world.skillUsesToday = 0;
     this.saveActiveRun();
     soundEngine.playLevelUp();
     this.pushToast(
       starved
         ? `Dawn of Day ${this.world.day}. Granaries empty—slept hungry! (-Morale, 65% recovery)`
-        : `Dawn of Day ${this.world.day}. Restored & game saved.`,
+        : `Dawn of Day ${this.world.day}. Fully rested & game saved.`,
       starved ? 'warn' : 'good'
     );
     this.emitHud();
   }
 
   public activateCheatSkill() {
+    const maxUses = this.getMaxSkillUsesForLevel();
+    const usedToday = this.world.skillUsesToday || 0;
+    if (usedToday >= maxUses) {
+      this.pushToast(
+        `Daily skill limit reached (${usedToday}/${maxUses} at Lv.${this.player.level}). Complete quests to raise cap or sleep in a Bed.`,
+        'warn'
+      );
+      return;
+    }
+
     const cd = Math.ceil(this.player.cheatCooldownSec ?? 0);
     if (cd > 0) {
       this.pushToast(`Signature Skill ready in ${cd}s.`, 'warn');
@@ -1641,21 +1698,20 @@ export class GameEngine {
       prof.id === 'bard' ||
       prof.id === 'noble';
 
-    if (usesFocus) {
-      if (this.player.focus < 14) {
-        this.pushToast(`Need 14 ${prof.baseStats.focusLabel} to use ${prof.cheatSkillName}.`, 'warn');
-        return;
-      }
-      this.player.focus = Math.max(0, this.player.focus - 14);
-    } else {
-      if (this.player.stamina < 12) {
-        this.pushToast(`Need 12 Stamina to use ${prof.cheatSkillName}.`, 'warn');
-        return;
-      }
-      this.player.stamina = Math.max(0, this.player.stamina - 12);
+    if (usesFocus && this.player.focus < 14) {
+      this.pushToast(`Need 14 ${prof.baseStats.focusLabel} to use ${prof.cheatSkillName}.`, 'warn');
+      return;
     }
 
-    this.player.cheatCooldownSec = 20;
+    if (!this.consumeActionEffort(15, 10, prof.cheatSkillName)) {
+      return;
+    }
+    if (usesFocus) {
+      this.player.focus = Math.max(0, this.player.focus - 14);
+    }
+
+    this.world.skillUsesToday = usedToday + 1;
+    this.player.cheatCooldownSec = 16;
     soundEngine.playSpell();
     const px = this.player.x * TILE_SIZE + 21;
     const py = this.player.y * TILE_SIZE + 21;
@@ -1841,6 +1897,7 @@ export class GameEngine {
   private onNewDay() {
     this.world.day += 1;
     this.world.restsUsedToday = 0;
+    this.world.skillUsesToday = 0;
     this.world.dailyTradeXp = 0;
 
     // Daily Village Upkeep: prevents zero-effort day skipping
@@ -2017,10 +2074,10 @@ export class GameEngine {
         defenseBonus: 5,
         hoursLeft: 14,
       };
-      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, 35);
+      this.grantQuestXp(45, ev.title);
       soundEngine.playLevelUp();
       this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#fbbf24', 18);
-      this.pushToast(`${ev.title}: Claimed +25g, +6 Morale & +7 ATK/+5 DEF Boon!`, 'good');
+      this.pushToast(`${ev.title}: Claimed +25g, +6 Morale, +45 Quest XP & +7 ATK/+5 DEF!`, 'good');
       this.emitHud();
       return 'Festival boon claimed!';
     }
@@ -2032,22 +2089,23 @@ export class GameEngine {
       this.addItem('herbal_tonic', 1);
       this.addItem('mana_crystal', 1);
       this.addItem('iron_ore', 2);
-      this.grantSkillXp('commerce', 25);
+      this.grantQuestXp(45, ev.title);
       soundEngine.playCoin();
-      this.pushToast('Grand Market Parcel claimed: Tonic, Mana Shard & Iron Ore x2!', 'good');
+      this.pushToast('Grand Market Parcel claimed (+45 Quest XP): Tonic, Mana Shard & Iron Ore x2!', 'good');
       this.emitHud();
       return 'Caravan Parcel acquired!';
     }
 
     if (ev.type === 'arcane_night') {
-      if (this.player.stamina < 8) return 'Need at least 8 Stamina to channel leylines.';
-      this.player.stamina -= 8;
+      if (!this.consumeActionEffort(8, 5, 'channel leylines')) {
+        return 'Exhausted! Rest before channeling leylines.';
+      }
       this.world.eventResolvedDay = this.world.day;
       this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 35);
       this.addItem('mana_crystal', 1);
-      this.grantSkillXp('arcana', 40);
+      this.grantQuestXp(45, ev.title);
       soundEngine.playSpell();
-      this.pushToast('Leyline Convergence channeled (+35 Focus, +1 Mana Shard)!', 'good');
+      this.pushToast('Leyline Convergence channeled (+35 Focus, +1 Mana Shard, +45 Quest XP)!', 'good');
       this.emitHud();
       return 'Leyline channeled!';
     }
@@ -2060,6 +2118,7 @@ export class GameEngine {
       this.player.gold -= 25;
       this.world.eventResolvedDay = this.world.day;
       this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
+      this.grantQuestXp(45, ev.title);
       for (const e of this.enemies) {
         if (e.id.startsWith('incursion_') && e.hp > 0) {
           e.hp -= 45;
@@ -2068,7 +2127,7 @@ export class GameEngine {
         }
       }
       soundEngine.playAnvil(true);
-      this.pushToast('Garrison Volley fired across the breach! Raiders heavily damaged.', 'good');
+      this.pushToast('Garrison Volley fired across the breach! (+45 Quest XP)', 'good');
       this.emitHud();
       return 'Garrison volley launched!';
     }
@@ -2095,8 +2154,7 @@ export class GameEngine {
       case 'qi_stage':
         return this.player.qiStage >= task.reqQty;
       case 'skill_level': {
-        const primary = getProfessionById(this.player.professionId).primarySkill;
-        return this.player.skills[primary].level >= task.reqQty;
+        return this.player.level >= task.reqQty;
       }
     }
   }
@@ -2115,8 +2173,7 @@ export class GameEngine {
       case 'qi_stage':
         return `Qi Stage: ${this.player.qiStage}/${task.reqQty}`;
       case 'skill_level': {
-        const primary = getProfessionById(this.player.professionId).primarySkill;
-        return `Skill Lv: ${this.player.skills[primary].level}/${task.reqQty}`;
+        return `Profession Lv: ${this.player.level}/${task.reqQty}`;
       }
     }
   }
@@ -2139,6 +2196,25 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public completeNpcQuest(npcId: string): boolean {
+    const def = getNPCDef(npcId);
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc || npc.questCompleted) return false;
+    if (!this.removeItem(def.questItemRequired, 1)) return false;
+
+    npc.questCompleted = true;
+    npc.trust = Math.min(100, npc.trust + 25);
+    npc.respect = Math.min(100, npc.respect + 20);
+    this.player.gold += def.questRewardGold;
+    this.player.questsCompletedCount += 1;
+    soundEngine.playCoin();
+    this.pushToast(`Completed "${def.questTitle}" (+${def.questRewardGold}g, +75 Quest XP)!`, 'good');
+    this.grantQuestXp(75, def.questTitle);
+    this.saveActiveRun();
+    this.emitHud();
+    return true;
+  }
+
   public completeTask(taskId: string, inPersonNpcId?: string): boolean {
     const task = TASK_BOARD_QUESTS.find((t) => t.id === taskId);
     if (!task || this.world.completedTaskIds.includes(taskId)) return false;
@@ -2152,6 +2228,7 @@ export class GameEngine {
 
     this.world.completedTaskIds.push(taskId);
     this.world.acceptedTaskIds = this.world.acceptedTaskIds.filter((id) => id !== taskId);
+    this.player.questsCompletedCount += 1;
 
     const isInPerson = inPersonNpcId !== undefined && inPersonNpcId === task.issuerNpcId;
     const bonusGold = isInPerson && task.rewardGold > 0 ? Math.max(10, Math.round(task.rewardGold * 0.2)) : 0;
@@ -2177,9 +2254,9 @@ export class GameEngine {
         this.world.foodReserves = Math.min(100, this.world.foodReserves + task.rewardTownStats.food);
       }
     }
-    if (task.rewardSkillXp) {
-      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, task.rewardSkillXp);
-    }
+
+    const tierQuestXp = task.tier === 1 ? 50 : task.tier === 2 ? 90 : 140;
+    const totalQuestXp = tierQuestXp + (isInPerson ? 15 : 0);
 
     const issuer = this.npcs.find((n) => n.id === task.issuerNpcId);
     if (issuer) {
@@ -2190,10 +2267,14 @@ export class GameEngine {
     soundEngine.playLevelUp();
     this.pushToast(
       isInPerson
-        ? `Handed "${task.title}" directly to ${getNPCDef(task.issuerNpcId).name}! (+${bonusGold}g In-Person Bonus)`
-        : `Task Completed: "${task.title}"! Rewards granted.`,
+        ? `Handed "${task.title}" to ${getNPCDef(task.issuerNpcId).name}! (+${bonusGold}g, +${totalQuestXp} Quest XP)`
+        : `Task Completed: "${task.title}" (+${totalQuestXp} Quest XP)!`,
       'good'
     );
+    this.grantQuestXp(totalQuestXp, task.title);
+    if (task.rewardSkillXp) {
+      this.grantSkillXp(getProfessionById(this.player.professionId).primarySkill, task.rewardSkillXp);
+    }
     this.saveActiveRun();
     this.emitHud();
     return true;
@@ -2278,6 +2359,7 @@ export class GameEngine {
       }
       if (opportunity.rewardHeal.stamina) {
         this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + opportunity.rewardHeal.stamina);
+        this.player.fatigue = Math.max(0, this.player.fatigue - 10);
       }
       if (opportunity.rewardHeal.focus) {
         this.player.focus = Math.min(this.player.maxFocus, this.player.focus + opportunity.rewardHeal.focus);
@@ -2294,7 +2376,8 @@ export class GameEngine {
 
     soundEngine.playLevelUp();
     this.spawnParticles(npc.x * TILE_SIZE + 21, npc.y * TILE_SIZE + 21, getNPCDef(npcId).color, 12);
-    this.pushToast(`${getNPCDef(npcId).name} · ${opportunity.title}: ${opportunity.rewardSummary}`, 'good');
+    this.pushToast(`${getNPCDef(npcId).name} · ${opportunity.title}: +35 Quest XP`, 'good');
+    this.grantQuestXp(35, opportunity.title);
     this.saveActiveRun();
     this.emitHud();
     return true;
@@ -3051,12 +3134,8 @@ export class GameEngine {
     if (this.dashCooldown > 0 || this.dashTimer > 0) return;
 
     const freeDash = this.comboCount >= 6;
-    if (!freeDash && this.player.stamina < 6) {
-      this.pushToast('Low stamina for dash! Build 6x Combo for free dashes.', 'warn');
+    if (!this.consumeActionEffort(freeDash ? 2 : 7, 4, 'dash')) {
       return;
-    }
-    if (!freeDash) {
-      this.player.stamina = Math.max(0, this.player.stamina - 6);
     }
 
     let dx = 0;
@@ -3284,7 +3363,7 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: `${prof.name} Chronicle Complete`,
         summary: reason,
-        peakSkillLevel: this.player.skills[prof.primarySkill].level,
+        peakSkillLevel: this.player.level,
       },
       updates
     );
@@ -3312,7 +3391,7 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: `${prof.name} Fallen`,
         summary: reason,
-        peakSkillLevel: this.player.skills[prof.primarySkill].level,
+        peakSkillLevel: this.player.level,
       },
       updates
     );
@@ -3371,7 +3450,10 @@ export class GameEngine {
             this.player.hp + def.healHp + this.legacyBonuses.bonusHealOnConsume
           );
         }
-        if (def.healStamina) this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + def.healStamina);
+        if (def.healStamina) {
+          this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + def.healStamina);
+          this.player.fatigue = Math.max(0, this.player.fatigue - 12);
+        }
         if (def.attackBonus || def.defenseBonus) {
           this.player.activeBuff = {
             name: def.name,
@@ -3401,8 +3483,49 @@ export class GameEngine {
     }
   }
 
+  public grantQuestXp(amount: number, _sourceName?: string) {
+    if (!this.player) return;
+    const prof = getProfessionById(this.player.professionId);
+    const gained = Math.max(1, Math.round(amount * this.legacyBonuses.bonusXpMult));
+    this.player.questXp += gained;
+
+    while (this.player.questXp >= this.player.questNextXp) {
+      this.player.questXp -= this.player.questNextXp;
+      this.player.level += 1;
+      this.player.questNextXp = getQuestXpForLevel(this.player.level);
+
+      this.player.maxHp += 8;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 8);
+      this.player.maxStamina += 6;
+      this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 6);
+      this.player.maxFocus += 4;
+      this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 4);
+
+      const primaryProg = this.player.skills[prof.primarySkill];
+      if (primaryProg.level < this.player.level) {
+        primaryProg.level = this.player.level;
+        primaryProg.xp = 0;
+        primaryProg.nextXp = getNextXpForLevel(primaryProg.level);
+      }
+
+      soundEngine.playLevelUp();
+      this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#fde047', 18);
+      this.spawnFloatingText(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE - 28,
+        `LEVEL ${this.player.level}!`,
+        '#fde047'
+      );
+      this.pushToast(
+        `${prof.name} reached Level ${this.player.level}! Skill Cap: Lv.${this.player.level} · Daily Skills: ${this.getMaxSkillUsesForLevel()}/day`,
+        'good'
+      );
+    }
+  }
+
   public grantSkillXp(skill: SkillKey, amount: number) {
     const prog = this.player.skills[skill];
+    const levelCap = Math.max(1, this.player.level);
     const prevRank = getSkillRankInfo(prog.level).title;
     const gained = Math.max(
       1,
@@ -3410,6 +3533,10 @@ export class GameEngine {
     );
     prog.xp += gained;
     while (prog.xp >= prog.nextXp) {
+      if (prog.level >= levelCap) {
+        prog.xp = prog.nextXp - 1;
+        break;
+      }
       prog.xp -= prog.nextXp;
       prog.level += 1;
       prog.nextXp = getNextXpForLevel(prog.level);
@@ -3484,6 +3611,10 @@ export class GameEngine {
       this.world.phase === 3 ? 'The Storm' : 'The End';
 
     const combo = this.getComboBonuses();
+    const skillMax = this.getMaxSkillUsesForLevel();
+    const skillUsed = this.world.skillUsesToday || 0;
+    const skillRemaining = Math.max(0, skillMax - skillUsed);
+
     this.callbacks.onHudUpdate({
       day: this.world.day,
       hour: this.world.hour,
@@ -3500,6 +3631,9 @@ export class GameEngine {
       maxHp: this.player.maxHp,
       stamina: this.player.stamina,
       maxStamina: this.player.maxStamina,
+      fatigue: this.player.fatigue,
+      maxFatigue: this.player.maxFatigue,
+      isFatigued: this.player.fatigue >= 70,
       focus: this.player.focus,
       maxFocus: this.player.maxFocus,
       focusLabel: prof.baseStats.focusLabel,
@@ -3511,15 +3645,22 @@ export class GameEngine {
       equippedWeaponName: getItem(this.player.equippedWeaponId).name,
       equippedOutfitName: getItem(this.player.equippedOutfitId).name,
       activeBuffName: this.player.activeBuff ? `${this.player.activeBuff.name} (${this.player.activeBuff.hoursLeft}h)` : null,
-      cheatReady: (this.player.cheatCooldownSec ?? 0) <= 0,
+      cheatReady: (this.player.cheatCooldownSec ?? 0) <= 0 && skillRemaining > 0 && this.player.fatigue < 95,
       cheatCooldownSec: Math.ceil(this.player.cheatCooldownSec ?? 0),
-      restsRemaining: Math.max(0, 2 - (this.world.restsUsedToday || 0)),
+      skillUsesUsed: skillUsed,
+      skillUsesMax: skillMax,
+      skillUsesRemaining: skillRemaining,
+      restsRemaining: 1,
       asciiVision: this.player.asciiVision,
       isStealthed: this.player.isStealthed,
       qiStage: this.player.qiStage,
       trauma: this.player.trauma,
-      primarySkillLevel: skill.level,
-      primarySkillRank: getSkillRankInfo(skill.level).title,
+      playerLevel: this.player.level,
+      questXp: this.player.questXp,
+      questNextXp: this.player.questNextXp,
+      questsCompletedCount: this.player.questsCompletedCount,
+      primarySkillLevel: this.player.level,
+      primarySkillRank: getSkillRankInfo(this.player.level).title,
       primarySkillXp: skill.xp,
       primarySkillNextXp: skill.nextXp,
       comboCount: this.comboCount,

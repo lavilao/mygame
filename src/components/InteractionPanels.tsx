@@ -109,13 +109,7 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
   );
 
   const handleTurnIn = () => {
-    if (engine.removeItem(def.questItemRequired, 1)) {
-      npc.questCompleted = true;
-      npc.trust = Math.min(100, npc.trust + 25);
-      npc.respect = Math.min(100, npc.respect + 20);
-      engine.player.gold += def.questRewardGold;
-      soundEngine.playCoin();
-      engine.pushToast(`Completed "${def.questTitle}" (+${def.questRewardGold}g)!`, 'good');
+    if (engine.completeNpcQuest(npcId)) {
       onRefresh();
     }
   };
@@ -318,7 +312,7 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
             }`}
           >
-            {def.questTitle}: Give {reqItemName} (+{def.questRewardGold}g)
+            {def.questTitle}: Give {reqItemName} (+{def.questRewardGold}g · +75 XP)
           </button>
         )}
 
@@ -383,15 +377,16 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
     },
   };
 
-  const hasForgeStamina = engine.player.stamina >= 12;
+  const forgeCost = engine.player.fatigue >= 70 ? Math.ceil(12 * 1.25) : 12;
+  const hasForgeStamina = engine.player.fatigue < 95 && engine.player.stamina >= forgeCost;
 
   const canAfford = (rKey: keyof typeof recipes) => {
     return Object.entries(recipes[rKey].req).every(([id, q]) => engine.getItemCount(id) >= q);
   };
 
   const startForge = () => {
-    if (!canAfford(recipe) || engine.player.stamina < 12) return;
-    engine.player.stamina = Math.max(0, engine.player.stamina - 12);
+    if (!canAfford(recipe)) return;
+    if (!engine.consumeActionEffort(12, 8, 'forge')) return;
     Object.entries(recipes[recipe].req).forEach(([id, q]) => engine.removeItem(id, q));
     setResultMsg(null);
     setStrikes([]);
@@ -422,7 +417,7 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
   return (
     <div className="space-y-4">
       <div className="text-xs text-slate-400 font-mono-num">
-        Stamina: {Math.round(engine.player.stamina)}/{engine.player.maxStamina} (12 STA · 3h per forge)
+        STA {Math.round(engine.player.stamina)}/{engine.player.maxStamina} · FAT {Math.round(engine.player.fatigue)}% ({forgeCost} STA · +8% FAT · 3h per forge)
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -475,9 +470,11 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
               : 'bg-slate-800 text-slate-500 cursor-not-allowed'
           }`}
         >
-          {hasForgeStamina
-            ? `Begin Forging (${recipes[recipe].name} · 12 STA)`
-            : 'Need 12 Stamina to Forge'}
+          {engine.player.fatigue >= 95
+            ? 'Exhausted — Use [T] Rest or Sleep First'
+            : hasForgeStamina
+              ? `Begin Forging (${recipes[recipe].name} · ${forgeCost} STA)`
+              : `Need ${forgeCost} Stamina to Forge`}
         </button>
       )}
 
@@ -544,22 +541,30 @@ const FishingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
           <div className="absolute inset-y-0 w-2 bg-white" style={{ left: `calc(${barPos * 100}% - 4px)` }} />
         </div>
       )}
-      {phase === 'idle' && (
-        <button
-          disabled={engine.player.stamina < 4}
-          onClick={() => {
-            if (engine.player.stamina < 4) return;
-            engine.player.stamina = Math.max(0, engine.player.stamina - 4);
-            soundEngine.playSplash();
-            setPhase('waiting');
-            setMsg('Watching ripples...');
-            onRefresh();
-          }}
-          className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold rounded-lg cursor-pointer"
-        >
-          Cast Line (4 STA)
-        </button>
-      )}
+      {phase === 'idle' && (() => {
+        const castCost = engine.player.fatigue >= 70 ? Math.ceil(4 * 1.25) : 4;
+        const canCastLine = engine.player.fatigue < 95 && engine.player.stamina >= castCost;
+        return (
+          <div className="space-y-2">
+            <div className="text-xs text-slate-400 font-mono-num">
+              STA {Math.round(engine.player.stamina)}/{engine.player.maxStamina} · FAT {Math.round(engine.player.fatigue)}%
+            </div>
+            <button
+              disabled={!canCastLine}
+              onClick={() => {
+                if (!engine.consumeActionEffort(4, 3, 'cast line')) return;
+                soundEngine.playSplash();
+                setPhase('waiting');
+                setMsg('Watching ripples...');
+                onRefresh();
+              }}
+              className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold rounded-lg cursor-pointer"
+            >
+              {engine.player.fatigue >= 95 ? 'Exhausted — Rest First' : `Cast Line (${castCost} STA)`}
+            </button>
+          </div>
+        );
+      })()}
       {phase === 'waiting' && (
         <div className="text-xs text-sky-300 font-mono-num">Waiting for bite...</div>
       )}
@@ -587,8 +592,10 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
     );
   };
 
+  const runeStaCost = engine.player.fatigue >= 70 ? Math.ceil(4 * 1.25) : 4;
   const synthesize = () => {
     if (selected.length < 2 || engine.getItemCount('mana_crystal') < 1 || engine.player.focus < 12) return;
+    if (!engine.consumeActionEffort(4, 4, 'synthesize runes')) return;
     engine.removeItem('mana_crystal', 1);
     engine.player.focus = Math.max(0, engine.player.focus - 12);
     const pair = [...selected].sort().join('+');
@@ -608,7 +615,12 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
     onRefresh();
   };
 
-  const canCast = selected.length === 2 && engine.getItemCount('mana_crystal') >= 1 && engine.player.focus >= 12;
+  const canCast =
+    selected.length === 2 &&
+    engine.getItemCount('mana_crystal') >= 1 &&
+    engine.player.focus >= 12 &&
+    engine.player.fatigue < 95 &&
+    engine.player.stamina >= runeStaCost;
 
   return (
     <div className="space-y-4">
@@ -649,11 +661,12 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
 
 // 5. ALCHEMY LAB
 const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
-  const hasSta = engine.player.stamina >= 8;
+  const brewCost = engine.player.fatigue >= 70 ? Math.ceil(8 * 1.25) : 8;
+  const hasSta = engine.player.fatigue < 95 && engine.player.stamina >= brewCost;
   const brew = (outId: 'herbal_tonic' | 'plague_panacea') => {
-    if (engine.player.stamina < 8) return;
-    if (outId === 'herbal_tonic' && engine.removeItem('wild_herb', 2)) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
+    if (outId === 'herbal_tonic' && engine.getItemCount('wild_herb') >= 2) {
+      if (!engine.consumeActionEffort(8, 5, 'brew tonic')) return;
+      engine.removeItem('wild_herb', 2);
       engine.addItem('herbal_tonic', 1);
       engine.grantSkillXp('alchemy', 16);
       soundEngine.playSplash();
@@ -662,7 +675,7 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       engine.getItemCount('wild_herb') >= 2 &&
       engine.getItemCount('demon_ichor') >= 1
     ) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
+      if (!engine.consumeActionEffort(8, 6, 'distill panacea')) return;
       engine.removeItem('wild_herb', 2);
       engine.removeItem('demon_ichor', 1);
       engine.addItem('plague_panacea', 1);
@@ -677,7 +690,7 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
   return (
     <div className="space-y-3 text-xs">
       <p className="text-slate-300 font-mono-num">
-        Moonleaf Herbs: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')} · STA {Math.round(engine.player.stamina)}/{engine.player.maxStamina}
+        Moonleaf Herbs: {engine.getItemCount('wild_herb')} · Demon Essence: {engine.getItemCount('demon_ichor')} · STA {Math.round(engine.player.stamina)}/{engine.player.maxStamina} · FAT {Math.round(engine.player.fatigue)}%
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
@@ -709,11 +722,11 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
 // 6. COOKING HEARTH
 const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
-  const hasSta = engine.player.stamina >= 8;
+  const cookCost = engine.player.fatigue >= 70 ? Math.ceil(8 * 1.25) : 8;
+  const hasSta = engine.player.fatigue < 95 && engine.player.stamina >= cookCost;
   const cook = (id: 'hearth_stew' | 'war_feast' | 'demon_delicacy') => {
-    if (engine.player.stamina < 8) return;
     if (id === 'hearth_stew' && engine.getItemCount('wheat') >= 1 && engine.getItemCount('wild_herb') >= 1) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
+      if (!engine.consumeActionEffort(8, 5, 'cook stew')) return;
       engine.removeItem('wheat', 1);
       engine.removeItem('wild_herb', 1);
       engine.addItem('hearth_stew', 1);
@@ -721,7 +734,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       engine.grantSkillXp('cooking', 16);
       soundEngine.playSplash();
     } else if (id === 'war_feast' && engine.getItemCount('wheat') >= 2 && engine.getItemCount('river_fish') >= 1) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
+      if (!engine.consumeActionEffort(8, 5, 'cook banquet')) return;
       engine.removeItem('wheat', 2);
       engine.removeItem('river_fish', 1);
       engine.addItem('war_feast', 1);
@@ -729,7 +742,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       engine.grantSkillXp('cooking', 28);
       soundEngine.playLevelUp();
     } else if (id === 'demon_delicacy' && engine.getItemCount('demon_ichor') >= 1 && engine.getItemCount('wild_herb') >= 1) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 8);
+      if (!engine.consumeActionEffort(8, 6, 'cook roast')) return;
       engine.removeItem('demon_ichor', 1);
       engine.removeItem('wild_herb', 1);
       engine.addItem('demon_delicacy', 1);
@@ -742,7 +755,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
   return (
     <div className="space-y-3 text-xs">
       <div className="text-slate-300 font-mono-num">
-        Wheat: {engine.getItemCount('wheat')} · Perch: {engine.getItemCount('river_fish')} · Moonleaf: {engine.getItemCount('wild_herb')} · Essence: {engine.getItemCount('demon_ichor')} · STA {Math.round(engine.player.stamina)}
+        Wheat: {engine.getItemCount('wheat')} · Perch: {engine.getItemCount('river_fish')} · Moonleaf: {engine.getItemCount('wild_herb')} · Essence: {engine.getItemCount('demon_ichor')} · STA {Math.round(engine.player.stamina)} · FAT {Math.round(engine.player.fatigue)}%
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
@@ -785,25 +798,25 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
 // 7. TAILOR LOOM
 const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
-  const hasSta = engine.player.stamina >= 10;
+  const sewCost = engine.player.fatigue >= 70 ? Math.ceil(10 * 1.25) : 10;
+  const hasSta = engine.player.fatigue < 95 && engine.player.stamina >= sewCost;
   const sew = (id: 'guard_uniform' | 'demon_disguise' | 'unbroken_mantle') => {
-    if (engine.player.stamina < 10) return;
     if (id === 'guard_uniform' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('iron_ore') >= 1) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 10);
+      if (!engine.consumeActionEffort(10, 6, 'sew uniform')) return;
       engine.removeItem('linen_cloth', 2);
       engine.removeItem('iron_ore', 1);
       engine.addItem('guard_uniform', 1);
       engine.equipItem('guard_uniform');
       engine.grantSkillXp('tailoring', 18);
     } else if (id === 'demon_disguise' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('demon_ichor') >= 1) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 10);
+      if (!engine.consumeActionEffort(10, 6, 'weave cloak')) return;
       engine.removeItem('linen_cloth', 2);
       engine.removeItem('demon_ichor', 1);
       engine.addItem('demon_disguise', 1);
       engine.equipItem('demon_disguise');
       engine.grantSkillXp('tailoring', 30);
     } else if (id === 'unbroken_mantle' && engine.getItemCount('linen_cloth') >= 3 && engine.getItemCount('spirit_wood') >= 1) {
-      engine.player.stamina = Math.max(0, engine.player.stamina - 10);
+      if (!engine.consumeActionEffort(10, 7, 'weave mantle')) return;
       engine.removeItem('linen_cloth', 3);
       engine.removeItem('spirit_wood', 1);
       engine.addItem('unbroken_mantle', 1);
@@ -816,7 +829,7 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
   return (
     <div className="space-y-3 text-xs">
       <div className="text-slate-300 font-mono-num">
-        Woven Linen: {engine.getItemCount('linen_cloth')} · Iron: {engine.getItemCount('iron_ore')} · Essence: {engine.getItemCount('demon_ichor')} · Spirit Wood: {engine.getItemCount('spirit_wood')} · STA {Math.round(engine.player.stamina)}
+        Woven Linen: {engine.getItemCount('linen_cloth')} · Iron: {engine.getItemCount('iron_ore')} · Essence: {engine.getItemCount('demon_ichor')} · Spirit Wood: {engine.getItemCount('spirit_wood')} · STA {Math.round(engine.player.stamina)} · FAT {Math.round(engine.player.fatigue)}%
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
@@ -860,13 +873,14 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
 // 8. BARD CHRONICLE STAGE
 const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
   const performedToday = (engine.world.lastPerformDay ?? 0) === engine.world.day;
-  const canPerform = !performedToday && engine.player.stamina >= 18;
+  const perfCost = engine.player.fatigue >= 70 ? Math.ceil(18 * 1.25) : 18;
+  const canPerform = !performedToday && engine.player.fatigue < 95 && engine.player.stamina >= perfCost;
   const canPublish = engine.world.testimoniesCollected.length >= 2;
 
   const perform = () => {
     if (!canPerform) return;
+    if (!engine.consumeActionEffort(18, 12, 'perform')) return;
     engine.world.lastPerformDay = engine.world.day;
-    engine.player.stamina = Math.max(0, engine.player.stamina - 18);
     engine.world.songsPerformed += 1;
     engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
     engine.player.gold += 16;
@@ -1148,13 +1162,14 @@ const CultivatorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = 
 
   const hasCatalysts = catalysts.every((c) => engine.getItemCount(c.id) >= c.qty);
   const hasLevel = cultLv >= reqLevel;
-  const hasResources = engine.player.stamina >= 25 && engine.player.focus >= 25;
+  const cultCost = engine.player.fatigue >= 70 ? Math.ceil(25 * 1.25) : 25;
+  const hasResources = engine.player.fatigue < 95 && engine.player.stamina >= cultCost && engine.player.focus >= 25;
   const canBreakthrough = stage < 10 && hasLevel && hasCatalysts && hasResources;
 
   const meditate = () => {
     if (!canBreakthrough) return;
+    if (!engine.consumeActionEffort(25, 14, 'breakthrough')) return;
     catalysts.forEach((c) => engine.removeItem(c.id, c.qty));
-    engine.player.stamina = Math.max(0, engine.player.stamina - 25);
     engine.player.focus = Math.max(0, engine.player.focus - 25);
     engine.advanceHours(4, false);
     engine.player.qiStage = Math.min(10, engine.player.qiStage + 1);
