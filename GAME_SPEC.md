@@ -1,0 +1,353 @@
+# Walls of Hope: Vision and Vertical Slice Design
+
+## Original Goal
+
+Create an original fantasy action RPG and life simulation inspired by the gameplay philosophy of *Fantasy Life*, but grounded in its own setting, characters, systems, and world history. The player chooses what kind of life to live. They can become an adventurer, craftsperson, gatherer, scholar, merchant, artist, or civic leader, and may build a versatile character across professions.
+
+The project should combine:
+
+- Relaxed life simulation and characterful village routines.
+- Responsive action RPG exploration and combat.
+- Gathering, crafting, recipes, materials, and equipment progression.
+- Multiple playable professions with distinct identities.
+- A living fantasy world full of discoveries, cultures, mysteries, monsters, and stories.
+- Long-term character and world progression that rewards different play styles.
+
+The game is not a direct copy of *Fantasy Life*. It takes inspiration from the freedom to inhabit many professions while building its own premise: the same frontier civilization is experienced through different lives during a looming invasion. A goddess-bound reincarnation loop, the Keeper's Loom, preserves choices and testimony between lives.
+
+## North Star
+
+> The player is not merely following a story about a hero. They are creating their own story by deciding what kind of person they want to become.
+
+The world has a shared history, but no one profession is the world's sole protagonist. Each profession is the protagonist of its own perspective. Consequences from one perspective become conditions, relationships, tools, stories, or complications in another.
+
+## Gameplay Philosophy
+
+- There is no single correct way to play.
+- Fishing, cooking, exploration, combat, crafting, and civic work must all produce meaningful progression or world consequences.
+- Professions must not be superficial minigames. Each needs its own activities, mastery, quests, equipment, abilities, and useful rewards.
+- Character progression and profession progression are complementary and independent.
+- Switching professions does not erase prior progress.
+- Specializing deeply and becoming a generalist are both supported.
+- Combat is approachable, responsive, and rewarding, but not the only path through the game.
+- Relaxed activities and combat should both contribute to the story and economy.
+
+## Setting: Walls of Hope / Muros de la Esperanza
+
+The village and the surrounding region are the heart of the game. Keep the core cast small enough to know and emotionally invest in, with ordinary villagers filling out the living community. Recurring characters should have ambitions, relationships, conflicts, routines, memories, and possible futures.
+
+The setting includes:
+
+- A walled frontier village with plaza, market, farms, smithy, tavern, barracks, archive, clinic, guilds, workshops, and homes.
+- Wilderness, river, forest, mountain, mine, cave, ruins, old roads, and an advancing demonic front.
+- Local wildlife and monsters, region-specific resources, and hidden points of interest.
+- Local inhabitants, cultural tensions, trade, seasonal events, and mysteries.
+
+Explore organically. Do not depend exclusively on quest markers. Reward the player with useful discoveries, beautiful spaces, surprising stories, resources, or new options.
+
+## The Keeper's Loom and Reincarnation
+
+Current narrative framing: a goddess, provisionally called **the Keeper**, holds a Chronicle or Loom of lives. The player returns to the same historical crisis through a different protagonist. The Keeper preserves the record; she does not solve the crisis for the people of Muros.
+
+Rules and guardrails:
+
+- The Keeper is a witness and custodian, not a quest-giver commanding a chosen champion.
+- The protagonists are distinct people with their own identities, abilities, relationships, and limitations. They are not revealed to be one destined hero in disguise.
+- Each life begins at Day 1 of the same shared crisis, while persistent world legacy affects its conditions and options.
+- Campaign state resets: calendar, inventory, temporary NPC conditions, quest state, and local events.
+- Chronicle legacy persists: completed lives, discoveries, material objects, institutions, environmental outcomes, relationships, testimony, and public memory.
+- The Keeper cannot erase consequences or grant a free solution.
+- Players may question her interpretation. She can be constrained, fallible, or incomplete in what she knows.
+- The loop's origin and cost should be revealed gradually. Do not explain away the world's mystery.
+- Leaving the loop should not be the sole assumed ending. It can be one of several meaningful possibilities.
+
+Possible dramatic question: did the Keeper bind the Loom from mercy, grief, cowardice, or a promise she could not keep? The game should let the player form their own judgment from the lives they witness.
+
+## Shared Timeline
+
+The full game is structured around the invasion as a clock:
+
+| Phase | Days | World atmosphere |
+| --- | --- | --- |
+| Calm | 1-90 | Ordinary life, community, discovery, attachment |
+| Escalation | 91-180 | Shortages, refugees, political tension, warning signs |
+| War | 181-270 | Destruction, casualties, emergency measures |
+| End | 271-365 | Desperation, sacrifice, final decisions |
+
+The first 90 days matter emotionally. Let players explore, make friends, enjoy festivals, work, and become attached before the invasion dominates. Foreshadow the crisis from the beginning.
+
+Time advances through meaningful actions such as crafting, travel, expeditions, farming, resting, and waiting. Menu use, inventory, planning, and ordinary in-place dialogue do not consume time. Deadlines must be clear. Missing one should change the story or close an opportunity, not make the whole campaign unwinnable.
+
+## The Life System: Professions
+
+All sixteen current professions remain playable and progress independently. The broader design also allows future professions as the world expands.
+
+| Category | Current professions / identity |
+| --- | --- |
+| Combat | Hero: action adventure, boss encounters, sacrifice and responsibility. Soldier: small-squad tactics, formations, morale, retreat, casualties, and recovery. |
+| Gathering | Farmer: ecology, crop rotation, soil, seeds, food security. Fisher: techniques, river ecology, expeditions. Lumberjack: tree identification, sustainable harvesting, forest spirits. Miner: geology, underground survival, structural stability. |
+| Crafting | Blacksmith: engineering, metallurgy, heat treatment, custom equipment. Cook: recipes, preservation, nutrition, morale. Tailor: clothing, protection, uniforms, disguise, identity. Alchemist: diagnosis, experimentation, treatment, ethics. |
+| Power & lore | Mage: rune research and discovered knowledge. Cultivator: long-term internal-energy growth with a real social tradeoff. Merchant: trade routes, contracts, logistics over money. Rogue: stealth, networks, surveillance, intelligence. Bard: investigation, performance, testimony, public memory. Noble: policy, law, diplomacy, territory and legitimacy. |
+
+A future general Fantasy Life-style profession expansion may add warrior, paladin, hunter, carpenter, and additional gathering/crafting paths. Do not discard existing profession progress or identity to add them.
+
+Every profession should eventually have:
+
+- Its own skill experience, ranks, and mastery.
+- Profession-specific quests, challenges, and story beats.
+- Unique abilities and specialized tools or equipment.
+- Unlockable recipes, techniques, spells, discoveries, or civic options.
+- Rewards that benefit other professions and affect the shared economy.
+
+Professions form an interconnected economy: mining supplies blacksmithing, blacksmith equipment benefits adventurers, fishing supplies cooking, cooking improves expeditions, and alchemy uses gathered materials. These links should create options, not mandatory gates.
+
+## Main Gameplay Loop
+
+1. Explore a region and discover places, resources, characters, quests, and mysteries.
+2. Gather, fight, fish, hunt, farm, investigate, or perform a profession activity.
+3. Return to a settlement to craft, cook, treat, sell, rest, decorate, or improve equipment.
+4. Fulfill profession-specific requests and story opportunities.
+5. Gain character and profession progression, ranks, abilities, and recipes.
+6. Use new tools or knowledge to access further exploration and activities.
+7. Discover new resources, recipes, monsters, challenges, NPC stories, and world history.
+
+## World and Exploration
+
+Each region should eventually have a distinctive environment, climate, architecture, wildlife and monsters, exclusive resources, hidden caves or ruins, inhabitants and culture, and local quests/challenges.
+
+Settlements should feel alive through shops, guilds, workshops, homes, characters, schedules, festivals, and relationships. Major NPCs should respond to invasion phases, profession choices, and accumulated legacy.
+
+Use visible world condition signals, not only hidden values. Empty stalls, damaged walls, idle workshops, rumors, forest changes, altered NPC routines, and refugee camps make systemic changes legible.
+
+## Combat and Adventure
+
+Combat supports multiple weapon types, dodge, block, special abilities, enemy archetypes, weaknesses, mini-bosses, bosses, and rare materials/equipment.
+
+Preparation matters. Equipment, food, potions, profession abilities, and knowledge affect combat. Combat is not a mandatory bottleneck for all progression. Non-combat professions should have meaningful ways to help the world and alter final outcomes.
+
+## Crafting and Economy
+
+Crafting includes resource gathering, material processing, recipes and blueprints, quality and rarity, profession mastery, discoveries, shops, and trade.
+
+A skilled blacksmith produces meaningfully better gear. A skilled cook produces meals with useful expedition benefits. An alchemist provides diagnoses and treatments. A tailor provides protection, uniforms, and disguise. A merchant makes movement and storage reliable, not merely accumulates gold.
+
+Legacy must create both benefits and complications. A monopoly might leave wealth but a food crisis. A crop decision might improve bulk food while harming nutrition. A Bard might preserve truth or create propaganda. A Noble's law changes how later people trust institutions.
+
+## Character Progression
+
+Two progression layers:
+
+- Character: general attributes, health, stamina, combat capability, equipment, and universal upgrades.
+- Profession: independent ranks, profession abilities, recipes, specialized bonuses, and mastery.
+
+Changing professions preserves all skill progress. The game supports specialists and generalists. Cross-run legacy perks should complement this system rather than replace meaningful profession advancement.
+
+## Home and Personalization
+
+The player should have a personal home as a relaxing return point and visible record of their journey. Future scope includes furniture, decorations, craftable objects, storage, cosmetics, home upgrades, and trophies/collectibles.
+
+## Tone and Presentation
+
+Colorful, expressive, welcoming storybook fantasy without becoming childish. Distinctive character designs, charming animations, memorable monsters, beautiful environments, expressive NPCs, and a cheerful but occasionally mysterious mood.
+
+Balance humor, friendship, discovery, emotional moments, and the larger mystery. The village should feel warm and ordinary before it is threatened.
+
+## Long-Term Motivation
+
+- Mastering professions and their ranks.
+- Discovering rare materials and recipes.
+- Creating exceptional equipment.
+- Exploring regions and hidden locations.
+- Completing profession quests and challenges.
+- Defeating monsters and bosses.
+- Collecting rare creatures/items.
+- Improving the player's home.
+- Helping settlements and NPCs.
+- Discovering the world's and the Keeper's history.
+- Seeing how multiple lives change public memory and future opportunities.
+
+## Chronicle Legacy: Five Categories
+
+1. **Material**: weapons, armor, medicines, recipes, seeds, buildings, equipment.
+2. **Human**: NPCs saved, relationships, apprentices, trained soldiers, deaths and rivalries.
+3. **Knowledge**: discoveries, maps, secrets, magical theories, weaknesses, medical research.
+4. **Institutional**: laws, alliances, trade agreements, guilds, military reforms.
+5. **Environmental**: forests, mines, farmland, ecosystems, ruins, geography.
+
+Legacy should make stories different, not merely easier. Not every profession is required for a good ending; alternative solutions exist at meaningful cost.
+
+## Historical Truth and Public Memory
+
+The Chronicle stores two separate accounts:
+
+- Historical truth: what actually happened.
+- Public memory: what the population believes happened.
+
+The Bard may shape public memory through songs, testimony, records, or propaganda. Truth remains accessible in the archive even when the public account is false. Later lives may trust or challenge the public version, with practical consequences.
+
+## Five World Conditions
+
+Keep primary world pressures legible and interconnected:
+
+- Food security.
+- Military readiness.
+- Civilian stability and morale.
+- Trade and logistics.
+- Demonic corruption/threat.
+
+No single profession is solely responsible for a condition. Multiple professions provide distinct inputs. Legacy should carry forward the actual end state as well as peaks and achievements, allowing a prosperous run to leave the next life worse if it extracted resources or undermined trust.
+
+## Shared Calendar, Apprentices, and Aftermath
+
+Future expansion:
+
+- Shared festivals, weddings, funerals, markets, seasonal celebrations, guild competitions, military ceremonies, refugee arrivals, and council sessions, each with profession-specific ways to participate.
+- Apprenticeship and succession: teach techniques, pass on knowledge, choose workshop heirs, and allow apprentices to return as independent future NPCs.
+- Post-apocalypse and reconstruction after Day 365. The end of a campaign is not necessarily the end of the world.
+
+## Development Plan
+
+Do not build the whole 200+ hour design at once. Prioritize a coherent vertical slice and modular, reusable, data-driven systems.
+
+The current web game already contains a large world, sixteen professions, 365-day invasion, real-time combat, gathering/crafting, NPCs, job climaxes, bestiary, and automated bot coverage. Preserve and build on those systems rather than replacing them.
+
+High-priority adaptation of the suggestions:
+
+1. Add the Keeper/Loom framing and explain why a new life restarts the same historical timeline.
+2. Separate historical truth from Bard-authored public memory in persistent legacy and UI.
+3. Make the next run inherit actual food, readiness, and morale state, not only best-ever resource peaks.
+4. Make the Chronicle explain tangible cross-life outcomes clearly.
+5. Keep all sixteen distinct profession identities and their cross-profession economic links.
+6. Improve shared NPC recognition and legacy-sensitive dialogue, especially around recurring cast and consequences.
+7. Ensure no profession is required for an achievable ending.
+8. Retain the latest upstream improvements to bosses, bestiary, job-climax loops, and NPC interaction.
+
+The next larger vertical slice milestone should stress three distinct loops: Blacksmith (engineering), Farmer (ecology), and Soldier (squad tactics), with one shared village crisis and legacy transfer. Do not remove the existing full content while prototyping this milestone.
+
+## Acceptance Checks
+
+- Starting a new life with existing Chronicle history clearly frames the Keeper and the loop.
+- Campaign state restarts at Day 1 while legacy, public memory, discoveries, and cross-profession effects persist.
+- The next life inherits prior end-state conditions, including lows, rather than automatically receiving best-ever values.
+- Bard outcomes can produce public memory different from historical truth, and the Chronicle displays both.
+- Profession change preserves skill progression and presents a different gameplay identity.
+- Gathering, crafting, quests, exploration, and combat continue to interoperate without making combat mandatory.
+- Existing automated profession bots and build/type checks remain green.
+
+## Open Questions
+
+- What is the Keeper's origin and what promise/cost sustains the Loom?
+- Do protagonists remember previous lives, or only the player beyond the fiction?
+- What kinds of legacy are supernatural echoes versus normal historical consequences?
+- Is the final confrontation one shared finale, profession-specific finales, or both?
+- How does home, apprenticeship, and post-invasion play fit the long-term campaign?
+- Which additional professions beyond the current sixteen should be developed next?
+
+## Change Log
+
+- 2026-11-28: Captured original life-simulation goals, existing crisis/legacy premise, Keeper of the Loom concept, core systems, and suggested staged implementation for the web game.
+
+## Code Audit: Walls of Hope — 16 Voices
+
+The user-provided review of `lavilao/mygame` was a static code review. It did not run the project, production build, or bots. It assessed the repository as a substantial playable prototype rather than a blank slate. Preserve the current React + TypeScript + Vite + Canvas implementation. Do not migrate to Love2D or replace working systems.
+
+### Observed baseline in the review
+
+- Character creation and all sixteen professions are registered in centralized profession data.
+- Real-time movement/combat, eight connected zones, gathering, agriculture, crafting, NPC schedules, invasion phases, and calendar events exist.
+- The review counted 24 named NPCs, 51 task-board jobs, 16 profession climax definitions, 16 legacy perk trees, and a persistent bestiary. These numbers/statuses were observed at audit time and should be rechecked as the game changes.
+- Several profession-specific systems/minigames exist: smithing, farming, fishing, rune research, cultivation, alchemy, cooking, tailoring, trade, noble decrees, Bard chronicles.
+- The browser game already has bots, but the audit found their campaign coverage shallow.
+
+### P0: Legacy and campaign continuity
+
+Legacy is the system that makes the game's multiple lives one history. It is the highest design priority.
+
+1. Model five categories explicitly: Material, Human, Knowledge, Institutional, Environmental.
+2. Preserve NPC relationships and fates across lives: trust, respect, health, enlistment, disappearance, displacement, evacuation, survival, and death. New campaign NPC runtime state must be seeded from Chronicle outcomes rather than blindly resetting every person.
+3. Preserve both ending conditions and achievements. Do not use `Math.max` on carried food or readiness such that later famine or military collapse is erased from subsequent lives. Best-ever records and next-life conditions are separate concepts.
+4. Audit and fix the Noble envoy-bribe path: it must record a profession run, save legacy, and use the same completion pathway as other endings.
+5. Audit profession-specific cross-life outcomes:
+   - Hero: victory/fall needs a tangible effect on the next world's threat, morale, routes, or options.
+   - Blacksmith: forged equipment should be available to future lives that can use it.
+   - Farmer: preserve seeds and soil/environment outcomes, not only food quantity.
+   - Mage: discovered spells/theories should persist and create future spell or research options.
+   - Cultivator: awakening should appear as an NPC/event or intervention, not only a boolean.
+   - Merchant: capital, routes, and contracts should leave material/logistics outcomes.
+   - Rogue: secrets and intelligence should have future applications.
+   - Alchemist: plague formula and public-health outcomes should matter in future runs.
+   - Cook: recipes and banquet/morale traditions should persist.
+   - Tailor: signature uniforms/clothing should persist.
+   - Fisher: aquatic relics and routes should matter to future crafting or exploration.
+   - Lumberjack: forest pact/environmental changes should alter the forest.
+   - Miner: sealed abyss should change threat, paths, and mine access.
+   - Bard: public account should affect what NPCs believe, while historical truth remains available.
+   - Noble: policies, alliances, refugee arrangements, or bribes should change the next society.
+   - Soldier: trained recruits and veteran routines should appear in future military state.
+6. Positive and negative outcomes both persist. A successful run can leave new capabilities; a damaging decision can leave scarcity, distrust, lost NPCs, closed routes, or corrupted land.
+
+Acceptance scenario: finish the Blacksmith's life after saving/damaging specific people and forging a particular quality of weapon; begin as Soldier or Farmer and encounter recognizable consequences, not the same untouched village.
+
+### P0: Full profession stories are not the same as objectives
+
+Existing `actGoals`, task-board quests, daily NPC requests, and job climax infrastructure are valuable, but are not complete profession narratives. Keep side-board tasks separate from the main authored story layer.
+
+Create data-driven narrative chapters/missions per profession with authored scenes and events, involved characters, prerequisites and state conditions, meaningful decisions, consequences including legacy effects, and alternate resolutions.
+
+Start by completing three connected campaigns before scaling: Blacksmith (engineering/material legacy), Farmer (ecology/food/environmental legacy), Soldier (squad tactics/human legacy). Each should have three acts, recurring NPCs, decisions, and a personal ending. Reuse the infrastructure for the other thirteen professions without giving them identical stories.
+
+### P0: Distinct gameplay identity
+
+Several professions have strong unique loops already. Preserve them. The largest gap called out in the audit is Hero vs Soldier.
+
+- Hero: personal action combat, weapon mastery, boss encounters, responsibility, and sacrifice.
+- Soldier: a named squad, orders, formations, defensive positions, morale, exhaustion, retreat, casualties, and compassionate recovery.
+
+Do not merge these professions. Add tactical squad play to Soldier without making trauma a simple punishment meter. Allow support, companionship, rest, and recovery.
+
+Profession access needs nuance. Optional activities (for example, cooking a simple meal) may be available widely, but a profession's mastery loop, advanced recipes, ranks, challenges, and story should reward choosing that Life. Audit `triggerStation()` and station panels for unintended specialist access; gate mastery rewards where appropriate rather than forbidding all cross-profession play.
+
+### World and NPC continuity
+
+The current eight zones and 24 named NPCs provide a good prototype footprint. Do not add 100 more NPCs or maps as the first response.
+
+First give current inhabitants recognizable cross-life outcomes and phase-sensitive responses. Include refugee, missing, displaced, evacuated, and survivor states where appropriate.
+
+Future region additions called out in the review: port/open sea, barracks/training field, noble palace/territory, deeper mine expeditions, and a changing war frontier. These are expansion targets after legacy continuity works.
+
+### Technical architecture and save data
+
+Stay with React, TypeScript, Vite, Canvas, and browser storage for the current development stage. Do not do a big-bang rewrite.
+
+- Incrementally extract stable systems from the large `GameEngine.ts` as they are touched: combat, NPC simulation, time/world simulation, quests, economy/crafting, persistence/legacy.
+- Incrementally split the interaction UI into profession-specific panel modules.
+- Keep gameplay state/rules behind engine/system APIs; React presents state and requests actions.
+- Add a save schema version, migrations, load validation, visible save failure feedback, and later export/import.
+- Retain old save compatibility through explicit migrations. Do not silently lose the Chronicle.
+
+### Testing and infrastructure
+
+Current profession bots are valuable integration/smoke tests, not proof of complete campaigns. Expand coverage in five groups:
+
+1. Profession loops: craft, farm, fish, cook, heal, govern, research, etc. through each core mechanic.
+2. World simulation: meaningful long simulation, including full 365-day phase/economy transitions.
+3. NPC continuity: relationship and fate changes survive into a later campaign.
+4. Legacy inheritance: objects, knowledge, institutions, environments, and negative outcomes appear in the next life.
+5. Endings: meaningful victory, compromise, failure, and alternate paths remain reachable.
+
+Required representative journey: complete Blacksmith campaign, then start Farmer campaign; assert inherited blade, NPC story, condition changes, and world description.
+
+The audit observed `test:bots` invoking `tsx` without a declared `tsx` dependency and no CI/lockfile. Check current package/tooling state before changing it. Ensure `bun run bots` is an available alias if bots are meant to be run that way. Add a lockfile and CI only after confirming the chosen package manager and scripts.
+
+### Ordered development plan
+
+1. Consolidate core: formal legacy model, NPC continuity, Noble persistence, campaign completion definition, save and inheritance tests.
+2. Build three full connected stories: Blacksmith, Farmer, Soldier.
+3. Connect outcomes through NPCs, objects, knowledge, economy, territory, positive and negative changes.
+4. Verify phase simulation across 365 days and all ending types.
+5. Expand other thirteen professions using the proven chapter/legacy systems.
+6. Refactor engine and UI incrementally; add regions only after core campaign loops are satisfying.
+
+### Architecture review conclusion
+
+React + TypeScript + Vite + Canvas + LocalStorage is a valid current architecture. The review's recommendation to modularize `GameEngine.ts` and interaction panels is incremental, not a request to change technologies. Keep logic, world state, rendering, input, persistence, and UI conceptually separate so a later port (if ever desired) would replace presentation/input/persistence rather than every profession. Do not spend current development effort preparing a hypothetical Love2D migration.

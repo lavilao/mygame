@@ -218,6 +218,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           )}
         </div>
 
+        {legacy.runsCompleted === 0 && (
+          <div className="mt-5 max-w-xl rounded-lg border border-indigo-400/20 bg-indigo-950/25 px-4 py-3 text-left text-xs text-indigo-100/80">
+            <span className="font-semibold text-indigo-200">A thread in the Keeper&apos;s Loom.</span>{' '}
+            Each profession is a different life in the same history. The Keeper remembers what the village cannot.
+          </div>
+        )}
+
         {legacy.runsCompleted > 0 && (
           <div className="mt-6 text-xs text-slate-400 flex items-center gap-2 font-mono-num">
             <span>{legacy.runsCompleted} completed lives</span>

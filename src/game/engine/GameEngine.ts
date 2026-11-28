@@ -227,13 +227,13 @@ export class GameEngine {
 
     const baseMorale = Math.min(
       100,
-      (this.legacy.officialChronicle === 'heroic_myth' ? 75 :
-      this.legacy.officialChronicle === 'propaganda' ? 68 : 60) + this.legacyBonuses.bonusMoraleAndArmy
+      Math.max(10, this.legacy.villageMorale) + this.legacyBonuses.bonusMoraleAndArmy
     );
 
     const baseSupplies = Math.min(
       100,
-      (this.legacy.soldierTrainedRecruits ? 65 : 50) + this.legacyBonuses.bonusMoraleAndArmy
+      Math.max(this.legacy.soldierTrainedRecruits ? 65 : 20, this.legacy.armyReadiness) +
+        this.legacyBonuses.bonusMoraleAndArmy
     );
     const marketMult = this.legacy.foodReserves < 30 ? 1.5 : this.legacy.foodReserves >= 75 ? 0.85 : 1.0;
 
@@ -304,7 +304,7 @@ export class GameEngine {
       weatherIntensity: initialWeather === 'clear' ? 0 : 0.75,
       armySupplies: baseSupplies,
       villageMorale: baseMorale,
-      foodReserves: Math.max(30, this.legacy.foodReserves),
+      foodReserves: Math.max(10, this.legacy.foodReserves),
       demonThreat: 10,
       marketMultiplier: marketMult,
       marketEventLabel: marketMult > 1.1 ? 'Famine Legacy (+50% food cost)' : 'Stable Spring Markets',
@@ -4313,11 +4313,25 @@ export class GameEngine {
     this.ensureRegionalMiniBosses();
   }
 
+  private getPublicMemoryForRun(reason: string, chronicle = this.world.chronicleWritten): string {
+    if (this.player.professionId === 'bard') {
+      if (chronicle === 'raw_truth') return `The honest account: ${reason}`;
+      if (chronicle === 'propaganda') return `The official war song: Muros stood united, and every order was followed.`;
+      if (chronicle === 'heroic_myth') return `The village song remembers a flawless victory: ${reason}`;
+    }
+    const latestBardAccount = [...(this.legacy.chronicleEntries || [])]
+      .reverse()
+      .find((entry) => entry.authoredByBard);
+    return latestBardAccount
+      ? `Remembered through the Bard's account: ${latestBardAccount.publicMemory}`
+      : reason;
+  }
+
   public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
     const prof = getProfessionById(this.player.professionId);
     const updates: Partial<LegacyData> = {
-      foodReserves: Math.max(this.legacy.foodReserves, this.world.foodReserves),
-      armyReadiness: Math.max(this.legacy.armyReadiness, this.world.armySupplies),
+      foodReserves: this.world.foodReserves,
+      armyReadiness: this.world.armySupplies,
       villageMorale: this.world.villageMorale,
       secretsUnlocked: this.world.secretsFound,
     };
@@ -4362,6 +4376,8 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: `${prof.name} Chronicle Complete`,
         summary: reason,
+        historicalTruth: reason,
+        publicMemory: this.getPublicMemoryForRun(reason, updates.officialChronicle),
         peakSkillLevel: this.player.level,
       },
       updates
@@ -4390,6 +4406,8 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: `${prof.name} Fallen`,
         summary: reason,
+        historicalTruth: reason,
+        publicMemory: this.getPublicMemoryForRun(reason),
         peakSkillLevel: this.player.level,
       },
       updates

@@ -68,6 +68,12 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <div className="w-full max-w-xl bg-[#121720] border border-slate-700 rounded-xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="rounded-lg border border-indigo-700/40 bg-indigo-950/30 px-3.5 py-3 text-xs text-slate-300">
+          <div className="font-semibold text-indigo-200">The Keeper&apos;s Loom · Life {legacy.runsCompleted}</div>
+          <p className="mt-1 leading-relaxed">
+            This life has ended. Another person may now live the same historical days. The Keeper carries the world&apos;s consequences forward; she cannot undo them or choose who must save Muros.
+          </p>
+        </div>
         <div>
           <div className={`text-xs font-semibold ${isFallen ? 'text-rose-400' : 'text-emerald-400'}`}>
             {isFallen ? 'Tragedy Recorded' : 'Chronicle Preserved'} · Day {world.day} of 365
@@ -125,6 +131,20 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
             </div>
           )}
         </div>
+
+        {legacy.chronicleEntries.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-indigo-200">The Keeper&apos;s record</div>
+            {legacy.chronicleEntries.slice(-2).reverse().map((entry, index) => (
+              <div key={`${entry.professionId}-${entry.day}-${index}`} className="rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs space-y-1">
+                <div className="font-semibold text-amber-200">{entry.characterName} · Day {entry.day}</div>
+                <p className="text-slate-300"><span className="text-slate-500">Historical truth: </span>{entry.historicalTruth}</p>
+                <p className="text-indigo-200"><span className="text-indigo-400">Public memory: </span>{entry.publicMemory}</p>
+                {entry.authoredByBard && <div className="text-[10px] text-amber-300">This account was shaped by a Bard.</div>}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="space-y-2">
           <div className="text-xs font-semibold text-amber-200">
@@ -191,10 +211,14 @@ export const LegacyViewerModal: React.FC<LegacyViewerModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
+          <div className="p-3.5 rounded-lg bg-indigo-950/30 border border-indigo-700/40 space-y-1.5">
+            <div className="font-semibold text-indigo-200">The Keeper&apos;s Loom · {legacy.runsCompleted} lives remembered</div>
+            <p className="text-slate-300 leading-relaxed">
+              Each recorded life revisits the same historical days through a different person. The Keeper preserves this record; she does not choose a hero or undo what happened. This world&apos;s food, readiness, morale, knowledge, and stories carry into the next life.
+            </p>
+          </div>
           <div className="p-3.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
-            <div className="font-semibold text-emerald-300">
-              Unlocked Legacy Perks ({unlockedPerks.length}/16)
-            </div>
+            <div className="font-semibold text-emerald-300">Unlocked Legacy Perks ({unlockedPerks.length}/16)</div>
             {unlockedPerks.length === 0 ? (
               <div className="text-slate-400">Complete a profession run (Lv.3+ primary skill) to unlock permanent cross-run traits.</div>
             ) : (
@@ -231,18 +255,25 @@ export const LegacyViewerModal: React.FC<LegacyViewerModalProps> = ({
           </div>
 
           <div className="space-y-2">
-            <div className="font-semibold text-slate-200">Recorded Lives</div>
-            {legacy.records.map((r, i) => (
-              <div key={i} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="flex justify-between text-amber-200 font-medium">
-                  <span>{r.characterName} · {r.endingTitle}</span>
-                  <span className="font-mono-num text-slate-400">
-                    {r.peakSkillLevel ? `Lv.${r.peakSkillLevel} · ` : ''}Day {r.completedDay}
-                  </span>
+            <div className="font-semibold text-slate-200">Recorded Lives · historical truth & public memory</div>
+            {[...legacy.records].map((r, i) => {
+              const chronicleEntry = legacy.chronicleEntries.find(
+                (entry) => entry.professionId === r.professionId && entry.characterName === r.characterName && entry.day === r.completedDay
+              );
+              return (
+                <div key={`${r.characterName}-${r.completedDay}-${i}`} className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                  <div className="flex justify-between text-amber-200 font-medium">
+                    <span>{r.characterName} · {r.endingTitle}</span>
+                    <span className="font-mono-num text-slate-400">
+                      {r.peakSkillLevel ? `Lv.${r.peakSkillLevel} · ` : ''}Day {r.completedDay}
+                    </span>
+                  </div>
+                  <p className="text-slate-300 mt-1"><span className="text-slate-500">What happened: </span>{chronicleEntry?.historicalTruth || r.historicalTruth || r.summary}</p>
+                  <p className="text-indigo-200/90 mt-1"><span className="text-indigo-400">What the village remembers: </span>{chronicleEntry?.publicMemory || r.publicMemory || r.summary}</p>
+                  {chronicleEntry?.authoredByBard && <div className="text-[10px] text-amber-300 mt-1">Public account shaped by a Bard</div>}
                 </div>
-                <p className="text-slate-300 mt-1">{r.summary}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

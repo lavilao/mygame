@@ -9,6 +9,7 @@ export function getDefaultLegacy(): LegacyData {
     completedJobClimaxes: [],
     highestProfessionLevels: {},
     records: [],
+    chronicleEntries: [],
     bestiary: {},
     forgedWeaponId: null,
     forgedWeaponQuality: 0,
@@ -39,6 +40,8 @@ export function loadLegacy(): LegacyData {
     return {
       ...defaults,
       ...parsed,
+      records: parsed.records || [],
+      chronicleEntries: parsed.chronicleEntries || [],
       completedJobClimaxes: parsed.completedJobClimaxes || [],
       highestProfessionLevels: parsed.highestProfessionLevels || {},
       bestiary: parsed.bestiary || {},
@@ -119,9 +122,32 @@ export function recordRunIntoLegacy(
     ])
   );
 
+  const recordWithMemory: LegacyProfessionRecord & { historicalTruth?: string; publicMemory?: string; authoredByBard?: boolean } = record;
+  const historicalTruth = recordWithMemory.historicalTruth || record.summary;
+  let publicMemory = recordWithMemory.publicMemory || record.summary;
+  if (record.professionId === 'bard' && !recordWithMemory.publicMemory) {
+    publicMemory =
+      updates.officialChronicle === 'raw_truth'
+        ? `The honest account by ${record.characterName}: ${record.summary}`
+        : updates.officialChronicle === 'propaganda'
+          ? `The official wartime account presents ${record.characterName}'s actions as a decisive victory.`
+          : `The village song remembers ${record.characterName} as the hero of the day.`;
+  }
+
   const next: LegacyData = {
     ...current,
     ...updates,
+    chronicleEntries: [
+      ...(current.chronicleEntries || []),
+      {
+        professionId: record.professionId,
+        characterName: record.characterName,
+        day: record.completedDay,
+        historicalTruth,
+        publicMemory,
+        authoredByBard: record.professionId === 'bard' && !!updates.officialChronicle && updates.officialChronicle !== 'none',
+      },
+    ].slice(-128),
     runsCompleted: current.runsCompleted + 1,
     completedProfessions: Array.from(completedSet),
     completedJobClimaxes: completedClimaxes,
@@ -136,6 +162,10 @@ export function recordRunIntoLegacy(
 
 export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
   const notes: string[] = [];
+
+  if (legacy.runsCompleted > 0) {
+    notes.push(`The Keeper's Loom has recorded ${legacy.runsCompleted} lives. This life begins again on Day 1, carrying the world's accumulated history.`);
+  }
 
   if (legacy.forgedWeaponId === 'ultima_esperanza') {
     notes.push('Smith Legacy: "Última Esperanza" awaits the Hero in the Plaza Armory.');

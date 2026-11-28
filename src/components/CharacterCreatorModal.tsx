@@ -433,9 +433,35 @@ export const CharacterCreatorModal: React.FC<CharacterCreatorModalProps> = ({
           </div>
 
           {dossierTab === 'dossier' ? (
-            <div className="space-y-4">
-              <div>
-                <div className="text-xs text-amber-400 font-medium">
+              <div className="space-y-4">
+                {legacy.runsCompleted === 0 ? (
+                  <div className="p-3.5 rounded-lg bg-indigo-950/35 border border-indigo-700/40">
+                    <div className="text-xs font-semibold text-indigo-200">A Thread in the Keeper&apos;s Loom</div>
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                      The Keeper is a witness, not a chosen-one prophecy. When one life ends, she lets another person live the same days with the world&apos;s accumulated history. Your first life begins at Day 1 because the Loom preserves perspectives, not a single unbroken campaign.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-lg bg-indigo-950/35 border border-indigo-700/40">
+                    <div className="text-xs font-semibold text-indigo-200">The Keeper remembers {legacy.runsCompleted} {legacy.runsCompleted === 1 ? 'life' : 'lives'}</div>
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                      This is another person&apos;s life on the same historical timeline. The day returns to one; the village does not return unchanged. Conditions, discoveries, stories, and the Keeper&apos;s record travel forward.
+                    </p>
+                  </div>
+                )}
+                {legacy.chronicleEntries.length > 0 && (
+                  <div className="p-3.5 rounded-lg bg-slate-900/70 border border-slate-800 space-y-2">
+                    <div className="text-xs font-semibold text-amber-200">The last life&apos;s echo</div>
+                    {legacy.chronicleEntries.slice(-2).reverse().map((entry, index) => (
+                      <div key={`${entry.professionId}-${entry.day}-${index}`} className="text-xs text-slate-300 leading-relaxed">
+                        <span className="text-amber-300">{entry.characterName} · Day {entry.day}: </span>
+                        {entry.publicMemory}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div>
+                  <div className="text-xs text-amber-400 font-medium">
                   {selectedProf.spanishName} · {selectedProf.category} · Starts in {WORLD_MAPS[selectedProf.startZone].name}
                 </div>
                 <h2 className="font-display text-2xl font-bold text-white mt-1">

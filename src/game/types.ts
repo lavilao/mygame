@@ -483,6 +483,10 @@ export interface LegacyProfessionRecord {
   completedDay: number;
   endingTitle: string;
   summary: string;
+  /** What actually happened, retained even when public accounts differ. */
+  historicalTruth?: string;
+  /** What people in Muros believe happened. */
+  publicMemory?: string;
   peakSkillLevel?: number;
 }
 
@@ -492,12 +496,23 @@ export interface BestiaryRecord {
   firstSeenDay: number;
 }
 
+export interface ChronicleMemoryEntry {
+  professionId: ProfessionId;
+  characterName: string;
+  day: number;
+  historicalTruth: string;
+  publicMemory: string;
+  authoredByBard: boolean;
+}
+
 export interface LegacyData {
   runsCompleted: number;
   completedProfessions: ProfessionId[];
   completedJobClimaxes: ProfessionId[];
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
   records: LegacyProfessionRecord[];
+  /** Parallel record of what happened and what the village believes happened. */
+  chronicleEntries: ChronicleMemoryEntry[];
   bestiary: Record<string, BestiaryRecord>;
   forgedWeaponId: string | null; // e.g., 'ultima_esperanza' | 'broken_sword' | 'demon_slayer'
   forgedWeaponQuality: number; // 0..100
