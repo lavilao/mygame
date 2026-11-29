@@ -505,8 +505,23 @@ export interface ChronicleMemoryEntry {
   authoredByBard: boolean;
 }
 
+/** Canon NPC fate/relationship carried between lives (Human legacy). */
+export interface NPCChronicleEntry {
+  status: 'alive' | 'enlisted' | 'sick' | 'dead';
+  trust: number;
+  respect: number;
+  questCompleted: boolean;
+  secretDiscovered: boolean;
+  testimonyCollected: boolean;
+  lastFate: string;
+  lastSeenDay: number;
+  professionId?: ProfessionId;
+}
+
 export interface LegacyData {
   runsCompleted: number;
+  /** Lives that ended in defeat. Tracked separately from completed arcs. */
+  fallenRuns: number;
   completedProfessions: ProfessionId[];
   completedJobClimaxes: ProfessionId[];
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
@@ -531,6 +546,21 @@ export interface LegacyData {
   abyssSealed: boolean;
   soldierTrainedRecruits: boolean;
   demonKingDefeated: boolean;
+  /** NPC fates and relationships that are canon for every future life. */
+  npcChronicle: Record<string, NPCChronicleEntry>;
+  /** Best-ever records, kept separate from the carried current state. */
+  peakFoodReserves: number;
+  peakArmyReadiness: number;
+  peakVillageMorale: number;
+  /** Knowledge legacy: spells discovered in past lives. */
+  discoveredSpells: string[];
+  /** Cook legacy: feast/stew traditions remembered by the village. */
+  cookTraditions: string[];
+  /** Tailor legacy: signature Unbroken Mantles woven in past lives. */
+  tailorMantles: number;
+  /** Merchant legacy: inherited house capital and trade contacts. */
+  merchantCapital: number;
+  merchantContacts: number;
 }
 
 export interface PlayerRuntimeState {
@@ -597,6 +627,10 @@ export interface WorldRuntimeState {
   acceptedTaskIds: string[];
   completedTaskIds: string[];
   claimedOpportunityKeys: string[];
+  /** Dishes actually cooked this life (feeds the Cook legacy). */
+  cookedDishes: string[];
+  /** Whether a signature mantle was woven this life (feeds the Tailor legacy). */
+  mantleWovenThisRun: boolean;
   eventResolvedDay: number;
   incursionEnemiesRemaining: number;
   restsUsedToday?: number;

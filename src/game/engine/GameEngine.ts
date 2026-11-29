@@ -49,6 +49,7 @@ import {
   HUDSnapshot,
   InvasionPhase,
   LegacyData,
+  NPCChronicleEntry,
   NPCHudSummary,
   NPCOpportunityDef,
   NPCRuntimeState,
@@ -191,10 +192,13 @@ export class GameEngine {
 
     const inventory = [{ id: prof.startingToolId, qty: 1 }];
     let equippedWeaponId = prof.startingToolId;
-    const equippedOutfitId = 'peasant_tunic';
+    let equippedOutfitId = 'peasant_tunic';
     let startGold =
       (professionId === 'merchant' ? 140 : professionId === 'noble' ? 120 : 45) +
       this.legacyBonuses.bonusGold;
+    // Merchant legacy: inherited house capital backs the next purse once, at run start.
+    const inheritedCapital = Math.min(120, Math.round((this.legacy.merchantCapital || 0) * 0.5));
+    startGold += inheritedCapital;
 
     // Starting class supplies for immediate cozy loop
     if (professionId === 'blacksmith') {
@@ -225,21 +229,80 @@ export class GameEngine {
       inventory.push({ id: 'plague_panacea', qty: 1 });
     }
 
+    // Knowledge legacy: spells discovered by past Mages are remembered.
+    const legacySpells = this.legacy.discoveredSpells || [];
+    if (professionId === 'hero' && legacySpells.length > 0) {
+      // Future Heroes inherit the research as permanent focus and known formulas.
+    }
+
+    // Cook legacy: feast traditions feed the village from day one.
+    const cookTraditions = this.legacy.cookTraditions || [];
+    if (cookTraditions.length > 0) {
+      if (professionId === 'cook') {
+        for (const dish of cookTraditions.slice(0, 2)) inventory.push({ id: dish, qty: 1 });
+      } else if (
+        (professionId === 'hero' || professionId === 'soldier') &&
+        cookTraditions.includes('war_feast')
+      ) {
+        inventory.push({ id: 'war_feast', qty: 1 });
+      }
+    }
+
+    // Tailor legacy: the signature mantle clothes future Heroes.
+    if (professionId === 'hero' && this.legacy.tailorMantles > 0) {
+      inventory.push({ id: 'unbroken_mantle', qty: 1 });
+      equippedOutfitId = 'unbroken_mantle';
+    }
+
+    // Carried world state: the real end state of the last life, never a best-ever floor.
+    let carriedMorale = Math.min(100, Math.max(0, this.legacy.villageMorale));
+    let carriedSupplies = Math.min(100, Math.max(0, this.legacy.armyReadiness));
+    const carriedFood = Math.min(100, Math.max(0, this.legacy.foodReserves));
+
+    if (this.legacy.soldierTrainedRecruits) carriedSupplies += 10;
+    if (this.legacy.plagueCured) carriedMorale += 4;
+    if (this.legacy.demonKingDefeated) carriedSupplies += 6;
+    if (professionId === 'hero' && legacySpells.length > 0) {
+      carriedMorale += Math.min(6, legacySpells.length * 2);
+    }
+    if (cookTraditions.length > 0) carriedMorale += Math.min(9, cookTraditions.length * 3);
+    if (professionId === 'hero' && this.legacy.tailorMantles > 0) {
+      carriedMorale += Math.min(6, this.legacy.tailorMantles * 2);
+    }
+    if (this.legacy.nobleBribedDemon) {
+      carriedMorale -= 12;
+      carriedSupplies -= 8;
+      startGold += 30;
+    }
+    if (this.legacy.heroFellEarly) carriedMorale -= 6;
+
     const baseMorale = Math.min(
       100,
-      Math.max(10, this.legacy.villageMorale) + this.legacyBonuses.bonusMoraleAndArmy
+      Math.max(0, carriedMorale + this.legacyBonuses.bonusMoraleAndArmy)
     );
 
     const baseSupplies = Math.min(
       100,
-      Math.max(this.legacy.soldierTrainedRecruits ? 65 : 20, this.legacy.armyReadiness) +
-        this.legacyBonuses.bonusMoraleAndArmy
+      Math.max(0, carriedSupplies + this.legacyBonuses.bonusMoraleAndArmy)
     );
-    const marketMult = this.legacy.foodReserves < 30 ? 1.5 : this.legacy.foodReserves >= 75 ? 0.85 : 1.0;
+    const marketMult =
+      carriedFood < 25 ? 1.6 : carriedFood < 45 ? 1.2 : carriedFood >= 75 ? 0.85 : 1.0;
+    const carriedThreat = Math.min(
+      80,
+      Math.max(
+        4,
+        10 -
+          (this.legacy.demonKingDefeated ? 6 : 0) -
+          (this.legacy.nobleBribedDemon ? 4 : 0) +
+          (this.legacy.heroFellEarly ? 6 : 0)
+      )
+    );
 
     const startMaxHp = prof.baseStats.maxHp + this.legacyBonuses.bonusMaxHp;
     const startMaxStamina = prof.baseStats.maxStamina + this.legacyBonuses.bonusMaxStamina;
-    const startMaxFocus = prof.baseStats.maxFocus + this.legacyBonuses.bonusMaxFocus;
+    const arcaneFocusBonus = professionId === 'hero' ? Math.min(18, legacySpells.length * 6) : 0;
+    const startMaxFocus =
+      prof.baseStats.maxFocus + this.legacyBonuses.bonusMaxFocus + arcaneFocusBonus;
 
     const starterBuff =
       professionId === 'hero' && this.legacy.forgedWeaponId && this.legacy.forgedWeaponQuality >= 80
@@ -278,7 +341,12 @@ export class GameEngine {
       equippedOutfitId,
       inventory,
       skills,
-      discoveredSpells: professionId === 'mage' ? ['Fire Spark'] : [],
+      discoveredSpells:
+        professionId === 'mage'
+          ? Array.from(new Set(['Fire Spark', ...legacySpells]))
+          : professionId === 'hero'
+            ? [...legacySpells]
+            : [],
       activeBuff: starterBuff,
       cheatCooldownHours: 0,
       cheatCooldownSec: 0,
@@ -304,10 +372,17 @@ export class GameEngine {
       weatherIntensity: initialWeather === 'clear' ? 0 : 0.75,
       armySupplies: baseSupplies,
       villageMorale: baseMorale,
-      foodReserves: Math.max(10, this.legacy.foodReserves),
-      demonThreat: 10,
+      foodReserves: carriedFood,
+      demonThreat: carriedThreat,
       marketMultiplier: marketMult,
-      marketEventLabel: marketMult > 1.1 ? 'Famine Legacy (+50% food cost)' : 'Stable Spring Markets',
+      marketEventLabel:
+        marketMult > 1.3
+          ? 'Famine Legacy (+60% food cost)'
+          : marketMult > 1.1
+            ? 'Lean Granaries (+20% food cost)'
+            : marketMult < 0.95
+              ? 'Full Granaries (-15% food cost)'
+              : 'Stable Spring Markets',
       discoveredZones: [prof.startZone],
       testimoniesCollected: [],
       secretsFound: [...this.legacy.secretsUnlocked],
@@ -320,6 +395,8 @@ export class GameEngine {
       acceptedTaskIds: [],
       completedTaskIds: [],
       claimedOpportunityKeys: [],
+      cookedDishes: [],
+      mantleWovenThisRun: false,
       eventResolvedDay: 0,
       incursionEnemiesRemaining: 0,
       restsUsedToday: 0,
@@ -344,6 +421,7 @@ export class GameEngine {
 
     this.npcPathCache.clear();
     this.npcs = createInitialNPCRuntimeStates();
+    this.applyLegacyNpcChronicle();
     this.syncNPCSchedules(true);
     this.destructibles = createInitialDestructibles();
     this.crops = createInitialCropPlots();
@@ -378,6 +456,9 @@ export class GameEngine {
     if (legacyNotes.length > 0) {
       this.pushToast(legacyNotes[0], 'info');
     }
+    if (legacyNotes.length > 1) {
+      this.pushToast(legacyNotes[1], 'info');
+    }
 
     this.saveActiveRun();
     this.emitHud();
@@ -401,6 +482,8 @@ export class GameEngine {
       if (!Array.isArray(this.world.acceptedTaskIds)) this.world.acceptedTaskIds = [];
       if (!Array.isArray(this.world.completedTaskIds)) this.world.completedTaskIds = [];
       if (!Array.isArray(this.world.claimedOpportunityKeys)) this.world.claimedOpportunityKeys = [];
+      if (!Array.isArray(this.world.cookedDishes)) this.world.cookedDishes = [];
+      if (typeof this.world.mantleWovenThisRun !== 'boolean') this.world.mantleWovenThisRun = false;
       if (typeof this.world.demonsSlainThisRun !== 'number') this.world.demonsSlainThisRun = 0;
       if (typeof this.world.eventResolvedDay !== 'number') this.world.eventResolvedDay = 0;
       if (typeof this.world.incursionEnemiesRemaining !== 'number') {
@@ -4327,13 +4410,77 @@ export class GameEngine {
       : reason;
   }
 
-  public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
-    const prof = getProfessionById(this.player.professionId);
+  private buildNpcChronicleUpdates(): Record<string, NPCChronicleEntry> {
+    const entries: Record<string, NPCChronicleEntry> = { ...(this.legacy.npcChronicle || {}) };
+    for (const npc of this.npcs) {
+      const fate =
+        npc.status === 'dead'
+          ? 'Died during'
+          : npc.status === 'sick'
+            ? 'Lay ill at the end of'
+            : npc.status === 'enlisted'
+              ? 'Was enlisted through'
+              : 'Survived';
+      entries[npc.id] = {
+        status: npc.status,
+        trust: npc.trust,
+        respect: npc.respect,
+        questCompleted: npc.questCompleted,
+        secretDiscovered: npc.secretDiscovered,
+        testimonyCollected: npc.testimonyCollected,
+        lastFate: `${fate} the ${this.player.professionId} life of ${this.player.appearance.name} (Day ${this.world.day}).`,
+        lastSeenDay: this.world.day,
+        professionId: this.player.professionId,
+      };
+    }
+    return entries;
+  }
+
+  /** Seed NPC runtime state from the Chronicle so a new life never resurrects the dead. */
+  private applyLegacyNpcChronicle() {
+    const chronicle = this.legacy.npcChronicle || {};
+    for (const npc of this.npcs) {
+      const entry = chronicle[npc.id];
+      if (!entry) continue;
+      npc.status = entry.status;
+      npc.trust = Math.min(100, Math.max(0, entry.trust));
+      npc.respect = Math.min(100, Math.max(0, entry.respect));
+      npc.questCompleted = entry.questCompleted;
+      npc.secretDiscovered = entry.secretDiscovered;
+      npc.testimonyCollected = entry.testimonyCollected;
+      if (entry.status === 'dead') {
+        npc.currentActivity = 'Gone — remembered from a past life';
+        npc.speechBubble = '';
+        npc.speechTimer = 0;
+      }
+    }
+  }
+
+  /** Record what an actual dish cooked this life (Cook legacy input). */
+  public recordCookedDish(dishId: string) {
+    if (!this.world.cookedDishes) this.world.cookedDishes = [];
+    if (!this.world.cookedDishes.includes(dishId)) this.world.cookedDishes.push(dishId);
+  }
+
+  /** Record that a signature mantle was woven this life (Tailor legacy input). */
+  public recordTailorMantle() {
+    this.world.mantleWovenThisRun = true;
+  }
+
+  /**
+   * Everything a finished life leaves behind, shared by every ending pathway.
+   * Current world state is carried as-is; best-ever values are tracked separately.
+   */
+  private buildLegacyUpdatesFromRun(): Partial<LegacyData> {
     const updates: Partial<LegacyData> = {
       foodReserves: this.world.foodReserves,
       armyReadiness: this.world.armySupplies,
       villageMorale: this.world.villageMorale,
       secretsUnlocked: this.world.secretsFound,
+      npcChronicle: this.buildNpcChronicleUpdates(),
+      peakFoodReserves: Math.max(this.legacy.peakFoodReserves || 0, this.world.foodReserves),
+      peakArmyReadiness: Math.max(this.legacy.peakArmyReadiness || 0, this.world.armySupplies),
+      peakVillageMorale: Math.max(this.legacy.peakVillageMorale || 0, this.world.villageMorale),
     };
 
     if (this.player.professionId === 'blacksmith') {
@@ -4355,6 +4502,27 @@ export class GameEngine {
     if (this.player.professionId === 'soldier' && this.player.trauma < 50) {
       updates.soldierTrainedRecruits = true;
     }
+    if (this.player.professionId === 'mage' || this.player.discoveredSpells.length > 0) {
+      updates.discoveredSpells = Array.from(
+        new Set([...(this.legacy.discoveredSpells || []), ...this.player.discoveredSpells])
+      );
+    }
+    if ((this.world.cookedDishes || []).length > 0) {
+      updates.cookTraditions = Array.from(
+        new Set([...(this.legacy.cookTraditions || []), ...this.world.cookedDishes])
+      );
+    }
+    if (this.player.professionId === 'tailor' && this.world.mantleWovenThisRun) {
+      updates.tailorMantles = Math.min(5, (this.legacy.tailorMantles || 0) + 1);
+    }
+    if (this.player.professionId === 'merchant') {
+      const capital = Math.min(300, Math.max(0, Math.round(this.player.gold * 0.5)));
+      updates.merchantCapital = capital;
+      updates.merchantContacts = Math.max(
+        this.legacy.merchantContacts || 0,
+        Math.floor(capital / 100)
+      );
+    }
     if (this.world.demonKingDefeated) {
       updates.demonKingDefeated = true;
     }
@@ -4367,6 +4535,13 @@ export class GameEngine {
     if (this.world.forestPactMadeThisRun) {
       updates.forestPactMade = true;
     }
+    return updates;
+  }
+
+  public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
+    if (this.world.runEnded) return;
+    const prof = getProfessionById(this.player.professionId);
+    const updates = this.buildLegacyUpdatesFromRun();
 
     this.legacy = recordRunIntoLegacy(
       this.legacy,
@@ -4380,7 +4555,8 @@ export class GameEngine {
         publicMemory: this.getPublicMemoryForRun(reason, updates.officialChronicle),
         peakSkillLevel: this.player.level,
       },
-      updates
+      updates,
+      { countsAsCompleted: true }
     );
     this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
 
@@ -4388,12 +4564,10 @@ export class GameEngine {
   }
 
   private commitFallenLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
+    if (this.world.runEnded) return;
     const prof = getProfessionById(this.player.professionId);
-    const updates: Partial<LegacyData> = {
-      foodReserves: this.world.foodReserves,
-      villageMorale: Math.max(20, this.world.villageMorale - 15),
-      secretsUnlocked: this.world.secretsFound,
-    };
+    const updates = this.buildLegacyUpdatesFromRun();
+    updates.villageMorale = Math.max(0, this.world.villageMorale - 15);
     if (this.player.professionId === 'hero' && this.world.day < 365) {
       updates.heroFellEarly = true;
     }
@@ -4410,11 +4584,52 @@ export class GameEngine {
         publicMemory: this.getPublicMemoryForRun(reason),
         peakSkillLevel: this.player.level,
       },
-      updates
+      updates,
+      { countsAsCompleted: false }
     );
     this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
 
     this.finishRun(endingType, reason);
+  }
+
+  /**
+   * The Noble envoy-bribe ending. Uses the same legacy recording pathway as every
+   * other ending, persists the pact flag, and cannot be recorded twice.
+   */
+  public payDemonTribute(): { ok: boolean; message: string } {
+    if (this.world.runEnded) {
+      return { ok: false, message: 'This life has already ended.' };
+    }
+    if (this.player.gold < 500) {
+      return { ok: false, message: 'The envoy demands 500 gold for the cold sanctuary pact.' };
+    }
+    this.player.gold -= 500;
+    const prof = getProfessionById(this.player.professionId);
+    const reason =
+      'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.';
+    const updates = this.buildLegacyUpdatesFromRun();
+    updates.nobleBribedDemon = true;
+    updates.villageMorale = Math.max(0, this.world.villageMorale - 10);
+
+    this.legacy = recordRunIntoLegacy(
+      this.legacy,
+      {
+        professionId: this.player.professionId,
+        characterName: this.player.appearance.name,
+        completedDay: this.world.day,
+        endingTitle: `${prof.name} Pact`,
+        summary: reason,
+        historicalTruth: reason,
+        publicMemory: this.getPublicMemoryForRun(reason),
+        peakSkillLevel: this.player.level,
+      },
+      updates,
+      { countsAsCompleted: false }
+    );
+    this.legacyBonuses = computeAggregateLegacyBonuses(this.legacy);
+    this.pushToast('Pact signed: the Demon Envoy spares the walls, for now.', 'warn');
+    this.finishRun('PACT', reason);
+    return { ok: true, message: 'The pact is sealed.' };
   }
 
   public finishRun(endingType: WorldRuntimeState['endingType'], reason: string) {

@@ -1,10 +1,17 @@
-import { BestiaryRecord, LegacyData, LegacyProfessionRecord, ProfessionId } from '../types';
+import {
+  BestiaryRecord,
+  LegacyData,
+  LegacyProfessionRecord,
+  NPCChronicleEntry,
+  ProfessionId,
+} from '../types';
 
 const LEGACY_KEY = 'walls_of_hope_legacy_v1';
 
 export function getDefaultLegacy(): LegacyData {
   return {
     runsCompleted: 0,
+    fallenRuns: 0,
     completedProfessions: [],
     completedJobClimaxes: [],
     highestProfessionLevels: {},
@@ -28,6 +35,15 @@ export function getDefaultLegacy(): LegacyData {
     abyssSealed: false,
     soldierTrainedRecruits: false,
     demonKingDefeated: false,
+    npcChronicle: {},
+    peakFoodReserves: 0,
+    peakArmyReadiness: 0,
+    peakVillageMorale: 0,
+    discoveredSpells: [],
+    cookTraditions: [],
+    tailorMantles: 0,
+    merchantCapital: 0,
+    merchantContacts: 0,
   };
 }
 
@@ -45,6 +61,16 @@ export function loadLegacy(): LegacyData {
       completedJobClimaxes: parsed.completedJobClimaxes || [],
       highestProfessionLevels: parsed.highestProfessionLevels || {},
       bestiary: parsed.bestiary || {},
+      npcChronicle: parsed.npcChronicle || {},
+      discoveredSpells: parsed.discoveredSpells || [],
+      cookTraditions: parsed.cookTraditions || [],
+      merchantCapital: parsed.merchantCapital || 0,
+      merchantContacts: parsed.merchantContacts || 0,
+      tailorMantles: parsed.tailorMantles || 0,
+      peakFoodReserves: parsed.peakFoodReserves || 0,
+      peakArmyReadiness: parsed.peakArmyReadiness || 0,
+      peakVillageMorale: parsed.peakVillageMorale || 0,
+      fallenRuns: parsed.fallenRuns || 0,
     };
   } catch {
     return getDefaultLegacy();
@@ -95,13 +121,20 @@ export function resetLegacy(): LegacyData {
   return clean;
 }
 
+export interface RunRecordingOptions {
+  /** A fallen or pacted life is recorded, but does not count as a completed profession arc. */
+  countsAsCompleted?: boolean;
+}
+
 export function recordRunIntoLegacy(
   current: LegacyData,
   record: LegacyProfessionRecord,
-  updates: Partial<LegacyData>
+  updates: Partial<LegacyData>,
+  options: RunRecordingOptions = {}
 ): LegacyData {
+  const countsAsCompleted = options.countsAsCompleted ?? true;
   const completedSet = new Set<ProfessionId>(current.completedProfessions);
-  completedSet.add(record.professionId);
+  if (countsAsCompleted) completedSet.add(record.professionId);
 
   const mergedSecrets = Array.from(
     new Set([...current.secretsUnlocked, ...(updates.secretsUnlocked || [])])
@@ -149,6 +182,7 @@ export function recordRunIntoLegacy(
       },
     ].slice(-128),
     runsCompleted: current.runsCompleted + 1,
+    fallenRuns: countsAsCompleted ? current.fallenRuns : current.fallenRuns + 1,
     completedProfessions: Array.from(completedSet),
     completedJobClimaxes: completedClimaxes,
     highestProfessionLevels: mergedLevels,
@@ -194,7 +228,37 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
   }
 
   if (legacy.heroFellEarly) {
-    notes.push('Tragic Echo: A prior Hero fell before Day 365—Cultivator Awakening path is resonant.');
+    notes.push('Tragic Echo: A prior Hero fell before Day 365—the town begins less prepared, and the Cultivator Awakening path is resonant.');
+  }
+
+  if (legacy.nobleBribedDemon) {
+    notes.push('Pact Shame: A Noble bought the envoy’s sanctuary—public trust and garrison strength begin lower, but the gate is quieter.');
+  }
+
+  if ((legacy.discoveredSpells || []).length > 0) {
+    notes.push(
+      `Mage Legacy: ${legacy.discoveredSpells.join(', ')} are remembered, widening every future Hero's focus.`
+    );
+  }
+
+  if ((legacy.cookTraditions || []).length > 0) {
+    notes.push(`Cook Legacy: ${legacy.cookTraditions.join(', ')} traditions feed the village from the first morning.`);
+  }
+
+  if (legacy.tailorMantles > 0) {
+    notes.push(`Tailor Legacy: ${legacy.tailorMantles} signature mantle${legacy.tailorMantles === 1 ? '' : 's'} clothe future Heroes.`);
+  }
+
+  if (legacy.merchantCapital > 0) {
+    notes.push(`Merchant Legacy: ${legacy.merchantCapital}g of house capital backs the next life's purse.`);
+  }
+
+  const npcFates = Object.entries(legacy.npcChronicle || {});
+  if (npcFates.length > 0) {
+    const dead = npcFates.filter(([, e]) => e.status === 'dead').length;
+    notes.push(
+      `Human Legacy: ${npcFates.length} villagers remember past lives${dead > 0 ? ` (${dead} gone forever)` : ''}.`
+    );
   }
 
   if (legacy.plagueCured) {
@@ -214,7 +278,7 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
   }
 
   if (legacy.demonKingDefeated) {
-    notes.push('Victory Echo: A prior Hero shattered the Demon King’s vanguard.');
+    notes.push('Victory Echo: A prior Hero shattered Malakor—the new life begins with lower demon threat and a steadier garrison.');
   }
 
   const climaxCount = (legacy.completedJobClimaxes || []).length;
