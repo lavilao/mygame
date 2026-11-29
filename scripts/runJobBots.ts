@@ -8,6 +8,9 @@ for (const w of suite.worldChecks) {
   console.log(`[${w.passed ? 'PASS' : 'FAIL'}] ${w.name} — ${w.details}`);
 }
 console.log(`[${suite.legacyCheck.passed ? 'PASS' : 'FAIL'}] ${suite.legacyCheck.name} — ${suite.legacyCheck.details}`);
+for (const c of suite.legacyContinuity) {
+  console.log(`[${c.passed ? 'PASS' : 'FAIL'}] ${c.name} — ${c.details}`);
+}
 
 console.log('\n--- Job Bot Simulation Reports (All 16 Professions) ---');
 for (const r of suite.jobReports) {

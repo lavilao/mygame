@@ -38,6 +38,7 @@ export interface FullAuditBotSuiteResult {
   worldChecks: BotAssertionResult[];
   jobReports: JobBotReport[];
   legacyCheck: BotAssertionResult;
+  legacyContinuity: BotAssertionResult[];
   totalDurationMs: number;
 }
 
@@ -486,14 +487,21 @@ function runSingleJobBot(profId: ProfessionId): JobBotReport {
       driver.actions.push('signatureSkill');
       driver.travelToZone('plaza');
       driver.walkToPoint(15, 10, 6, 1.5);
-      // Also test summoning Malakor at Demon Gate briefly to ensure boss spawns & records Bestiary
+      // The Frontier Gate must stay sealed before the final act (Day 271+).
       driver.travelToZone('forest');
       driver.walkToPoint(32.2, 12, 14, 0.55);
+      e.performPrimaryAction();
+      if (e.enemies.some((x) => x.kind === 'demon_king')) {
+        failures.push('Malakor spawned before the Crimson Eclipse (early Demon Gate access)');
+      }
+      // In Phase 4 the same interaction must release and record the Demon King.
+      e.world.day = 271;
+      e.world.phase = 4;
       e.performPrimaryAction();
       const malakor = e.enemies.find((x) => x.kind === 'demon_king');
       if (!malakor) {
         failures.push(
-          `Malakor failed to spawn at Demon Frontier Gate (zone=${e.player.zone}, x=${e.player.x.toFixed(2)}, y=${e.player.y.toFixed(2)}, hp=${e.player.hp}, ended=${e.world.runEnded})`
+          `Malakor failed to spawn at Demon Frontier Gate in Phase 4 (zone=${e.player.zone}, x=${e.player.x.toFixed(2)}, y=${e.player.y.toFixed(2)}, hp=${e.player.hp}, ended=${e.world.runEnded})`
         );
       } else {
         if ((malakor.bossPhase || 0) < 1) failures.push('Malakor missing bossPhase telemetry');
@@ -811,22 +819,222 @@ function runLegacyCrossRunTest(): BotAssertionResult {
   };
 }
 
+/**
+ * Multi-life checks for the P0 legacy continuity rules: human fates, negative
+ * outcomes, pact/defeat pathways, knowledge/craft/economy legacies and the
+ * final-act Demon Gate window.
+ */
+function runLegacyContinuityChecks(): BotAssertionResult[] {
+  const results: BotAssertionResult[] = [];
+  const makeEngine = () => {
+    installMemoryStorageIfMissing();
+    return new GameEngine({
+      onHudUpdate: () => {},
+      onOpenPanel: () => {},
+      onRunEnded: () => {},
+    });
+  };
+  const appearance = (name: string) => ({
+    name,
+    skinColor: '#f1c27d',
+    hairColor: '#1e293b',
+    hairStyle: 'short' as const,
+    cloakColor: '#0ea5e9',
+  });
+
+  // 1. NPC fates and relationships survive the next life.
+  resetLegacy();
+  let engine = makeEngine();
+  engine.startNewRun('hero', appearance('FateKeeper'));
+  const bob = engine.npcs.find((n) => n.id === 'bob')!;
+  bob.status = 'dead';
+  bob.trust = 77;
+  bob.testimonyCollected = true;
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Saved the town, but Bob never returned.');
+  engine = makeEngine();
+  engine.startNewRun('farmer', appearance('HeirFarmer'));
+  const bobNext = engine.npcs.find((n) => n.id === 'bob')!;
+  const npcPassed =
+    bobNext.status === 'dead' && bobNext.trust === 77 && bobNext.testimonyCollected;
+  results.push({
+    name: 'NPC Continuity',
+    passed: npcPassed,
+    details: npcPassed
+      ? 'Bob stayed dead with trust 77 and his recorded testimony after the profession change.'
+      : `NPC state reset (status=${bobNext.status}, trust=${bobNext.trust}, testimony=${bobNext.testimonyCollected})`,
+  });
+
+  // 2. Negative world outcomes carry forward; best-ever peaks stay separate.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('BoomYears'));
+  engine.world.foodReserves = 90;
+  engine.world.armySupplies = 80;
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Granaries and garrison overflowed.');
+  engine = makeEngine();
+  engine.startNewRun('farmer', appearance('LeanYears'));
+  engine.world.foodReserves = 0;
+  engine.world.armySupplies = 4;
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Survived, but the granaries and garrison were stripped.');
+  engine = makeEngine();
+  engine.startNewRun('cook', appearance('Aftermath'));
+  const negativePassed =
+    engine.world.foodReserves === 0 &&
+    engine.world.armySupplies < 20 &&
+    (engine.legacy.peakFoodReserves || 0) === 90 &&
+    (engine.legacy.peakArmyReadiness || 0) === 80;
+  results.push({
+    name: 'Negative Legacy Outcomes',
+    passed: negativePassed,
+    details: negativePassed
+      ? 'A stripped run left 0 food and low readiness while best-ever 90/80 stayed on record.'
+      : `Carried food=${engine.world.foodReserves}, army=${engine.world.armySupplies}, peaks=${engine.legacy.peakFoodReserves}/${engine.legacy.peakArmyReadiness}`,
+  });
+
+  // 3. Noble envoy pact records once, persists, and is not a completed arc.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('noble', appearance('Pactmaker'));
+  engine.player.gold = 600;
+  const firstPact = engine.payDemonTribute();
+  const secondPact = engine.payDemonTribute();
+  const pactPassed =
+    firstPact.ok &&
+    !secondPact.ok &&
+    engine.world.runEnded &&
+    engine.world.endingType === 'PACT' &&
+    engine.legacy.nobleBribedDemon &&
+    engine.legacy.runsCompleted === 1 &&
+    engine.legacy.fallenRuns === 1 &&
+    !engine.legacy.completedProfessions.includes('noble') &&
+    engine.legacy.records.length === 1;
+  results.push({
+    name: 'Noble Pact Persistence',
+    passed: pactPassed,
+    details: pactPassed
+      ? 'Pact registered exactly once with the flag saved and the run not counted as a completed arc.'
+      : `pact ok=${firstPact.ok}, repeat=${secondPact.ok}, runs=${engine.legacy.runsCompleted}, records=${engine.legacy.records.length}, completed=${engine.legacy.completedProfessions.join(',')}`,
+  });
+
+  // 4. Mage knowledge reaches a later Hero.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('mage', appearance('Spellwright'));
+  engine.player.discoveredSpells.push('Chrono Seal');
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Left a grimoire of sealed hours behind.');
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('HeirOfHours'));
+  const heroBaseFocus = PROFESSIONS.find((p) => p.id === 'hero')!.baseStats.maxFocus;
+  const magePassed =
+    engine.player.discoveredSpells.includes('Chrono Seal') &&
+    engine.player.maxFocus >= heroBaseFocus + 6;
+  results.push({
+    name: 'Mage Spell Legacy',
+    passed: magePassed,
+    details: magePassed
+      ? `Hero inherited Chrono Seal and +${engine.player.maxFocus - heroBaseFocus} Focus.`
+      : `Spells=${engine.player.discoveredSpells.join(',')}, focus=${engine.player.maxFocus}`,
+  });
+
+  // 5. Cook traditions, Tailor mantle and Merchant capital reach later lives.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('cook', appearance('Feastkeeper'));
+  engine.recordCookedDish('war_feast');
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Instituted the War Banquet tradition.');
+  engine = makeEngine();
+  engine.startNewRun('tailor', appearance('Mantleweaver'));
+  engine.recordTailorMantle();
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Wove an Unbroken Mantle.');
+  engine = makeEngine();
+  engine.startNewRun('merchant', appearance('Coinwright'));
+  engine.player.gold = 400;
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Left the house a fortune.');
+  const capital = engine.legacy.merchantCapital;
+  engine = makeEngine();
+  engine.startNewRun('soldier', appearance('FedSoldier'));
+  const inheritedFeast = engine.getItemCount('war_feast') > 0;
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('MantledHero'));
+  const inheritedMantle =
+    engine.getItemCount('unbroken_mantle') > 0 &&
+    engine.player.equippedOutfitId === 'unbroken_mantle';
+  const craftPassed = inheritedFeast && inheritedMantle && capital === 200;
+  results.push({
+    name: 'Craft & Economy Legacies',
+    passed: craftPassed,
+    details: craftPassed
+      ? 'War Feast reached the Soldier, the Mantle clothed the Hero, and 200g capital was inherited.'
+      : `feast=${inheritedFeast}, mantle=${inheritedMantle}, capital=${capital}`,
+  });
+
+  // 6. Defeat records its legacy without counting as a completed profession arc.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('FallenOne'));
+  engine.world.day = 120;
+  engine.world.phase = 2;
+  engine.world.foodReserves = 5;
+  engine.world.armySupplies = 9;
+  engine.endRunInDefeat('Fell holding the eastern wall.');
+  const defeatPassed =
+    engine.legacy.fallenRuns === 1 &&
+    !engine.legacy.completedProfessions.includes('hero') &&
+    engine.legacy.foodReserves === 5 &&
+    engine.legacy.armyReadiness === 9 &&
+    engine.legacy.heroFellEarly;
+  results.push({
+    name: 'Defeat Legacy',
+    passed: defeatPassed,
+    details: defeatPassed
+      ? 'Defeat carried food/readiness, set the tragic echo, and stayed out of completed professions.'
+      : `fallen=${engine.legacy.fallenRuns}, completed=${engine.legacy.completedProfessions.join(',')}, food=${engine.legacy.foodReserves}`,
+  });
+
+  // 7. The Demon Gate only opens in the final act.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('Gatewatcher'));
+  const sealedEarly = !engine.canConfrontDemonGate().allowed;
+  engine.confrontDemonGate();
+  const noEarlyBoss = !engine.enemies.some((e) => e.kind === 'demon_king');
+  engine.world.day = 271;
+  engine.world.phase = 4;
+  const openLate = engine.canConfrontDemonGate().allowed;
+  engine.confrontDemonGate();
+  const lateBoss = engine.enemies.some((e) => e.kind === 'demon_king');
+  const gatePassed = sealedEarly && noEarlyBoss && openLate && lateBoss;
+  results.push({
+    name: 'Demon Gate Gating',
+    passed: gatePassed,
+    details: gatePassed
+      ? 'Gate stayed sealed before Day 271 and released Malakor in Phase 4.'
+      : `sealedEarly=${sealedEarly}, earlyBoss=${!noEarlyBoss}, openLate=${openLate}, lateBoss=${lateBoss}`,
+  });
+
+  resetLegacy();
+  return results;
+}
+
 export function runAllJobBots(): FullAuditBotSuiteResult {
   const start = Date.now();
   const worldChecks = runWorldAndScheduleAssertions();
   const jobReports = PROFESSIONS.map((p) => runSingleJobBot(p.id));
   const legacyCheck = runLegacyCrossRunTest();
+  const legacyContinuity = runLegacyContinuityChecks();
 
   const passed =
     worldChecks.every((w) => w.passed) &&
     jobReports.every((r) => r.passed) &&
-    legacyCheck.passed;
+    legacyCheck.passed &&
+    legacyContinuity.every((r) => r.passed);
 
   return {
     passed,
     worldChecks,
     jobReports,
     legacyCheck,
+    legacyContinuity,
     totalDurationMs: Date.now() - start,
   };
 }

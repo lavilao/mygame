@@ -148,7 +148,7 @@ export const PROFESSIONS: ProfessionDef[] = [
       'Act II (Days 91-270): Navigate shortages when war doubles weapon and grain prices.',
       'Act III (Days 271-365): Amass 1,000+ Gold to fund the army or buy a desperate truce.'
     ],
-    legacyEffectDesc: 'Your accumulated treasury stabilizes prices or unlocks the Bribe ending.',
+    legacyEffectDesc: 'Half your treasury becomes inherited house capital, and trade contacts lower future wholesale prices.',
     baseStats: { maxHp: 75, maxStamina: 100, maxFocus: 50, focusLabel: 'Credit', str: 8, int: 15, mastery: 18 },
   },
   {
@@ -373,7 +373,7 @@ export const PROFESSIONS: ProfessionDef[] = [
       'Act II (Days 91-270): Make hard triage calls on food levies and border garrisons.',
       'Act III (Days 271-365): Hold the walls—or accept the Demon Envoy’s pact.'
     ],
-    legacyEffectDesc: 'Your decrees determine starting Army Readiness and whether the town enters Phase 4 intact.',
+    legacyEffectDesc: 'Your decrees determine starting Army Readiness; the envoy bribe buys a cold sanctuary at the cost of public trust.',
     baseStats: { maxHp: 75, maxStamina: 90, maxFocus: 80, focusLabel: 'Authority', str: 8, int: 15, mastery: 18 },
   },
   {

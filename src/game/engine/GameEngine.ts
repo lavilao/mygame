@@ -228,6 +228,13 @@ export class GameEngine {
     if (this.legacy.cultivatorAwakened && professionId === 'hero') {
       inventory.push({ id: 'plague_panacea', qty: 1 });
     }
+    // Fisher legacy: the Sleepless Leviathan-Fry is stocked for future anglers and alchemists.
+    if (
+      this.legacy.fishRelicFound &&
+      (professionId === 'fisher' || professionId === 'alchemist')
+    ) {
+      inventory.push({ id: 'sleepless_fish', qty: 1 });
+    }
 
     // Knowledge legacy: spells discovered by past Mages are remembered.
     const legacySpells = this.legacy.discoveredSpells || [];
@@ -1962,7 +1969,38 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private confrontDemonGate() {
+  /**
+   * The Frontier Gate is the final-act confrontation. It opens with the Crimson
+   * Eclipse (Phase 4, Day 271+); approaching earlier explains why it stays sealed.
+   * Deliberately defeating Malakor in Phase 4 is an alternate early ending.
+   */
+  public canConfrontDemonGate(): { allowed: boolean; reason: string } {
+    if (this.world.runEnded) {
+      return { allowed: false, reason: 'This life has already ended.' };
+    }
+    if (this.world.phase < 4) {
+      return {
+        allowed: false,
+        reason:
+          'The Frontier Gate is sealed until the Crimson Eclipse (Day 271+). Malakor answers only the final call.',
+      };
+    }
+    return { allowed: true, reason: 'The Gate yawns open. Malakor awaits within.' };
+  }
+
+  /** Public defeat pathway so UI and tests share the single defeat legacy rule. */
+  public endRunInDefeat(reason: string) {
+    this.commitFallenLegacy('FALLEN', reason);
+  }
+
+  public confrontDemonGate() {
+    if (this.world.runEnded) return;
+    const availability = this.canConfrontDemonGate();
+    if (!availability.allowed) {
+      this.pushToast(availability.reason, 'warn');
+      this.emitHud();
+      return;
+    }
     const existingBoss = this.enemies.find((e) => e.zone === 'forest' && e.kind === 'demon_king' && e.hp > 0);
     if (!existingBoss) {
       const synergyCount = (this.legacy.completedJobClimaxes || []).length;
@@ -2595,7 +2633,9 @@ export class GameEngine {
     const base = this.world.marketMultiplier;
     const isMarketDay = this.getCurrentTownEvent().type === 'market_day';
     const hasLedgerBuff = this.player?.activeBuff?.name === 'Golden Ledger';
-    const buyMult = isMarketDay ? Number((base * 0.85).toFixed(2)) : base;
+    // Merchant legacy: inherited trade contacts lower wholesale prices.
+    const contactDiscount = 1 - Math.min(0.08, (this.legacy.merchantContacts || 0) * 0.02);
+    const buyMult = (isMarketDay ? Number((base * 0.85).toFixed(2)) : base) * contactDiscount;
     let sellMult = isMarketDay ? base * 1.35 : base;
     if (hasLedgerBuff) sellMult *= 1.25;
     return {

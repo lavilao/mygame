@@ -871,6 +871,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       else engine.removeItem('carrot', 1);
       engine.removeItem('wild_herb', 1);
       engine.addItem('hearth_stew', 1);
+      engine.recordCookedDish('hearth_stew');
       engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 3);
       engine.grantSkillXp('cooking', 16);
       soundEngine.playSplash();
@@ -879,6 +880,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       engine.removeItem('potato', 1);
       engine.removeItem('carrot', 1);
       engine.addItem('hearth_stew', 2);
+      engine.recordCookedDish('hearth_stew');
       engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
       engine.grantSkillXp('cooking', 22);
       soundEngine.playSplash();
@@ -887,6 +889,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       engine.removeItem('wheat', 2);
       engine.removeItem('river_fish', 1);
       engine.addItem('war_feast', 1);
+      engine.recordCookedDish('war_feast');
       engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
       engine.grantSkillXp('cooking', 28);
       soundEngine.playLevelUp();
@@ -895,6 +898,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
       engine.removeItem('demon_ichor', 1);
       engine.removeItem('wild_herb', 1);
       engine.addItem('demon_delicacy', 1);
+      engine.recordCookedDish('demon_delicacy');
       engine.grantSkillXp('cooking', 34);
       soundEngine.playSpell();
     }
@@ -981,6 +985,7 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
       engine.removeItem('spirit_wood', 1);
       engine.addItem('unbroken_mantle', 1);
       engine.equipItem('unbroken_mantle');
+      engine.recordTailorMantle();
       engine.grantSkillXp('tailoring', 45);
     }
     onRefresh();
@@ -1131,11 +1136,9 @@ const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ en
 
   const issueDecree = (kind: 'tax' | 'relief' | 'conscript' | 'bribe') => {
     if (kind === 'bribe') {
-      if (engine.player.gold >= 500) {
-        engine.player.gold -= 500;
-        engine.legacy.nobleBribedDemon = true;
-        engine.finishRun('PACT', 'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.');
-      }
+      const result = engine.payDemonTribute();
+      if (!result.ok) engine.pushToast(result.message, 'warn');
+      onRefresh();
       return;
     }
 
