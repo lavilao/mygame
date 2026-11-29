@@ -79,13 +79,14 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
             {isFallen ? 'Tragedy Recorded' : 'Chronicle Preserved'} · Day {world.day} of 365
           </div>
           <h2 className="font-display text-2xl font-bold text-white mt-1">
-            {world.endingType === 'VICTORY_SLAYER'
-              ? 'The Demon King Shattered'
-              : world.endingType === 'PACT'
-                ? 'The Cold Truce'
-                : world.endingType === 'FALLEN'
-                  ? 'A Voice Silenced'
-                  : 'Walls of Hope Endures'}
+            {world.endingTitle ||
+              (world.endingType === 'VICTORY_SLAYER'
+                ? 'The Demon King Shattered'
+                : world.endingType === 'PACT'
+                  ? 'The Cold Truce'
+                  : world.endingType === 'FALLEN'
+                    ? 'A Voice Silenced'
+                    : 'Walls of Hope Endures')}
           </h2>
           <p className="text-sm text-slate-300 mt-2 leading-relaxed">{world.endingReason}</p>
         </div>

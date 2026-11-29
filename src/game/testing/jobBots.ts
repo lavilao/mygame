@@ -2,6 +2,8 @@ import { BESTIARY_DEFS } from '../data/bestiary';
 import { getItem } from '../data/itemsAndRecipes';
 import { evaluateJobClimax, JOB_CLIMAXES } from '../data/jobClimaxes';
 import { computeAggregateLegacyBonuses } from '../data/legacyPerks';
+import { getSpecializationXpMultiplier, PROFESSION_IDENTITIES } from '../data/professionIdentity';
+import { evaluateProfessionEnding, PROFESSION_ENDINGS } from '../data/professionEndings';
 import { WORLD_MAPS } from '../data/maps';
 import { NPCS, resolveNPCScheduleEntry } from '../data/npcs';
 import { PROFESSIONS } from '../data/professions';
@@ -39,6 +41,7 @@ export interface FullAuditBotSuiteResult {
   jobReports: JobBotReport[];
   legacyCheck: BotAssertionResult;
   legacyContinuity: BotAssertionResult[];
+  professionChecks: BotAssertionResult[];
   totalDurationMs: number;
 }
 
@@ -1016,18 +1019,234 @@ function runLegacyContinuityChecks(): BotAssertionResult[] {
   return results;
 }
 
+/**
+ * #15 / #11 checks: every profession must have a distinct loop, a specialist
+ * efficiency rule, and its own reachable victory and defeat ending.
+ */
+function runProfessionIdentityAndEndingChecks(): BotAssertionResult[] {
+  const results: BotAssertionResult[] = [];
+  const makeEngine = () => {
+    installMemoryStorageIfMissing();
+    return new GameEngine({
+      onHudUpdate: () => {},
+      onOpenPanel: () => {},
+      onRunEnded: () => {},
+    });
+  };
+  const appearance = (name: string) => ({
+    name,
+    skinColor: '#f1c27d',
+    hairColor: '#1e293b',
+    hairStyle: 'short' as const,
+    cloakColor: '#0ea5e9',
+  });
+
+  // 1. Identity table is complete and every loop/signature decision is distinct.
+  const identities = PROFESSIONS.map((p) => PROFESSION_IDENTITIES[p.id]);
+  const loops = new Set(identities.map((i) => i.coreLoop));
+  const decisions = new Set(identities.map((i) => i.signatureDecision));
+  const identityComplete =
+    identities.every((i) => Boolean(i.coreLoop && i.signatureDecision && i.signatureEdge)) &&
+    loops.size === PROFESSIONS.length &&
+    decisions.size === PROFESSIONS.length;
+  results.push({
+    name: 'Profession Identity Table',
+    passed: identityComplete,
+    details: identityComplete
+      ? `${identities.length} professions each own a unique core loop, signature decision and implemented edge.`
+      : `loops=${loops.size}, decisions=${decisions.size}, entries=${identities.length}`,
+  });
+
+  // 2. Specialization: own trade trains faster than cross-training, per profession.
+  const specialists: string[] = [];
+  for (const p of PROFESSIONS) {
+    resetLegacy();
+    const e = makeEngine();
+    e.startNewRun(p.id, appearance(`Specialist-${p.id}`));
+    const primary = p.primarySkill;
+    const other = primary === 'fishing' ? 'mining' : 'fishing';
+    e.grantSkillXp(primary, 8);
+    e.grantSkillXp(other, 8);
+    const primaryXp = e.player.skills[primary].xp;
+    const otherXp = e.player.skills[other].xp;
+    const multiplierOk = getSpecializationXpMultiplier(p.id, primary) === 1.5;
+    if (!(primaryXp > otherXp && multiplierOk)) {
+      specialists.push(`${p.id}: primary ${primaryXp} vs other ${otherXp}`);
+    }
+  }
+  results.push({
+    name: 'Specialist Efficiency',
+    passed: specialists.length === 0,
+    details:
+      specialists.length === 0
+        ? 'All 16 professions earn more XP in their own trade than in cross-training.'
+        : `Specialization failed for ${specialists.join('; ')}`,
+  });
+
+  // 3. Ending table: 16 distinct victory and defeat titles.
+  const victoryTitles = new Set(PROFESSIONS.map((p) => PROFESSION_ENDINGS[p.id].victoryTitle));
+  const defeatTitles = new Set(PROFESSIONS.map((p) => PROFESSION_ENDINGS[p.id].defeatTitle));
+  const endingsComplete =
+    victoryTitles.size === PROFESSIONS.length &&
+    defeatTitles.size === PROFESSIONS.length &&
+    PROFESSIONS.every((p) => PROFESSION_ENDINGS[p.id].victoryTitle !== PROFESSION_ENDINGS[p.id].defeatTitle);
+  results.push({
+    name: 'Profession Ending Table',
+    passed: endingsComplete,
+    details: endingsComplete
+      ? 'All 16 professions have unique victory and defeat resolutions.'
+      : `victoryTitles=${victoryTitles.size}, defeatTitles=${defeatTitles.size}`,
+  });
+
+  // 4. Every ending condition is satisfiable by real run state, and false when nothing was done.
+  resetLegacy();
+  const achieved = makeEngine();
+  achieved.startNewRun('hero', appearance('AllAchievements'));
+  for (const skill of Object.keys(achieved.player.skills) as (keyof typeof achieved.player.skills)[]) {
+    achieved.player.skills[skill].level = 10;
+  }
+  achieved.player.discoveredSpells = ['Fire Spark', 'Thunderbolt Arc', 'Bastion Heal', 'Chrono Seal'];
+  achieved.player.qiStage = 8;
+  achieved.player.gold = 900;
+  achieved.player.trauma = 10;
+  achieved.player.inventory.push(
+    { id: 'demon_slayer', qty: 1 },
+    { id: 'unbroken_mantle', qty: 1 },
+    { id: 'war_feast', qty: 1 },
+    { id: 'sleepless_fish', qty: 1 },
+    { id: 'spirit_wood', qty: 3 }
+  );
+  achieved.world.foodReserves = 100;
+  achieved.world.armySupplies = 90;
+  achieved.world.villageMorale = 90;
+  achieved.world.demonsSlainThisRun = 20;
+  achieved.world.demonKingDefeated = true;
+  achieved.world.secretsFound = ['a', 'b', 'c', 'd'];
+  achieved.world.plagueCuredThisRun = true;
+  achieved.world.patientsHealed = 3;
+  achieved.world.cookedDishes = ['war_feast'];
+  achieved.world.mantleWovenThisRun = true;
+  achieved.world.fishRelicFoundThisRun = true;
+  achieved.world.forestPactMadeThisRun = true;
+  achieved.world.chronicleWritten = 'raw_truth';
+  achieved.world.testimoniesCollected = ['one', 'two', 'three'];
+  achieved.world.decreesResolved = 4;
+  achieved.world.demonThreat = 10;
+  achieved.legacy.abyssSealed = true;
+  achieved.legacy.forgedWeaponId = 'ultima_esperanza';
+  achieved.legacy.cookTraditions = ['war_feast'];
+  achieved.legacy.tailorMantles = 1;
+  achieved.legacy.plagueCured = true;
+  achieved.legacy.fishRelicFound = true;
+  achieved.legacy.forestPactMade = true;
+  achieved.world.day = 365;
+  achieved.world.phase = 4;
+  const achievedCtx = {
+    player: achieved.player,
+    world: achieved.world,
+    legacy: achieved.legacy,
+    sickNpcCount: 0,
+  };
+
+  resetLegacy();
+  const untouched = makeEngine();
+  untouched.startNewRun('hero', appearance('NoAchievements'));
+  const untouchedCtx = {
+    player: untouched.player,
+    world: untouched.world,
+    legacy: untouched.legacy,
+    sickNpcCount: 0,
+  };
+
+  const unreachable = PROFESSIONS.filter((p) => !evaluateProfessionEnding(p.id, achievedCtx).victory).map(
+    (p) => p.id
+  );
+  const falsePositives = PROFESSIONS.filter((p) => evaluateProfessionEnding(p.id, untouchedCtx).victory).map(
+    (p) => p.id
+  );
+  results.push({
+    name: 'Ending Conditions Reachable',
+    passed: unreachable.length === 0 && falsePositives.length === 0,
+    details:
+      unreachable.length === 0 && falsePositives.length === 0
+        ? 'All 16 victory conditions trigger on real run state and stay closed on an untouched run.'
+        : `unreachable=[${unreachable.join(',')}], falsePositives=[${falsePositives.join(',')}]`,
+  });
+
+  // 5. The engine wiring selects the profession title for victory and defeat.
+  resetLegacy();
+  let engine = makeEngine();
+  engine.startNewRun('farmer', appearance('HarvestJudge'));
+  engine.world.foodReserves = 90;
+  engine.world.armySupplies = 80;
+  engine.player.skills.farming.level = 4;
+  engine.world.day = 365;
+  engine.world.phase = 4;
+  engine.resolveCampaignEnding();
+  const farmerVictory =
+    engine.world.endingType === 'VICTORY_SURVIVOR' &&
+    engine.world.endingTitle === PROFESSION_ENDINGS.farmer.victoryTitle &&
+    engine.legacy.records[0]?.endingTitle === PROFESSION_ENDINGS.farmer.victoryTitle &&
+    engine.legacy.completedProfessions.includes('farmer');
+
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('farmer', appearance('HungryJudge'));
+  engine.world.foodReserves = 10;
+  engine.world.armySupplies = 30;
+  engine.world.villageMorale = 40;
+  engine.player.skills.farming.level = 2;
+  engine.world.day = 365;
+  engine.world.phase = 4;
+  engine.resolveCampaignEnding();
+  const farmerDefeat =
+    engine.world.endingType === 'FALLEN' &&
+    engine.world.endingTitle === PROFESSION_ENDINGS.farmer.defeatTitle &&
+    engine.legacy.records[0]?.endingTitle === PROFESSION_ENDINGS.farmer.defeatTitle &&
+    !engine.legacy.completedProfessions.includes('farmer');
+
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('mage', appearance('RuneJudge'));
+  engine.player.discoveredSpells = ['Fire Spark', 'Thunderbolt Arc', 'Chrono Seal'];
+  engine.player.skills.arcana.level = 4;
+  engine.world.foodReserves = 70;
+  engine.world.armySupplies = 60;
+  engine.world.villageMorale = 70;
+  engine.world.day = 365;
+  engine.world.phase = 4;
+  engine.resolveCampaignEnding();
+  const mageVictory =
+    engine.world.endingType === 'VICTORY_SURVIVOR' &&
+    engine.legacy.records[0]?.endingTitle === PROFESSION_ENDINGS.mage.victoryTitle;
+
+  const wiringPassed = farmerVictory && farmerDefeat && mageVictory;
+  results.push({
+    name: 'Engine Ending Wiring',
+    passed: wiringPassed,
+    details: wiringPassed
+      ? 'Day 365 resolved farmers and mages to their own victory and defeat titles.'
+      : `farmerVictory=${farmerVictory}, farmerDefeat=${farmerDefeat}, mageVictory=${mageVictory}`,
+  });
+
+  resetLegacy();
+  return results;
+}
+
 export function runAllJobBots(): FullAuditBotSuiteResult {
   const start = Date.now();
   const worldChecks = runWorldAndScheduleAssertions();
   const jobReports = PROFESSIONS.map((p) => runSingleJobBot(p.id));
   const legacyCheck = runLegacyCrossRunTest();
   const legacyContinuity = runLegacyContinuityChecks();
+  const professionChecks = runProfessionIdentityAndEndingChecks();
 
   const passed =
     worldChecks.every((w) => w.passed) &&
     jobReports.every((r) => r.passed) &&
     legacyCheck.passed &&
-    legacyContinuity.every((r) => r.passed);
+    legacyContinuity.every((r) => r.passed) &&
+    professionChecks.every((r) => r.passed);
 
   return {
     passed,
@@ -1035,6 +1254,7 @@ export function runAllJobBots(): FullAuditBotSuiteResult {
     jobReports,
     legacyCheck,
     legacyContinuity,
+    professionChecks,
     totalDurationMs: Date.now() - start,
   };
 }

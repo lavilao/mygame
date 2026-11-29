@@ -14,6 +14,8 @@ import {
   resolveNPCScheduleEntry,
 } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
+import { evaluateProfessionEnding } from '../data/professionEndings';
+import { getSpecializationXpMultiplier } from '../data/professionIdentity';
 import {
   BestiaryDef,
   getBestiaryDef,
@@ -424,6 +426,7 @@ export class GameEngine {
       runEnded: false,
       endingType: null,
       endingReason: '',
+      endingTitle: '',
     };
 
     this.npcPathCache.clear();
@@ -511,6 +514,7 @@ export class GameEngine {
       if (typeof this.world.climaxCompletedThisRun !== 'boolean') this.world.climaxCompletedThisRun = false;
       if (typeof this.world.plagueActiveCount !== 'number') this.world.plagueActiveCount = 0;
       if (typeof this.world.eclipseFissuresSealed !== 'number') this.world.eclipseFissuresSealed = 0;
+      if (typeof this.world.endingTitle !== 'string') this.world.endingTitle = '';
       if (typeof this.player.cheatCooldownSec !== 'number') this.player.cheatCooldownSec = 0;
       if (typeof this.player.level !== 'number') {
         const primary = getProfessionById(this.player.professionId).primarySkill;
@@ -3179,19 +3183,36 @@ export class GameEngine {
     return true;
   }
 
-  private resolveDay365Climax() {
-    const synergyCount = (this.legacy.completedJobClimaxes || []).length;
-    const score =
-      this.world.armySupplies * 0.35 +
-      this.world.villageMorale * 0.3 +
-      this.world.foodReserves * 0.35 +
-      Math.min(20, synergyCount * 2.5);
+  private getEndingContext() {
+    return {
+      player: this.player,
+      world: this.world,
+      legacy: this.legacy,
+      sickNpcCount: this.npcs.filter((n) => n.status === 'sick').length,
+    };
+  }
 
-    if (this.world.demonKingDefeated || score >= 65) {
-      this.commitVictoryLegacy('VICTORY_SURVIVOR', 'Day 365 Dawn: Walls of Hope endured the Demon King’s tide thanks to your preparation!');
-    } else {
-      this.commitFallenLegacy('FALLEN', 'Day 365: Reserves fell short as the crimson eclipse broke over the walls.');
+  /** Public so the summary path and the bot audit resolve endings the same way. */
+  public resolveCampaignEnding() {
+    if (this.world.runEnded) return;
+    this.resolveDay365Climax();
+  }
+
+  private resolveDay365Climax() {
+    const ending = evaluateProfessionEnding(this.player.professionId, this.getEndingContext());
+    const townCollapsed =
+      this.world.foodReserves <= 0 ||
+      (this.world.armySupplies <= 0 && this.world.villageMorale <= 0);
+
+    if (this.world.demonKingDefeated) {
+      this.commitVictoryLegacy('VICTORY_SLAYER', ending.victorySummary);
+      return;
     }
+    if (ending.victory && !townCollapsed) {
+      this.commitVictoryLegacy('VICTORY_SURVIVOR', ending.victorySummary);
+      return;
+    }
+    this.commitFallenLegacy('FALLEN', ending.defeatSummary);
   }
 
   public getJobClimaxStatus(): EvaluatedJobClimax {
@@ -4580,8 +4601,9 @@ export class GameEngine {
 
   public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
     if (this.world.runEnded) return;
-    const prof = getProfessionById(this.player.professionId);
     const updates = this.buildLegacyUpdatesFromRun();
+    const ending = evaluateProfessionEnding(this.player.professionId, this.getEndingContext());
+    this.world.endingTitle = ending.victoryTitle;
 
     this.legacy = recordRunIntoLegacy(
       this.legacy,
@@ -4589,7 +4611,7 @@ export class GameEngine {
         professionId: this.player.professionId,
         characterName: this.player.appearance.name,
         completedDay: this.world.day,
-        endingTitle: `${prof.name} Chronicle Complete`,
+        endingTitle: ending.victoryTitle,
         summary: reason,
         historicalTruth: reason,
         publicMemory: this.getPublicMemoryForRun(reason, updates.officialChronicle),
@@ -4605,8 +4627,9 @@ export class GameEngine {
 
   private commitFallenLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
     if (this.world.runEnded) return;
-    const prof = getProfessionById(this.player.professionId);
     const updates = this.buildLegacyUpdatesFromRun();
+    const ending = evaluateProfessionEnding(this.player.professionId, this.getEndingContext());
+    this.world.endingTitle = ending.defeatTitle;
     updates.villageMorale = Math.max(0, this.world.villageMorale - 15);
     if (this.player.professionId === 'hero' && this.world.day < 365) {
       updates.heroFellEarly = true;
@@ -4618,7 +4641,7 @@ export class GameEngine {
         professionId: this.player.professionId,
         characterName: this.player.appearance.name,
         completedDay: this.world.day,
-        endingTitle: `${prof.name} Fallen`,
+        endingTitle: ending.defeatTitle,
         summary: reason,
         historicalTruth: reason,
         publicMemory: this.getPublicMemoryForRun(reason),
@@ -4644,9 +4667,9 @@ export class GameEngine {
       return { ok: false, message: 'The envoy demands 500 gold for the cold sanctuary pact.' };
     }
     this.player.gold -= 500;
-    const prof = getProfessionById(this.player.professionId);
     const reason =
       'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.';
+    this.world.endingTitle = 'The Cold Truce';
     const updates = this.buildLegacyUpdatesFromRun();
     updates.nobleBribedDemon = true;
     updates.villageMorale = Math.max(0, this.world.villageMorale - 10);
@@ -4657,7 +4680,7 @@ export class GameEngine {
         professionId: this.player.professionId,
         characterName: this.player.appearance.name,
         completedDay: this.world.day,
-        endingTitle: `${prof.name} Pact`,
+        endingTitle: 'The Cold Truce',
         summary: reason,
         historicalTruth: reason,
         publicMemory: this.getPublicMemoryForRun(reason),
@@ -4804,7 +4827,12 @@ export class GameEngine {
     const prevRank = getSkillRankInfo(prog.level).title;
     const gained = Math.max(
       1,
-      Math.round(amount * this.getComboBonuses().xpMult * this.legacyBonuses.bonusXpMult)
+      Math.round(
+        amount *
+          this.getComboBonuses().xpMult *
+          this.legacyBonuses.bonusXpMult *
+          getSpecializationXpMultiplier(this.player.professionId, skill)
+      )
     );
     prog.xp += gained;
     while (prog.xp >= prog.nextXp) {

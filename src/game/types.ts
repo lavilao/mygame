@@ -651,6 +651,8 @@ export interface WorldRuntimeState {
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
+  /** Profession-specific ending headline chosen when the life resolved. */
+  endingTitle?: string;
 }
 
 export interface NPCHudSummary {
