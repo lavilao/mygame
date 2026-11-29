@@ -4,6 +4,8 @@ import { evaluateJobClimax, JOB_CLIMAXES } from '../data/jobClimaxes';
 import { computeAggregateLegacyBonuses } from '../data/legacyPerks';
 import { getSpecializationXpMultiplier, PROFESSION_IDENTITIES } from '../data/professionIdentity';
 import { evaluateProfessionEnding, PROFESSION_ENDINGS } from '../data/professionEndings';
+import { evaluateProfessionActGoals, PROFESSION_ACT_GOALS } from '../data/professionActGoals';
+import { getNPCStoryArc, NPC_STORY_ARCS } from '../data/npcStoryArcs';
 import { WORLD_MAPS } from '../data/maps';
 import { NPCS, resolveNPCScheduleEntry } from '../data/npcs';
 import { PROFESSIONS } from '../data/professions';
@@ -42,6 +44,7 @@ export interface FullAuditBotSuiteResult {
   legacyCheck: BotAssertionResult;
   legacyContinuity: BotAssertionResult[];
   professionChecks: BotAssertionResult[];
+  campaignProgressionChecks: BotAssertionResult[];
   totalDurationMs: number;
 }
 
@@ -1233,6 +1236,138 @@ function runProfessionIdentityAndEndingChecks(): BotAssertionResult[] {
   return results;
 }
 
+function runCampaignProgressionChecks(): BotAssertionResult[] {
+  const results: BotAssertionResult[] = [];
+  const makeEngine = () => {
+    installMemoryStorageIfMissing();
+    return new GameEngine({
+      onHudUpdate: () => {},
+      onOpenPanel: () => {},
+      onRunEnded: () => {},
+    });
+  };
+  const appearance = (name: string) => ({
+    name,
+    skinColor: '#f1c27d',
+    hairColor: '#1e293b',
+    hairStyle: 'short' as const,
+    cloakColor: '#0ea5e9',
+  });
+
+  // 1. Act-goal table: 16 professions x 3 goals, distinct ids, false on untouched, all true on full state.
+  const allIds = PROFESSIONS.flatMap((p) => (PROFESSION_ACT_GOALS[p.id] || []).map((g) => g.id));
+  const distinct = new Set(allIds).size === allIds.length;
+  const countOk = PROFESSIONS.every((p) => (PROFESSION_ACT_GOALS[p.id] || []).length === 3);
+
+  resetLegacy();
+  const achieved = makeEngine();
+  achieved.startNewRun('hero', appearance('AllAchievements'));
+  for (const skill of Object.keys(achieved.player.skills) as (keyof typeof achieved.player.skills)[]) {
+    achieved.player.skills[skill].level = 10;
+  }
+  achieved.player.discoveredSpells = ['Fire Spark', 'Thunderbolt Arc', 'Bastion Heal', 'Chrono Seal'];
+  achieved.player.qiStage = 8;
+  achieved.player.gold = 900;
+  achieved.player.trauma = 10;
+  achieved.world.foodReserves = 100;
+  achieved.world.armySupplies = 90;
+  achieved.world.villageMorale = 90;
+  achieved.world.demonsSlainThisRun = 20;
+  achieved.world.demonKingDefeated = true;
+  achieved.world.secretsFound = ['a', 'b', 'c', 'd'];
+  achieved.world.plagueCuredThisRun = true;
+  achieved.world.patientsHealed = 3;
+  achieved.world.cookedDishes = ['war_feast'];
+  achieved.world.mantleWovenThisRun = true;
+  achieved.world.fishRelicFoundThisRun = true;
+  achieved.world.forestPactMadeThisRun = true;
+  achieved.world.chronicleWritten = 'raw_truth';
+  achieved.world.testimoniesCollected = ['one', 'two', 'three'];
+  achieved.world.decreesResolved = 4;
+  achieved.world.demonThreat = 10;
+  achieved.legacy.abyssSealed = true;
+  achieved.legacy.forgedWeaponId = 'ultima_esperanza';
+  achieved.world.day = 365;
+  achieved.world.phase = 4;
+  const achievedCtx = {
+    player: achieved.player,
+    world: achieved.world,
+    legacy: achieved.legacy,
+    sickNpcCount: 0,
+  };
+
+  resetLegacy();
+  const untouched = makeEngine();
+  untouched.startNewRun('hero', appearance('NoAchievements'));
+  const untouchedCtx = {
+    player: untouched.player,
+    world: untouched.world,
+    legacy: untouched.legacy,
+    sickNpcCount: 0,
+  };
+
+  const allAchieved = PROFESSIONS.every((p) => {
+    const { completed, total } = evaluateProfessionActGoals(p.id, achievedCtx);
+    return completed.length === total && total === 3;
+  });
+  const noneUntouched = PROFESSIONS.every((p) => {
+    const { completed } = evaluateProfessionActGoals(p.id, untouchedCtx);
+    return completed.length === 0;
+  });
+  results.push({
+    name: 'Act-Goal Progression Table',
+    passed: distinct && countOk && allAchieved && noneUntouched,
+    details:
+      distinct && countOk && allAchieved && noneUntouched
+        ? 'All 16 professions expose 3 distinct act goals that resolve on real run state and stay closed on an untouched run.'
+        : `distinct=${distinct}, countOk=${countOk}, allAchieved=${allAchieved}, noneUntouched=${noneUntouched}`,
+  });
+
+  // 2. NPC story arcs: every NPC has a multi-step arc.
+  const npcIds = Object.keys(NPC_STORY_ARCS);
+  const arcsMulti = npcIds.every((id) => (NPC_STORY_ARCS[id] || []).length >= 2);
+  results.push({
+    name: 'NPC Multi-Step Story Arcs',
+    passed: npcIds.length >= 24 && arcsMulti,
+    details: arcsMulti
+      ? `${npcIds.length} NPCs carry multi-step story arcs.`
+      : `npcs=${npcIds.length}, multi=${arcsMulti}`,
+  });
+
+  // 3. Engine wiring: syncActGoals + multi-step quest advancement.
+  resetLegacy();
+  let engine = makeEngine();
+  engine.startNewRun('hero', appearance('ActSync'));
+  engine.world.day = 271;
+  engine.world.phase = 4;
+  engine.player.skills.combat.level = 5;
+  engine.syncActGoals();
+  const syncOk = (engine.world.completedActGoals || []).length >= 1;
+
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('ArcAdvance'));
+  engine.addItem('coal', 2);
+  engine.addItem('herbal_tonic', 2);
+  const first = engine.completeNpcQuest('bob');
+  const midStep = engine.npcs.find((n) => n.id === 'bob')!.questStep;
+  const notDone = !engine.npcs.find((n) => n.id === 'bob')!.questCompleted;
+  const second = engine.completeNpcQuest('bob');
+  const done = engine.npcs.find((n) => n.id === 'bob')!.questCompleted;
+  const arcOk = first && second && midStep === 1 && notDone && done;
+  results.push({
+    name: 'Campaign Progression Engine Wiring',
+    passed: syncOk && arcOk,
+    details:
+      syncOk && arcOk
+        ? 'Act goals sync on phase advance and NPC arcs advance step-by-step to completion.'
+        : `syncOk=${syncOk}, arcOk=${arcOk} (midStep=${midStep})`,
+  });
+
+  resetLegacy();
+  return results;
+}
+
 export function runAllJobBots(): FullAuditBotSuiteResult {
   const start = Date.now();
   const worldChecks = runWorldAndScheduleAssertions();
@@ -1240,13 +1375,15 @@ export function runAllJobBots(): FullAuditBotSuiteResult {
   const legacyCheck = runLegacyCrossRunTest();
   const legacyContinuity = runLegacyContinuityChecks();
   const professionChecks = runProfessionIdentityAndEndingChecks();
+  const campaignProgressionChecks = runCampaignProgressionChecks();
 
   const passed =
     worldChecks.every((w) => w.passed) &&
     jobReports.every((r) => r.passed) &&
     legacyCheck.passed &&
     legacyContinuity.every((r) => r.passed) &&
-    professionChecks.every((r) => r.passed);
+    professionChecks.every((r) => r.passed) &&
+    campaignProgressionChecks.every((r) => r.passed);
 
   return {
     passed,
@@ -1255,6 +1392,7 @@ export function runAllJobBots(): FullAuditBotSuiteResult {
     legacyCheck,
     legacyContinuity,
     professionChecks,
+    campaignProgressionChecks,
     totalDurationMs: Date.now() - start,
   };
 }

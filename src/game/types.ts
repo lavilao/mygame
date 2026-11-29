@@ -356,6 +356,8 @@ export interface NPCRuntimeState {
   respect: number; // 0..100
   status: 'alive' | 'enlisted' | 'sick' | 'dead';
   questCompleted: boolean;
+  questStep: number;
+  questArcId: string | null;
   secretDiscovered: boolean;
   testimonyCollected: boolean;
   currentActivity: string;
@@ -488,6 +490,7 @@ export interface LegacyProfessionRecord {
   /** What people in Muros believe happened. */
   publicMemory?: string;
   peakSkillLevel?: number;
+  actGoalsCompleted?: number;
 }
 
 export interface BestiaryRecord {
@@ -626,6 +629,7 @@ export interface WorldRuntimeState {
   demonsSlainThisRun: number;
   acceptedTaskIds: string[];
   completedTaskIds: string[];
+  completedActGoals: string[];
   claimedOpportunityKeys: string[];
   /** Dishes actually cooked this life (feeds the Cook legacy). */
   cookedDishes: string[];

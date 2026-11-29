@@ -14,6 +14,9 @@ for (const c of suite.legacyContinuity) {
 for (const c of suite.professionChecks) {
   console.log(`[${c.passed ? 'PASS' : 'FAIL'}] ${c.name} — ${c.details}`);
 }
+for (const c of suite.campaignProgressionChecks) {
+  console.log(`[${c.passed ? 'PASS' : 'FAIL'}] ${c.name} — ${c.details}`);
+}
 
 console.log('\n--- Job Bot Simulation Reports (All 16 Professions) ---');
 for (const r of suite.jobReports) {

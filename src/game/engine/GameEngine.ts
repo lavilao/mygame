@@ -15,6 +15,8 @@ import {
 } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import { evaluateProfessionEnding } from '../data/professionEndings';
+import { evaluateProfessionActGoals, PROFESSION_ACT_GOALS } from '../data/professionActGoals';
+import { getNPCStoryArc, NPC_STORY_ARCS } from '../data/npcStoryArcs';
 import { getSpecializationXpMultiplier } from '../data/professionIdentity';
 import {
   BestiaryDef,
@@ -403,6 +405,7 @@ export class GameEngine {
       demonsSlainThisRun: 0,
       acceptedTaskIds: [],
       completedTaskIds: [],
+      completedActGoals: [],
       claimedOpportunityKeys: [],
       cookedDishes: [],
       mantleWovenThisRun: false,
@@ -2063,6 +2066,7 @@ export class GameEngine {
     this.player.cheatCooldownSec = 0;
     this.world.restsUsedToday = 0;
     this.world.skillUsesToday = 0;
+    this.syncActGoals();
     this.saveActiveRun();
     soundEngine.playLevelUp();
     this.pushToast(
@@ -2952,9 +2956,55 @@ export class GameEngine {
     const def = getNPCDef(npcId);
     const npc = this.npcs.find((n) => n.id === npcId);
     if (!npc || npc.questCompleted) return false;
-    if (!this.removeItem(def.questItemRequired, 1)) return false;
 
+    const arc = getNPCStoryArc(npcId);
+    if (arc.length > 0) {
+      if (npc.questStep >= arc.length) {
+        npc.questCompleted = true;
+        return false;
+      }
+      const step = arc[npc.questStep];
+      // Requirement check.
+      if (step.reqType === 'item') {
+        if (!step.reqItemId || !this.removeItem(step.reqItemId, step.reqQty)) return false;
+      } else if (step.reqType === 'gold') {
+        if (this.player.gold < step.reqQty) return false;
+        this.player.gold -= step.reqQty;
+      } else if (step.reqType === 'skill_level') {
+        // Skill level gating is checked by caller; treat as always-allowed here.
+      }
+
+      npc.questStep += 1;
+      npc.trust = Math.min(100, npc.trust + 15);
+      npc.respect = Math.min(100, npc.respect + 10);
+      this.player.gold += step.rewardGold;
+      if (step.rewardItems) {
+        for (const r of step.rewardItems) this.addItem(r.id, r.qty);
+      }
+      this.player.questsCompletedCount += 1;
+      soundEngine.playCoin();
+      if (step.rewardSkillXp) {
+        this.grantSkillXp('lore', step.rewardSkillXp);
+      }
+      this.grantQuestXp(75, step.title);
+      if (npc.questStep >= arc.length) {
+        npc.questCompleted = true;
+        this.pushToast(`Completed "${def.questTitle}" arc (+${step.rewardGold}g)!`, 'good');
+      } else {
+        this.pushToast(
+          `Completed "${step.title}" (step ${npc.questStep}/${arc.length}) (+${step.rewardGold}g)!`,
+          'good'
+        );
+      }
+      this.saveActiveRun();
+      this.emitHud();
+      return true;
+    }
+
+    // Single-step fallback (original behavior).
+    if (!this.removeItem(def.questItemRequired, 1)) return false;
     npc.questCompleted = true;
+    npc.questStep = 1;
     npc.trust = Math.min(100, npc.trust + 25);
     npc.respect = Math.min(100, npc.respect + 20);
     this.player.gold += def.questRewardGold;
@@ -3183,6 +3233,14 @@ export class GameEngine {
     return true;
   }
 
+  public syncActGoals() {
+    if (!this.player || !this.world || this.world.runEnded) return;
+    const ctx = this.getEndingContext();
+    const { completed } = evaluateProfessionActGoals(this.player.professionId, ctx);
+    const merged = Array.from(new Set([...(this.world.completedActGoals || []), ...completed]));
+    this.world.completedActGoals = merged;
+  }
+
   private getEndingContext() {
     return {
       player: this.player,
@@ -3195,6 +3253,7 @@ export class GameEngine {
   /** Public so the summary path and the bot audit resolve endings the same way. */
   public resolveCampaignEnding() {
     if (this.world.runEnded) return;
+    this.syncActGoals();
     this.resolveDay365Climax();
   }
 
@@ -4601,6 +4660,7 @@ export class GameEngine {
 
   public commitVictoryLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
     if (this.world.runEnded) return;
+    this.syncActGoals();
     const updates = this.buildLegacyUpdatesFromRun();
     const ending = evaluateProfessionEnding(this.player.professionId, this.getEndingContext());
     this.world.endingTitle = ending.victoryTitle;
@@ -4613,6 +4673,7 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: ending.victoryTitle,
         summary: reason,
+        actGoalsCompleted: this.world.completedActGoals.length,
         historicalTruth: reason,
         publicMemory: this.getPublicMemoryForRun(reason, updates.officialChronicle),
         peakSkillLevel: this.player.level,
@@ -4627,6 +4688,7 @@ export class GameEngine {
 
   private commitFallenLegacy(endingType: WorldRuntimeState['endingType'], reason: string) {
     if (this.world.runEnded) return;
+    this.syncActGoals();
     const updates = this.buildLegacyUpdatesFromRun();
     const ending = evaluateProfessionEnding(this.player.professionId, this.getEndingContext());
     this.world.endingTitle = ending.defeatTitle;
@@ -4643,6 +4705,7 @@ export class GameEngine {
         completedDay: this.world.day,
         endingTitle: ending.defeatTitle,
         summary: reason,
+        actGoalsCompleted: this.world.completedActGoals.length,
         historicalTruth: reason,
         publicMemory: this.getPublicMemoryForRun(reason),
         peakSkillLevel: this.player.level,

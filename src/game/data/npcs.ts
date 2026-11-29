@@ -1638,6 +1638,8 @@ export function createInitialNPCRuntimeStates(): NPCRuntimeState[] {
       respect: 20,
       status: 'alive',
       questCompleted: false,
+      questStep: 0,
+      questArcId: null,
       secretDiscovered: false,
       testimonyCollected: false,
       currentActivity: first.activity,
