@@ -505,32 +505,101 @@ export interface ChronicleMemoryEntry {
   authoredByBard: boolean;
 }
 
+/**
+ * Persistent per-NPC snapshot of the parts of an NPC's story that are canon
+ * (issue #1). Recorded when a run ends and re-applied on every new run.
+ *
+ * Persistence rules (explicit, tested in scripts/testLegacyPersistence.ts):
+ * - `status: 'dead'`    -> canon. A dead villager stays dead in every later run.
+ * - `status: 'enlisted'` -> canon. Garrison enlistments survive the run.
+ * - `status: 'sick'`    -> temporal. Resets to 'alive' when the run ends.
+ * - `trust` / `respect` -> persistent social memory, clamped to 0..100.
+ * - `questCompleted`, `secretDiscovered`, `testimonyCollected` -> persistent.
+ * - Positional fields (zone/x/y/schedule) are NOT persisted; every run
+ *   rebuilds them from the NPC schedule definitions.
+ */
+export interface LegacyNpcRuntime {
+  status: NPCRuntimeState['status'];
+  trust: number; // 0..100
+  respect: number; // 0..100
+  questCompleted: boolean;
+  secretDiscovered: boolean;
+  testimonyCollected: boolean;
+  /** World day on which this snapshot was taken. */
+  recordedAtDay: number;
+  /** runsCompleted value of the run that produced this snapshot. */
+  recordedAtRun: number;
+}
+
+/**
+ * The cross-run "Keeper's Loom" state.
+ *
+ * Field classification (issue #2 audit) — every field is one of:
+ *  - [GAMEPLAY]  read by the engine at run start / during runs.
+ *  - [NARRATIVE] read by chronicle/memory systems and HUD notes.
+ *  - [STATS]     historical records only, intentionally not gameplay-active.
+ */
 export interface LegacyData {
+  /** [STATS] Total finished runs recorded (victories, pacts and defeats). */
   runsCompleted: number;
+  /** [STATS] How many of those runs ended in defeat ('FALLEN'). */
+  runsFallen: number;
+  /** [STATS] Professions whose run ended in a completed outcome (victory/pact). */
   completedProfessions: ProfessionId[];
+  /** [STATS] Professions that anchored their Guild War Climax at least once. */
   completedJobClimaxes: ProfessionId[];
+  /** [STATS] Best-ever profession level per run (historical record, never decreases). */
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
+  /** [NARRATIVE] Run records kept for the journal (newest first). */
   records: LegacyProfessionRecord[];
-  /** Parallel record of what happened and what the village believes happened. */
+  /** [NARRATIVE] Parallel record of what happened and what the village believes happened. */
   chronicleEntries: ChronicleMemoryEntry[];
+  /** [GAMEPLAY] Bestiary knowledge; drives the journal and weakness bonuses. */
   bestiary: Record<string, BestiaryRecord>;
-  forgedWeaponId: string | null; // e.g., 'ultima_esperanza' | 'broken_sword' | 'demon_slayer'
-  forgedWeaponQuality: number; // 0..100
-  foodReserves: number; // 0..100
-  armyReadiness: number; // 0..100
-  villageMorale: number; // 0..100
+  /** [GAMEPLAY] Blacksmith legacy weapon stocked for Heroes ('ultima_esperanza' | 'broken_sword' | 'demon_slayer'). */
+  forgedWeaponId: string | null;
+  /** [GAMEPLAY] Quality 0..100 of the legacy weapon above. */
+  forgedWeaponQuality: number;
+  /** [GAMEPLAY] Persistent granary state 0..100; replaced by each finished run (can decrease). */
+  foodReserves: number;
+  /** [GAMEPLAY] Persistent garrison readiness 0..100; replaced by each finished run (can decrease). */
+  armyReadiness: number;
+  /** [GAMEPLAY] Persistent morale baseline 0..100; replaced by each finished run (can decrease). */
+  villageMorale: number;
+  /** [NARRATIVE] Official Bard chronicle canon ('none' | 'heroic_myth' | 'raw_truth' | 'propaganda'). */
   officialChronicle: 'none' | 'heroic_myth' | 'raw_truth' | 'propaganda';
+  /** [GAMEPLAY] Cultivator reached Qi Stage 10 in a past life. */
   cultivatorAwakened: boolean;
+  /** [NARRATIVE] Name of the awakened cultivator sage. */
   cultivatorName: string | null;
+  /** [NARRATIVE] A prior Hero fell before Day 365. */
   heroFellEarly: boolean;
+  /** [GAMEPLAY] Panacea formula knowledge curbs Phase 4 plague pressure. */
   plagueCured: boolean;
+  /** [GAMEPLAY] Village secrets revealed in any run, kept forever. */
   secretsUnlocked: string[];
+  /** [GAMEPLAY] Noble bribed Malakor in a past run: slower threat growth, weaker gate boss. */
   nobleBribedDemon: boolean;
+  /** [GAMEPLAY] The Sleepless Leviathan-Fry relic was caught: Fisher runs start with renown gold. */
   fishRelicFound: boolean;
+  /** [GAMEPLAY] Ancient Forest Pact forged: Old Forest spirits stand allied, threat slower. */
   forestPactMade: boolean;
+  /** [GAMEPLAY] Abyssal Shaft sealed: slower Demon Threat rise. */
   abyssSealed: boolean;
+  /** [GAMEPLAY] Soldier trained recruits: garrison readiness floor raised. */
   soldierTrainedRecruits: boolean;
+  /** [GAMEPLAY] A prior Hero slew Malakor: gate boss weaker, threat growth slower. */
   demonKingDefeated: boolean;
+  /** [GAMEPLAY] Canon NPC states carried across runs (see LegacyNpcRuntime rules). Issue #1. */
+  npcRuntime: Record<string, LegacyNpcRuntime>;
+  /** [GAMEPLAY] Arcane spells discovered by Mages, inscribed forever (issue #6). Heroes attune +2 Focus per spell (max +10). */
+  discoveredSpells: string[];
+  /** [GAMEPLAY] Feast mastery 0..100 earned by Cooks (issue #7): Cook runs start skilled & stocked. */
+  cookFeastMastery: number;
+  /** [GAMEPLAY] The Tailor's permanent Woven Mantle of Hope (issue #8): passive DEF for every later life. */
+  tailorMantle: { defenseBonus: number; weaveLevel: number } | null;
+  /** [GAMEPLAY] Merchant family capital 0..500 banked at run end (issue #9): added to next Merchant's start gold. */
+  merchantCapital: number;
 }
 
 export interface PlayerRuntimeState {
