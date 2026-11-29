@@ -364,6 +364,24 @@ export interface NPCRuntimeState {
   lastBanterDay?: number;
 }
 
+/**
+ * Narrative NPC state that survives the end of a run and carries over to future lives.
+ * Persistence rules (issue #1):
+ * - trust / respect: end-of-run values persist (the town remembers past lives).
+ * - status: 'dead' is canon and never healed; 'enlisted' is canon; 'sick' is a
+ *   run-scoped affliction and never persists (cures are canon via `plagueCured`).
+ * - questCompleted / testimonyCollected / secretDiscovered: sticky canon (once true, always true).
+ * - Positions, activities, speech bubbles and talk counts are run-scoped and always reset.
+ */
+export interface NPCNarrativePersistedState {
+  trust: number; // 0..100
+  respect: number; // 0..100
+  status: 'alive' | 'enlisted' | 'dead';
+  questCompleted: boolean;
+  testimonyCollected: boolean;
+  secretDiscovered: boolean;
+}
+
 export type EnemyKind =
   | 'imp'
   | 'shadow_stalker'
@@ -531,6 +549,12 @@ export interface LegacyData {
   abyssSealed: boolean;
   soldierTrainedRecruits: boolean;
   demonKingDefeated: boolean;
+  /** Narrative NPC states (trust, canon fate, quest canon) persisted across runs. */
+  npcNarrativeStates: Record<string, NPCNarrativePersistedState>;
+  /** Best-ever food reserves. Historical record only — never used as gameplay state. */
+  peakFoodReserves: number;
+  /** Best-ever army readiness. Historical record only — never used as gameplay state. */
+  peakArmyReadiness: number;
 }
 
 export interface PlayerRuntimeState {

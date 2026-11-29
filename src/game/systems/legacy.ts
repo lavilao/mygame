@@ -28,6 +28,9 @@ export function getDefaultLegacy(): LegacyData {
     abyssSealed: false,
     soldierTrainedRecruits: false,
     demonKingDefeated: false,
+    npcNarrativeStates: {},
+    peakFoodReserves: 50,
+    peakArmyReadiness: 50,
   };
 }
 
@@ -45,6 +48,11 @@ export function loadLegacy(): LegacyData {
       completedJobClimaxes: parsed.completedJobClimaxes || [],
       highestProfessionLevels: parsed.highestProfessionLevels || {},
       bestiary: parsed.bestiary || {},
+      npcNarrativeStates: parsed.npcNarrativeStates || {},
+      peakFoodReserves:
+        typeof parsed.peakFoodReserves === 'number' ? parsed.peakFoodReserves : defaults.peakFoodReserves,
+      peakArmyReadiness:
+        typeof parsed.peakArmyReadiness === 'number' ? parsed.peakArmyReadiness : defaults.peakArmyReadiness,
     };
   } catch {
     return getDefaultLegacy();
@@ -134,9 +142,21 @@ export function recordRunIntoLegacy(
           : `The village song remembers ${record.characterName} as the hero of the day.`;
   }
 
+  // Current persistent state reflects the LAST run's outcome (losses included);
+  // peak fields keep the all-time historical record. Math.max is used ONLY for
+  // the historical record, never to compute the current persistent state (issue #3).
+  const nextFoodReserves =
+    typeof updates.foodReserves === 'number' ? updates.foodReserves : current.foodReserves;
+  const nextArmyReadiness =
+    typeof updates.armyReadiness === 'number' ? updates.armyReadiness : current.armyReadiness;
+
   const next: LegacyData = {
     ...current,
     ...updates,
+    foodReserves: nextFoodReserves,
+    armyReadiness: nextArmyReadiness,
+    peakFoodReserves: Math.max(current.peakFoodReserves ?? nextFoodReserves, nextFoodReserves),
+    peakArmyReadiness: Math.max(current.peakArmyReadiness ?? nextArmyReadiness, nextArmyReadiness),
     chronicleEntries: [
       ...(current.chronicleEntries || []),
       {
@@ -194,7 +214,7 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
   }
 
   if (legacy.heroFellEarly) {
-    notes.push('Tragic Echo: A prior Hero fell before Day 365—Cultivator Awakening path is resonant.');
+    notes.push('Tragic Echo: A prior Hero fell before Day 365—Cultivator Awakening path is resonant (+1 starting Qi Stage).');
   }
 
   if (legacy.plagueCured) {
@@ -214,7 +234,15 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
   }
 
   if (legacy.demonKingDefeated) {
-    notes.push('Victory Echo: A prior Hero shattered the Demon King’s vanguard.');
+    notes.push('Victory Echo: A prior Hero shattered the Demon King’s vanguard (Demon Threat starts at 6 and rises slower).');
+  }
+
+  if (legacy.nobleBribedDemon) {
+    notes.push('Cold Sanctuary: A noble’s pact with the Demon Envoy slows the Demon tide, but the bitter price lingers (-8 starting Morale).');
+  }
+
+  if (legacy.fishRelicFound) {
+    notes.push('Fisher Legacy: The Sleepless Leviathan’s song blesses the river (+1 River Fish on every new life).');
   }
 
   const climaxCount = (legacy.completedJobClimaxes || []).length;
@@ -226,3 +254,77 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
 
   return notes;
 }
+
+/**
+ * Audit of every LegacyData field (issue #2): each field is classified as
+ * 'gameplay' (changes how future runs play), 'narrative' (changes world
+ * memory/text), or 'statistics' (pure bookkeeping for UI). No field may be
+ * saved without either an active consumer or an explicit classification here.
+ */
+export type LegacyFieldCategory = 'gameplay' | 'narrative' | 'statistics';
+
+export const LEGACY_FIELD_AUDIT: Record<
+  keyof LegacyData,
+  { category: LegacyFieldCategory; note: string }
+> = {
+  runsCompleted: { category: 'statistics', note: 'HUD lives counter; legacy modifier notes.' },
+  completedProfessions: { category: 'statistics', note: 'Profession completion tracking for UI.' },
+  completedJobClimaxes: {
+    category: 'gameplay',
+    note: 'Garrison fortify scaling in GameEngine; Day-365 synergy score.',
+  },
+  highestProfessionLevels: {
+    category: 'gameplay',
+    note: 'Legacy perk tiers via computeAggregateLegacyBonuses.',
+  },
+  records: { category: 'statistics', note: 'Run history list for UI (last 24 runs).' },
+  chronicleEntries: {
+    category: 'narrative',
+    note: 'Bard public memory vs historical truth; getPublicMemoryForRun.',
+  },
+  bestiary: { category: 'statistics', note: 'Monster discovery log; logBestiaryEvent.' },
+  forgedWeaponId: { category: 'gameplay', note: 'Hero heirloom weapon granted on startNewRun.' },
+  forgedWeaponQuality: { category: 'gameplay', note: 'Heirloom starter buff (Tempered/Masterwork Edge).' },
+  foodReserves: { category: 'gameplay', note: 'Starting reserves + market price multiplier on startNewRun.' },
+  armyReadiness: { category: 'gameplay', note: 'Starting army supplies on startNewRun.' },
+  villageMorale: { category: 'gameplay', note: 'Starting morale on startNewRun.' },
+  peakFoodReserves: {
+    category: 'statistics',
+    note: 'Best-ever record only; never used as gameplay state (issue #3).',
+  },
+  peakArmyReadiness: {
+    category: 'statistics',
+    note: 'Best-ever record only; never used as gameplay state (issue #3).',
+  },
+  officialChronicle: {
+    category: 'gameplay',
+    note: 'raw_truth grants +25 starting gold; shapes chronicle memory.',
+  },
+  cultivatorAwakened: { category: 'gameplay', note: 'Hero starts with plague_panacea.' },
+  cultivatorName: { category: 'narrative', note: 'Sage name in legacy modifier notes.' },
+  heroFellEarly: {
+    category: 'gameplay',
+    note: 'Tragic Echo note; Cultivator runs start with +1 Qi Stage.',
+  },
+  plagueCured: { category: 'gameplay', note: 'Skips plague outbreaks and slows threat growth.' },
+  secretsUnlocked: { category: 'gameplay', note: 'secretsFound seeds on startNewRun.' },
+  nobleBribedDemon: {
+    category: 'gameplay',
+    note: 'Cold Sanctuary: threat starts at 5 and rises slower, -8 starting morale (issue #2).',
+  },
+  fishRelicFound: {
+    category: 'gameplay',
+    note: 'Fisher river blessing: +1 river_fish at start (issue #2).',
+  },
+  forestPactMade: { category: 'gameplay', note: 'Prevents phase-2 forest ambush event.' },
+  abyssSealed: { category: 'gameplay', note: 'Slower daily threat growth (0.35 vs 0.55).' },
+  soldierTrainedRecruits: { category: 'gameplay', note: 'Raises starting army supplies floor to 65.' },
+  demonKingDefeated: {
+    category: 'gameplay',
+    note: 'Victory Echo: threat starts at 6 and rises slower (issue #2).',
+  },
+  npcNarrativeStates: {
+    category: 'narrative',
+    note: 'Canon NPC trust/fate/quests restored on startNewRun (issue #1).',
+  },
+};
