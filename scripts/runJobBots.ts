@@ -1,13 +1,20 @@
 import { runAllJobBots } from '../src/game/testing/jobBots';
+import { runLegacyPersistenceChecks } from '../src/game/testing/legacyBots';
 
 const suite = runAllJobBots();
+const legacyPersistenceChecks = runLegacyPersistenceChecks();
 
 console.log('\n=== WALLS OF HOPE · AUTOMATED 16-LIFE BOT AUDIT ===\n');
 
 for (const w of suite.worldChecks) {
   console.log(`[${w.passed ? 'PASS' : 'FAIL'}] ${w.name} — ${w.details}`);
 }
-console.log(`[${suite.legacyCheck.passed ? 'PASS' : 'FAIL'}] ${suite.legacyCheck.name} — ${suite.legacyCheck.details}`);
+console.log(
+  `[${suite.legacyCheck.passed ? 'PASS' : 'FAIL'}] ${suite.legacyCheck.name} — ${suite.legacyCheck.details}`
+);
+for (const c of legacyPersistenceChecks) {
+  console.log(`[${c.passed ? 'PASS' : 'FAIL'}] ${c.name} — ${c.details}`);
+}
 
 console.log('\n--- Job Bot Simulation Reports (All 16 Professions) ---');
 for (const r of suite.jobReports) {
@@ -27,6 +34,6 @@ console.log(
   `\nSummary: ${passedJobs}/${suite.jobReports.length} jobs passed · Total runtime: ${suite.totalDurationMs}ms\n`
 );
 
-if (!suite.passed) {
+if (!suite.passed || legacyPersistenceChecks.some((c) => !c.passed)) {
   process.exit(1);
 }
