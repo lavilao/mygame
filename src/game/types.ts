@@ -27,6 +27,10 @@ export type ZoneId =
   | 'forest'
   | 'mine'
   | 'tower'
+  | 'deep_mine'
+  | 'palace'
+  | 'barracks'
+  | 'battlefield'
   | 'harbor';
 
 export type InvasionPhase = 1 | 2 | 3 | 4;
@@ -142,7 +146,8 @@ export interface InteractiveStation {
     | 'demon_gate'
     | 'abyss_seal'
     | 'forest_shrine'
-    | 'notice_board';
+    | 'notice_board'
+    | 'training_yard';
   label: string;
 }
 
