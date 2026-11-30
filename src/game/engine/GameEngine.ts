@@ -19,7 +19,12 @@ import {
   evaluateProfessionActProgression,
   PROFESSION_ACT_GOALS,
 } from '../data/professionActGoals';
-import { getNPCStoryArc, NPC_STORY_ARCS } from '../data/npcStoryArcs';
+import {
+  evaluateNPCStoryStep,
+  EvaluatedNPCStoryStep,
+  getNPCStoryArc,
+  NPCStoryConsequences,
+} from '../data/npcStoryArcs';
 import { getSpecializationXpMultiplier } from '../data/professionIdentity';
 import {
   BestiaryDef,
@@ -572,6 +577,8 @@ export class GameEngine {
               ...prev,
               targetZone: prev.targetZone || prev.zone,
               status: prev.status || 'alive',
+              questChoices: prev.questChoices ? { ...prev.questChoices } : {},
+              questOutcome: typeof prev.questOutcome === 'string' ? prev.questOutcome : null,
               lastBanterDay: prev.lastBanterDay || 0,
             }
           : defNpc;
@@ -3741,10 +3748,107 @@ export class GameEngine {
     this.emitHud();
   }
 
-  public completeNpcQuest(npcId: string): boolean {
+  public recordNpcTalk(npcId: string): { lineIdx: number } {
     const def = getNPCDef(npcId);
     const npc = this.npcs.find((n) => n.id === npcId);
-    if (!npc || npc.questCompleted) return false;
+    if (!npc) return { lineIdx: 0 };
+    npc.talkCount += 1;
+    if (npc.status !== 'dead') {
+      npc.trust = Math.min(100, npc.trust + 4);
+    }
+    const phaseLines = def.dialogsByPhase[this.world.phase];
+    const lineIdx = phaseLines.length > 0 ? npc.talkCount % phaseLines.length : 0;
+    this.saveActiveRun();
+    this.emitHud();
+    return { lineIdx };
+  }
+
+  public getNPCStoryState(npcId: string): EvaluatedNPCStoryStep | null {
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc) return null;
+    return evaluateNPCStoryStep(npc, this.player, this.world, this.npcs);
+  }
+
+  private applyStoryConsequences(
+    npc: NPCRuntimeState,
+    def: ReturnType<typeof getNPCDef>,
+    consequences?: NPCStoryConsequences
+  ) {
+    const trustDelta =
+      typeof consequences?.trustDelta === 'number' ? consequences.trustDelta : 15;
+    const respectDelta =
+      typeof consequences?.respectDelta === 'number' ? consequences.respectDelta : 10;
+
+    npc.trust = Math.max(0, Math.min(100, npc.trust + trustDelta));
+    npc.respect = Math.max(0, Math.min(100, npc.respect + respectDelta));
+
+    if (!consequences) return;
+
+    if (typeof consequences.moraleDelta === 'number') {
+      this.world.villageMorale = Math.max(
+        0,
+        Math.min(100, this.world.villageMorale + consequences.moraleDelta)
+      );
+    }
+    if (typeof consequences.armyDelta === 'number') {
+      this.world.armySupplies = Math.max(
+        0,
+        Math.min(100, this.world.armySupplies + consequences.armyDelta)
+      );
+    }
+    if (typeof consequences.foodDelta === 'number') {
+      this.world.foodReserves = Math.max(
+        0,
+        Math.min(100, this.world.foodReserves + consequences.foodDelta)
+      );
+    }
+    if (typeof consequences.threatDelta === 'number') {
+      this.world.demonThreat = Math.max(
+        0,
+        Math.min(100, Number((this.world.demonThreat + consequences.threatDelta).toFixed(1)))
+      );
+    }
+    if (consequences.status === 'enlisted' && npc.status !== 'dead') {
+      npc.status = 'enlisted';
+    }
+    if (consequences.cureIfSick && npc.status === 'sick') {
+      npc.status = 'alive';
+      this.world.patientsHealed += 1;
+      this.world.plagueActiveCount = this.npcs.filter((n) => n.status === 'sick').length;
+    }
+    if (consequences.unlockSecret && !npc.secretDiscovered) {
+      npc.secretDiscovered = true;
+      if (!this.world.secretsFound.includes(def.secret)) {
+        this.world.secretsFound.push(def.secret);
+      }
+    }
+    if (consequences.unlockTestimony && !npc.testimonyCollected) {
+      npc.testimonyCollected = true;
+      const line = `${def.name}: ${def.testimony}`;
+      if (!this.world.testimoniesCollected.includes(line)) {
+        this.world.testimoniesCollected.push(line);
+      }
+    }
+    if (consequences.legacySecretNote && !this.world.secretsFound.includes(consequences.legacySecretNote)) {
+      this.world.secretsFound.push(consequences.legacySecretNote);
+    }
+    if (typeof consequences.rewardGold === 'number' && consequences.rewardGold > 0) {
+      this.player.gold += consequences.rewardGold;
+    }
+    if (consequences.rewardItems) {
+      for (const r of consequences.rewardItems) {
+        this.addItem(r.id, r.qty);
+      }
+    }
+    if (consequences.rewardSkillXp && consequences.rewardSkill) {
+      this.grantSkillXp(consequences.rewardSkill, consequences.rewardSkillXp);
+    }
+  }
+
+  public completeNpcQuest(npcId: string, choiceId?: string): boolean {
+    const def = getNPCDef(npcId);
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc || npc.status === 'dead' || npc.questCompleted) return false;
 
     const arc = getNPCStoryArc(npcId);
     if (arc.length > 0) {
@@ -3754,20 +3858,57 @@ export class GameEngine {
         npc.questCompleted = true;
         return false;
       }
-      const step = arc[npc.questStep];
-      // Requirement check.
+
+      const evalState = evaluateNPCStoryStep(npc, this.player, this.world, this.npcs);
+      const step = evalState.currentStep;
+      if (!step || !evalState.requirementMet) return false;
+
+      let chosen = null;
+      if (evalState.choices.length > 0) {
+        chosen = choiceId
+          ? evalState.choices.find((c) => c.id === choiceId && c.available) || null
+          : evalState.choices.find((c) => c.available) || null;
+        if (!chosen) return false;
+      }
+
+      // Consume step requirements after validating everything.
       if (step.reqType === 'item') {
         if (!step.reqItemId || !this.removeItem(step.reqItemId, step.reqQty)) return false;
       } else if (step.reqType === 'gold') {
         if (this.player.gold < step.reqQty) return false;
         this.player.gold -= step.reqQty;
-      } else if (step.reqType === 'skill_level') {
-        // Skill level gating is checked by caller; treat as always-allowed here.
+      }
+
+      if (chosen?.reqItemId) {
+        if (!this.removeItem(chosen.reqItemId, chosen.reqItemQty || 1)) return false;
+      }
+      if (chosen?.costGold) {
+        if (this.player.gold < chosen.costGold) return false;
+        this.player.gold -= chosen.costGold;
+      }
+
+      if (!npc.questChoices) npc.questChoices = {};
+      if (chosen) {
+        npc.questChoices[String(step.step)] = chosen.id;
+        npc.questOutcome = chosen.outcomeText;
+      } else if (step.outcomeText) {
+        npc.questOutcome = step.outcomeText;
       }
 
       npc.questStep += 1;
-      npc.trust = Math.min(100, npc.trust + 15);
-      npc.respect = Math.min(100, npc.respect + 10);
+
+      // Apply base step consequences and chosen branch consequences.
+      const mergedConsequences: NPCStoryConsequences = {
+        ...step.consequences,
+        ...chosen?.consequences,
+        rewardGold: (step.consequences?.rewardGold || 0) + (chosen?.consequences.rewardGold || 0),
+        rewardItems: [
+          ...(step.consequences?.rewardItems || []),
+          ...(chosen?.consequences.rewardItems || []),
+        ],
+      };
+      this.applyStoryConsequences(npc, def, mergedConsequences);
+
       this.player.gold += step.rewardGold;
       if (step.rewardItems) {
         for (const r of step.rewardItems) this.addItem(r.id, r.qty);
@@ -3775,24 +3916,29 @@ export class GameEngine {
       this.player.questsCompletedCount += 1;
       soundEngine.playCoin();
       if (step.rewardSkillXp) {
-        this.grantSkillXp('lore', step.rewardSkillXp);
+        this.grantSkillXp(step.rewardSkill || 'lore', step.rewardSkillXp);
       }
       this.grantQuestXp(75, step.title);
+      const totalGold = step.rewardGold + (chosen?.consequences.rewardGold || 0) + (step.consequences?.rewardGold || 0);
       if (npc.questStep >= arc.length) {
         npc.questCompleted = true;
-        this.pushToast(`Completed "${def.questTitle}" arc (+${step.rewardGold}g)!`, 'good');
+        this.pushToast(
+          `Completed "${def.name}" arc: ${chosen ? chosen.label : step.title} (+${totalGold}g)!`,
+          'good'
+        );
       } else {
         this.pushToast(
-          `Completed "${step.title}" (step ${npc.questStep}/${arc.length}) (+${step.rewardGold}g)!`,
+          `Completed "${step.title}" (${npc.questStep}/${arc.length}) (+${totalGold}g)!`,
           'good'
         );
       }
+      this.syncActGoals();
       this.saveActiveRun();
       this.emitHud();
       return true;
     }
 
-    // Single-step fallback (original behavior).
+    // Single-step fallback (safety only).
     if (!this.removeItem(def.questItemRequired, 1)) return false;
     npc.questCompleted = true;
     npc.questStep = 1;
@@ -3803,6 +3949,7 @@ export class GameEngine {
     soundEngine.playCoin();
     this.pushToast(`Completed "${def.questTitle}" (+${def.questRewardGold}g, +75 Quest XP)!`, 'good');
     this.grantQuestXp(75, def.questTitle);
+    this.syncActGoals();
     this.saveActiveRun();
     this.emitHud();
     return true;
@@ -5395,6 +5542,8 @@ export class GameEngine {
         questCompleted,
         questStep: questCompleted && arcLength > 0 ? arcLength : questStep,
         questArcId: npc.questArcId || (questCompleted || questStep > 0 ? npc.id : null),
+        questChoices: npc.questChoices ? { ...npc.questChoices } : {},
+        questOutcome: npc.questOutcome || null,
         secretDiscovered: npc.secretDiscovered,
         testimonyCollected: npc.testimonyCollected,
         lastFate: `${fate} the ${this.player.professionId} life of ${this.player.appearance.name} (Day ${this.world.day}).`,
@@ -5429,6 +5578,8 @@ export class GameEngine {
       npc.questStep = questCompleted && arcLength > 0 ? arcLength : questStep;
       npc.questArcId =
         entry.questArcId || (questCompleted || npc.questStep > 0 ? npc.id : null);
+      npc.questChoices = entry.questChoices ? { ...entry.questChoices } : {};
+      npc.questOutcome = typeof entry.questOutcome === 'string' ? entry.questOutcome : null;
       npc.secretDiscovered = entry.secretDiscovered;
       npc.testimonyCollected = entry.testimonyCollected;
       if (entry.status === 'dead') {
@@ -5936,7 +6087,8 @@ export class GameEngine {
       const { opportunity, isMatch, claimed } = this.getNPCOpportunity(npc.id);
       const isCommuting =
         npc.zone !== npc.targetZone || Math.hypot(npc.targetX - npc.x, npc.targetY - npc.y) > 0.35;
-      const baseQuestReady = !npc.questCompleted && this.getItemCount(def.questItemRequired) > 0 ? 1 : 0;
+      const storyEval = evaluateNPCStoryStep(npc, this.player, this.world, this.npcs);
+      const baseQuestReady = !npc.questCompleted && storyEval.requirementMet ? 1 : 0;
       const readyTasks = this.getNPCReadyTasks(npc.id).length + baseQuestReady;
 
       return {
@@ -5958,6 +6110,13 @@ export class GameEngine {
         opportunityTitle: opportunity ? opportunity.title : null,
         opportunityClaimed: claimed,
         readyTaskCount: readyTasks,
+        questStep: storyEval.currentStepIndex,
+        questTotalSteps: storyEval.totalSteps,
+        questCompleted: storyEval.completed,
+        questCurrentTitle: storyEval.currentStep?.title || null,
+        questRequirementSummary: storyEval.requirementSummary,
+        questReady: storyEval.requirementMet,
+        questOutcome: storyEval.outcomeText,
       };
     });
   }

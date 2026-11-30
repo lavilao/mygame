@@ -358,6 +358,8 @@ export interface NPCRuntimeState {
   questCompleted: boolean;
   questStep: number;
   questArcId: string | null;
+  questChoices: Record<string, string>;
+  questOutcome: string | null;
   secretDiscovered: boolean;
   testimonyCollected: boolean;
   currentActivity: string;
@@ -529,6 +531,10 @@ export interface NPCChronicleEntry {
   questStep: number;
   /** Arc identifier for the interrupted/completed quest (currently the NPC id). */
   questArcId: string | null;
+  /** Recorded choice IDs per step number ('1', '2', ...). */
+  questChoices?: Record<string, string>;
+  /** Lasting narrative consequence recorded from the NPC's arc. */
+  questOutcome?: string | null;
   secretDiscovered: boolean;
   testimonyCollected: boolean;
   lastFate: string;
@@ -734,6 +740,13 @@ export interface NPCHudSummary {
   opportunityTitle: string | null;
   opportunityClaimed: boolean;
   readyTaskCount: number;
+  questStep: number;
+  questTotalSteps: number;
+  questCompleted: boolean;
+  questCurrentTitle: string | null;
+  questRequirementSummary: string | null;
+  questReady: boolean;
+  questOutcome: string | null;
 }
 
 export interface HUDSnapshot {

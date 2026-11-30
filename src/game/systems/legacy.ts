@@ -37,6 +37,15 @@ function normalizeNpcChronicle(
     const questStep = Math.max(0, Math.min(arcLength, rawStep));
     const questCompleted = Boolean(raw.questCompleted) || (arcLength > 0 && questStep >= arcLength);
 
+    const normalizedChoices: Record<string, string> = {};
+    if (raw.questChoices && typeof raw.questChoices === 'object') {
+      for (const [stepKey, choiceVal] of Object.entries(raw.questChoices)) {
+        if (typeof choiceVal === 'string' && choiceVal.length > 0) {
+          normalizedChoices[stepKey] = choiceVal;
+        }
+      }
+    }
+
     normalized[id] = {
       status: raw.status || 'alive',
       trust: clampNpcSocial(raw.trust, 0),
@@ -45,6 +54,8 @@ function normalizeNpcChronicle(
       questStep: questCompleted && arcLength > 0 ? arcLength : questStep,
       questArcId:
         raw.questArcId || (questCompleted || questStep > 0 ? id : null),
+      questChoices: normalizedChoices,
+      questOutcome: typeof raw.questOutcome === 'string' && raw.questOutcome.length > 0 ? raw.questOutcome : null,
       secretDiscovered: Boolean(raw.secretDiscovered),
       testimonyCollected: Boolean(raw.testimonyCollected),
       lastFate: raw.lastFate || '',

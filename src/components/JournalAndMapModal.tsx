@@ -412,11 +412,22 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                                 {n.trust}%
                               </span>
                             </div>
-                            {(n.hasOpportunityForPlayer || n.readyTaskCount > 0) && (
-                              <div className="text-[11px] font-medium text-emerald-300 mt-1">
-                                {n.readyTaskCount > 0
-                                  ? `${n.readyTaskCount} Ready Contract${n.readyTaskCount > 1 ? 's' : ''}`
-                                  : `Window Open: ${n.opportunityTitle}`}
+                            {(n.hasOpportunityForPlayer || n.readyTaskCount > 0 || n.questTotalSteps > 0) && (
+                              <div className="text-[11px] font-medium mt-1 flex items-center justify-between gap-2">
+                                <span className={n.readyTaskCount > 0 || n.hasOpportunityForPlayer ? 'text-emerald-300 truncate' : 'text-slate-400 truncate'}>
+                                  {n.readyTaskCount > 0
+                                    ? `${n.readyTaskCount} Ready Task${n.readyTaskCount > 1 ? 's' : ''}`
+                                    : n.hasOpportunityForPlayer
+                                      ? `Window Open: ${n.opportunityTitle}`
+                                      : n.questCompleted
+                                        ? 'Arc Resolved'
+                                        : n.questCurrentTitle || 'Story Arc'}
+                                </span>
+                                {n.questTotalSteps > 0 && (
+                                  <span className="font-mono tabular-nums text-[10px] text-amber-300 shrink-0">
+                                    {n.questCompleted ? `${n.questTotalSteps}/${n.questTotalSteps}` : `${n.questStep}/${n.questTotalSteps}`}
+                                  </span>
+                                )}
                               </div>
                             )}
                           </button>
@@ -475,8 +486,39 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                       <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1 text-xs">
                         <div className="font-semibold text-amber-200">Town Connections</div>
                         {activeNpc.relationships.map((rel, idx) => (
-                          <div key={idx} className="text-slate-300 text-[11px]">{rel}</div>
+                          <div key={idx} className="text-slate-300 text-[11px]">
+                            {rel}
+                          </div>
                         ))}
+                      </div>
+                    )}
+
+                    {activeNpc.questTotalSteps > 0 && (
+                      <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-amber-200">
+                            {activeNpc.questCompleted
+                              ? 'Story Arc Complete'
+                              : `Story Step ${activeNpc.questStep + 1}/${activeNpc.questTotalSteps}: ${activeNpc.questCurrentTitle}`}
+                          </span>
+                          <span className="font-mono tabular-nums text-[11px] text-slate-400">
+                            {activeNpc.questCompleted
+                              ? `${activeNpc.questTotalSteps}/${activeNpc.questTotalSteps}`
+                              : activeNpc.questReady
+                                ? 'Ready'
+                                : 'In Progress'}
+                          </span>
+                        </div>
+                        {!activeNpc.questCompleted && activeNpc.questRequirementSummary && (
+                          <div className="text-[11px] text-slate-300">
+                            Objective: {activeNpc.questRequirementSummary}
+                          </div>
+                        )}
+                        {activeNpc.questOutcome && (
+                          <div className="text-[11px] text-emerald-200/90">
+                            Outcome: {activeNpc.questOutcome}
+                          </div>
+                        )}
                       </div>
                     )}
 

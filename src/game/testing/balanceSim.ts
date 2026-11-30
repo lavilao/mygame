@@ -1,7 +1,7 @@
 import { getTownEventForDay } from '../data/calendarEvents';
 import { WORLD_MAPS } from '../data/maps';
 import { getNPCDef } from '../data/npcs';
-import { getNPCStoryArc } from '../data/npcStoryArcs';
+import { evaluateNPCStoryStep } from '../data/npcStoryArcs';
 import { PROFESSIONS } from '../data/professions';
 import { GameEngine } from '../engine/GameEngine';
 import { loadLegacy, resetLegacy } from '../systems/legacy';
@@ -450,17 +450,9 @@ class SimBotAgent {
 
 function canProgressNpcQuest(e: GameEngine, npc: NPCRuntimeState): boolean {
   if (npc.status === 'dead' || npc.questCompleted) return false;
-  const arc = getNPCStoryArc(npc.id);
-  if (arc.length > 0) {
-    if (npc.questStep >= arc.length) return false;
-    const step = arc[npc.questStep];
-    if (step.reqType === 'item') {
-      return Boolean(step.reqItemId && e.getItemCount(step.reqItemId) >= step.reqQty);
-    }
-    if (step.reqType === 'gold') {
-      return e.player.gold >= step.reqQty;
-    }
-    return true;
+  const evalState = evaluateNPCStoryStep(npc, e.player, e.world, e.npcs);
+  if (evalState.totalSteps > 0) {
+    return evalState.requirementMet;
   }
   const def = getNPCDef(npc.id);
   return e.getItemCount(def.questItemRequired) >= 1;

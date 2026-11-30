@@ -1640,6 +1640,8 @@ export function createInitialNPCRuntimeStates(): NPCRuntimeState[] {
       questCompleted: false,
       questStep: 0,
       questArcId: null,
+      questChoices: {},
+      questOutcome: null,
       secretDiscovered: false,
       testimonyCollected: false,
       currentActivity: first.activity,

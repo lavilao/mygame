@@ -1374,15 +1374,30 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
         : `distinct=${distinct}, countOk=${countOk}, allAchieved=${allAchieved}, noneUntouched=${noneUntouched}`,
   });
 
-  // 2. NPC story arcs: every NPC has a multi-step arc.
+  // 2. NPC story arcs: every NPC has a distinct multi-step arc with varied mechanics & choices.
   const npcIds = Object.keys(NPC_STORY_ARCS);
   const arcsMulti = npcIds.every((id) => (NPC_STORY_ARCS[id] || []).length >= 2);
+  const reqTypeSet = new Set(
+    npcIds.flatMap((id) => (NPC_STORY_ARCS[id] || []).map((s) => s.reqType))
+  );
+  const hasChoices = npcIds.every((id) =>
+    (NPC_STORY_ARCS[id] || []).some((s) => (s.choices?.length || 0) >= 2)
+  );
+  const arcsVaried =
+    arcsMulti &&
+    hasChoices &&
+    reqTypeSet.has('item') &&
+    reqTypeSet.has('secret') &&
+    reqTypeSet.has('testimony') &&
+    reqTypeSet.has('talk_npc') &&
+    reqTypeSet.has('event') &&
+    reqTypeSet.has('choice');
   results.push({
     name: 'NPC Multi-Step Story Arcs',
-    passed: npcIds.length >= 24 && arcsMulti,
-    details: arcsMulti
-      ? `${npcIds.length} NPCs carry multi-step story arcs.`
-      : `npcs=${npcIds.length}, multi=${arcsMulti}`,
+    passed: npcIds.length >= 24 && arcsVaried,
+    details: arcsVaried
+      ? `${npcIds.length} NPCs carry varied multi-step arcs with branching choices and ${reqTypeSet.size} mechanic types.`
+      : `npcs=${npcIds.length}, multi=${arcsMulti}, hasChoices=${hasChoices}, reqTypes=${Array.from(reqTypeSet).join(',')}`,
   });
 
   // 3. Engine wiring: day/phase alone must NOT complete unmet goals; real Act progression advances step-by-step.

@@ -1,5 +1,6 @@
 import { getTownEventForDay } from '../data/calendarEvents';
 import { getNPCDef, isOpportunityMatch, resolveNPCScheduleEntry } from '../data/npcs';
+import { evaluateNPCStoryStep } from '../data/npcStoryArcs';
 import { getProfessionById } from '../data/professions';
 import {
   AmbientObject,
@@ -331,9 +332,8 @@ export function renderGameWorld(
         opp !== undefined &&
         isOpportunityMatch(opp, player.professionId) &&
         !(world.claimedOpportunityKeys || []).includes(oppKey);
-      const hasQuestTurnIn =
-        !npc.questCompleted &&
-        player.inventory.some((s) => s.id === def.questItemRequired && s.qty > 0);
+      const storyEval = evaluateNPCStoryStep(npc, player, world, data.npcs);
+      const hasQuestTurnIn = !npc.questCompleted && storyEval.requirementMet;
 
       if (npc.status === 'sick') {
         const markerY = py - 35 + Math.sin(timeSec * 5 + px) * 2.5;

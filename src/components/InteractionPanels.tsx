@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Clock, Sparkles } from 'lucide-react';
+import { X, Clock, Sparkles, CheckCircle2, Circle, BookOpen } from 'lucide-react';
 import { GameEngine } from '../game/engine/GameEngine';
 import { getItem } from '../game/data/itemsAndRecipes';
 import { WORLD_MAPS } from '../game/data/maps';
@@ -89,16 +89,12 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
   const def = getNPCDef(npcId);
   const npc = engine.npcs.find((n) => n.id === npcId)!;
   const phaseLines = def.dialogsByPhase[engine.world.phase];
-  const [lineIdx] = useState(() => {
-    npc.talkCount += 1;
-    npc.trust = Math.min(100, npc.trust + 4);
-    return npc.talkCount % phaseLines.length;
-  });
+  const [lineIdx] = useState(() => engine.recordNpcTalk(npcId).lineIdx);
 
   const [showSchedule, setShowSchedule] = useState(false);
 
-  const hasQuestItem = engine.getItemCount(def.questItemRequired) > 0;
-  const reqItemName = getItem(def.questItemRequired).name;
+  const storyState = engine.getNPCStoryState(npcId);
+  const currentStep = storyState?.currentStep || null;
 
   const oppState = engine.getNPCOpportunity(npcId);
   const readyTasks = engine.getNPCReadyTasks(npcId);
@@ -109,8 +105,8 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
     engine.world.incursionEnemiesRemaining > 0
   );
 
-  const handleTurnIn = () => {
-    if (engine.completeNpcQuest(npcId)) {
+  const handleTurnIn = (choiceId?: string) => {
+    if (engine.completeNpcQuest(npcId, choiceId)) {
       onRefresh();
     }
   };
@@ -138,6 +134,14 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
   const hasCureItem = engine.getItemCount('plague_panacea') > 0 || engine.getItemCount('herbal_tonic') > 0;
   const actProgression = engine.getActProgression();
   const actGuidance = getNpcActGuidance(engine.player.professionId, actProgression, npcId);
+  const canProbeSecret =
+    engine.player.professionId === 'rogue' ||
+    npc.trust >= 35 ||
+    (currentStep?.reqType === 'secret' && !currentStep.reqTargetNpcId && npc.trust >= 30);
+  const canRecordTestimony =
+    engine.player.professionId === 'bard' ||
+    npc.talkCount >= 2 ||
+    (currentStep?.reqType === 'testimony' && !currentStep.reqTargetNpcId);
 
   return (
     <div className="space-y-4">
@@ -149,6 +153,11 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
           {npc.status === 'sick' && (
             <span className="px-2 py-0.5 rounded bg-purple-900/70 border border-purple-500/40 text-purple-200 font-semibold">
               Demon Plague
+            </span>
+          )}
+          {npc.status === 'enlisted' && (
+            <span className="px-2 py-0.5 rounded bg-amber-900/60 border border-amber-500/40 text-amber-200 font-semibold">
+              Enlisted Watch
             </span>
           )}
         </span>
@@ -169,8 +178,13 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
         </div>
       </div>
 
-      <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 text-slate-100 leading-relaxed">
-        "{phaseLines[lineIdx]}"
+      <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 text-slate-100 leading-relaxed space-y-2">
+        <div>"{phaseLines[lineIdx]}"</div>
+        {storyState?.dialogueEcho && (
+          <div className="pt-2 border-t border-slate-800/80 text-xs text-amber-200/90">
+            "{storyState.dialogueEcho}"
+          </div>
+        )}
       </div>
 
       {actGuidance && (
@@ -179,6 +193,111 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
             Act {actProgression.currentAct} Guidance:
           </span>
           <span>{actGuidance}</span>
+        </div>
+      )}
+
+      {/* Multi-Step Story Arc */}
+      {storyState && storyState.totalSteps > 0 && (
+        <div
+          className={`p-3.5 rounded-lg border space-y-2.5 ${
+            storyState.completed
+              ? 'bg-[#0f1d1b] border-emerald-700/50'
+              : storyState.requirementMet
+                ? 'bg-[#141a24] border-amber-500/60'
+                : 'bg-slate-900/90 border-slate-800'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 font-semibold text-amber-200">
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {storyState.completed
+                  ? `${def.name} Story Arc Complete`
+                  : `Story Step ${storyState.currentStepIndex + 1}/${storyState.totalSteps}: ${currentStep?.title}`}
+              </span>
+            </div>
+            <span className="font-mono tabular-nums text-[11px] text-slate-300">
+              {storyState.progressLabel}
+            </span>
+          </div>
+
+          {currentStep && (
+            <>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {currentStep.narrativePrompt}
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1 border-t border-slate-800/80">
+                <span
+                  className={`flex items-center gap-1.5 ${
+                    storyState.requirementMet ? 'text-emerald-300 font-medium' : 'text-slate-300'
+                  }`}
+                >
+                  {storyState.requirementMet ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Circle className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+                  )}
+                  <span>{storyState.requirementSummary}</span>
+                </span>
+                <span className="font-mono tabular-nums text-[11px] text-amber-300">
+                  +{currentStep.rewardGold}g · +75 XP
+                </span>
+              </div>
+
+              {storyState.choices.length > 0 ? (
+                <div className="space-y-2 pt-1">
+                  <div className="text-[11px] font-semibold text-slate-300">
+                    Choose How to Resolve:
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {storyState.choices.map((choice) => (
+                      <button
+                        key={choice.id}
+                        disabled={!choice.available || npc.status === 'dead'}
+                        onClick={() => handleTurnIn(choice.id)}
+                        className={`p-2.5 rounded-md border text-left transition-colors ${
+                          choice.available && npc.status !== 'dead'
+                            ? 'bg-slate-950/80 hover:bg-amber-950/40 border-amber-500/60 text-slate-100 cursor-pointer'
+                            : 'bg-slate-950/40 border-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-amber-200">{choice.label}</div>
+                        <div className="text-[11px] text-slate-300 mt-1 leading-snug">
+                          {choice.description}
+                        </div>
+                        {!choice.available && choice.unavailableReason && (
+                          <div className="text-[11px] text-rose-300 mt-1">
+                            Locked: {choice.unavailableReason}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="pt-1">
+                  <button
+                    onClick={() => handleTurnIn()}
+                    disabled={!storyState.requirementMet || npc.status === 'dead'}
+                    className={`px-3.5 py-2 rounded-md text-xs font-semibold ${
+                      storyState.requirementMet && npc.status !== 'dead'
+                        ? 'bg-amber-600 hover:bg-amber-500 text-slate-950 cursor-pointer'
+                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    Advance Story Step ({storyState.requirementSummary})
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {storyState.outcomeText && (
+            <div className="text-xs text-emerald-200/90 pt-1.5 border-t border-slate-800/80">
+              <span className="font-semibold text-emerald-300">Consequence: </span>
+              <span>{storyState.outcomeText}</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -316,21 +435,7 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
       )}
 
       <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
-        {!npc.questCompleted && (
-          <button
-            onClick={handleTurnIn}
-            disabled={!hasQuestItem}
-            className={`px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer ${
-              hasQuestItem
-                ? 'bg-amber-600 hover:bg-amber-500 text-slate-950'
-                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-            }`}
-          >
-            {def.questTitle}: Give {reqItemName} (+{def.questRewardGold}g · +75 XP)
-          </button>
-        )}
-
-        {(engine.player.professionId === 'rogue' || npc.trust >= 40) && !npc.secretDiscovered && (
+        {canProbeSecret && !npc.secretDiscovered && (
           <button
             onClick={handleExtractSecret}
             className="px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-purple-200 border border-purple-500/40 cursor-pointer"
@@ -339,7 +444,7 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
           </button>
         )}
 
-        {(engine.player.professionId === 'bard' || npc.talkCount >= 2) && !npc.testimonyCollected && (
+        {canRecordTestimony && !npc.testimonyCollected && (
           <button
             onClick={handleCollectTestimony}
             className="px-3.5 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-pink-200 border border-pink-500/40 cursor-pointer"
