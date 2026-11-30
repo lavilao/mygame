@@ -1,3 +1,5 @@
+import type { ActProgressSummary } from './data/professionActGoals';
+
 export type ProfessionId =
   | 'hero'
   | 'blacksmith'
@@ -645,6 +647,8 @@ export interface WorldRuntimeState {
   acceptedTaskIds: string[];
   completedTaskIds: string[];
   completedActGoals: string[];
+  /** Highest campaign act unlocked by completed objectives (1..3). */
+  actStage?: 1 | 2 | 3;
   claimedOpportunityKeys: string[];
   /** Dishes actually cooked this life (feeds the Cook legacy). */
   cookedDishes: string[];
@@ -758,6 +762,8 @@ export interface HUDSnapshot {
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
   completedJobClimaxes: ProfessionId[];
   climaxCompletedThisRun: boolean;
+  /** Live act progress for the journal and campaign UI. */
+  actProgress: ActProgressSummary;
   sickNpcCount: number;
   warSynergyCount: number;
   activeEvent: TownEventDef;

@@ -458,6 +458,9 @@ function runWorldAndScheduleAssertions(): BotAssertionResult[] {
   engine.player.skills.combat.level = 5;
   engine.world.demonsSlainThisRun = 10;
   engine.world.demonKingDefeated = true;
+  // Campaign acts now condition the climax: finish them before anchoring.
+  engine.player.questsCompletedCount = 2;
+  engine.syncActGoals();
   const climaxAttempt = engine.attemptJobClimax();
   const unitedVoicesCount = (engine.legacy.completedJobClimaxes || []).length;
 
@@ -1302,25 +1305,47 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   for (const skill of Object.keys(achieved.player.skills) as (keyof typeof achieved.player.skills)[]) {
     achieved.player.skills[skill].level = 10;
   }
-  achieved.player.discoveredSpells = ['Fire Spark', 'Thunderbolt Arc', 'Bastion Heal', 'Chrono Seal'];
-  achieved.player.qiStage = 8;
-  achieved.player.gold = 900;
+  achieved.player.discoveredSpells = [
+    'Fire Spark',
+    'Thunderbolt Arc',
+    'Bastion Heal',
+    'Chrono Seal',
+    'Boiling Mist',
+    'Leyline Bloom',
+  ];
+  achieved.player.qiStage = 10;
+  achieved.player.gold = 1200;
   achieved.player.trauma = 10;
+  achieved.player.questsCompletedCount = 5;
+  achieved.player.inventory.push(
+    { id: 'iron_ore', qty: 10 },
+    { id: 'wheat', qty: 6 },
+    { id: 'mana_crystal', qty: 3 },
+    { id: 'wild_herb', qty: 5 },
+    { id: 'linen_cloth', qty: 5 },
+    { id: 'river_fish', qty: 12 },
+    { id: 'wood_common', qty: 8 },
+    { id: 'spirit_wood', qty: 2 },
+    { id: 'abyssal_ore', qty: 2 },
+    { id: 'guard_uniform', qty: 1 },
+    { id: 'unbroken_mantle', qty: 1 }
+  );
   achieved.world.foodReserves = 100;
   achieved.world.armySupplies = 90;
   achieved.world.villageMorale = 90;
   achieved.world.demonsSlainThisRun = 20;
   achieved.world.demonKingDefeated = true;
-  achieved.world.secretsFound = ['a', 'b', 'c', 'd'];
+  achieved.world.secretsFound = ['a', 'b', 'c', 'd', 'e', 'f'];
   achieved.world.plagueCuredThisRun = true;
   achieved.world.patientsHealed = 3;
-  achieved.world.cookedDishes = ['war_feast'];
+  achieved.world.songsPerformed = 6;
+  achieved.world.cookedDishes = ['hearth_stew', 'war_feast', 'demon_delicacy'];
   achieved.world.mantleWovenThisRun = true;
   achieved.world.fishRelicFoundThisRun = true;
   achieved.world.forestPactMadeThisRun = true;
   achieved.world.chronicleWritten = 'raw_truth';
   achieved.world.testimoniesCollected = ['one', 'two', 'three'];
-  achieved.world.decreesResolved = 4;
+  achieved.world.decreesResolved = 6;
   achieved.world.demonThreat = 10;
   achieved.legacy.abyssSealed = true;
   achieved.legacy.forgedWeaponId = 'ultima_esperanza';
@@ -1344,19 +1369,29 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   };
 
   const allAchieved = PROFESSIONS.every((p) => {
-    const { completed, total } = evaluateProfessionActGoals(p.id, achievedCtx);
-    return completed.length === total && total === 3;
+    const result = evaluateProfessionActGoals(p.id, achievedCtx);
+    return (
+      result.total === 3 &&
+      result.stage === 3 &&
+      result.goals.every(
+        (g) => g.completed && !g.locked && g.current === g.target
+      )
+    );
   });
   const noneUntouched = PROFESSIONS.every((p) => {
-    const { completed } = evaluateProfessionActGoals(p.id, untouchedCtx);
-    return completed.length === 0;
+    const result = evaluateProfessionActGoals(p.id, untouchedCtx);
+    return (
+      result.completed.length === 0 &&
+      result.stage === 1 &&
+      result.goals.filter((g) => g.act > 1).every((g) => g.locked)
+    );
   });
   results.push({
     name: 'Act-Goal Progression Table',
     passed: distinct && countOk && allAchieved && noneUntouched,
     details:
       distinct && countOk && allAchieved && noneUntouched
-        ? 'All 16 professions expose 3 distinct act goals that resolve on real run state and stay closed on an untouched run.'
+        ? 'All 16 professions expose 3 distinct numeric acts, unlock sequentially, and stay locked on an untouched run.'
         : `distinct=${distinct}, countOk=${countOk}, allAchieved=${allAchieved}, noneUntouched=${noneUntouched}`,
   });
 
@@ -1377,9 +1412,44 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   engine.startNewRun('hero', appearance('ActSync'));
   engine.world.day = 271;
   engine.world.phase = 4;
-  engine.player.skills.combat.level = 5;
+  engine.player.skills.combat.level = 2;
+  engine.player.questsCompletedCount = 2;
   engine.syncActGoals();
-  const syncOk = (engine.world.completedActGoals || []).length >= 1;
+  const act1Ok =
+    engine.world.actStage === 2 &&
+    (engine.world.completedActGoals || []).includes('hero_act1');
+  engine.world.demonsSlainThisRun = 8;
+  engine.syncActGoals();
+  const act2Ok =
+    engine.world.actStage === 3 &&
+    (engine.world.completedActGoals || []).includes('hero_act2');
+  engine.world.demonKingDefeated = true;
+  engine.syncActGoals();
+  const act3Ok =
+    (engine.world.completedActGoals || []).includes('hero_act3') &&
+    engine.getActProgress().goals.every((g) => g.completed) &&
+    engine.getActProgress().stage === 3;
+  const syncOk = act1Ok && act2Ok && act3Ok;
+
+  // Acts condition the climax: an otherwise-ready climax stays blocked until
+  // every act objective is complete, then opens.
+  resetLegacy();
+  const gateEngine = makeEngine();
+  gateEngine.startNewRun('hero', appearance('ActGate'));
+  gateEngine.world.day = 271;
+  gateEngine.world.phase = 4;
+  gateEngine.player.skills.combat.level = 5;
+  gateEngine.world.demonsSlainThisRun = 10;
+  gateEngine.world.demonKingDefeated = true;
+  const blockedStatus = gateEngine.getJobClimaxStatus();
+  const actGateBlocks =
+    !blockedStatus.allMet &&
+    blockedStatus.requirements.length === 4 &&
+    blockedStatus.requirements[3].met === false;
+  gateEngine.player.questsCompletedCount = 2;
+  gateEngine.syncActGoals();
+  const openStatus = gateEngine.getJobClimaxStatus();
+  const actGateOpens = openStatus.allMet && gateEngine.attemptJobClimax().ok;
 
   resetLegacy();
   engine = makeEngine();
@@ -1392,13 +1462,13 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   const second = engine.completeNpcQuest('bob');
   const done = engine.npcs.find((n) => n.id === 'bob')!.questCompleted;
   const arcOk = first && second && midStep === 1 && notDone && done;
+  const wiringOk = syncOk && arcOk && actGateBlocks && actGateOpens;
   results.push({
     name: 'Campaign Progression Engine Wiring',
-    passed: syncOk && arcOk,
-    details:
-      syncOk && arcOk
-        ? 'Act goals sync on phase advance and NPC arcs advance step-by-step to completion.'
-        : `syncOk=${syncOk}, arcOk=${arcOk} (midStep=${midStep})`,
+    passed: wiringOk,
+    details: wiringOk
+      ? 'Acts sync sequentially, gate the profession climax until complete, and NPC arcs advance step-by-step.'
+      : `syncOk=${syncOk}, arcOk=${arcOk}, actGateBlocks=${actGateBlocks}, actGateOpens=${actGateOpens} (midStep=${midStep})`,
   });
 
   resetLegacy();

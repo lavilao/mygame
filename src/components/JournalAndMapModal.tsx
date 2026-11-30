@@ -233,14 +233,56 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
               </div>
 
               <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-xs font-semibold text-amber-200 mb-1.5">
-                  {hud.profession.name} Act Progression
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <div className="text-xs font-semibold text-amber-200">
+                    {hud.profession.name} Act Progression
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-mono-num">
+                    Act {hud.actProgress.stage}/3
+                  </div>
                 </div>
-                <ul className="space-y-1 text-xs text-slate-300">
-                  {hud.profession.actGoals.map((g, i) => (
-                    <li key={i}>{g}</li>
+                <ul className="space-y-2 text-xs">
+                  {hud.actProgress.goals.map((g) => (
+                    <li
+                      key={g.id}
+                      className={
+                        g.completed
+                          ? 'text-emerald-300'
+                          : g.locked
+                            ? 'text-slate-500'
+                            : 'text-slate-200'
+                      }
+                    >
+                      <div className="flex items-start gap-1.5">
+                        <span className="mt-0.5">{g.completed ? '✓' : g.locked ? '🔒' : '○'}</span>
+                        <div className="flex-1 min-w-0">
+                          <div className="leading-snug">{g.title}</div>
+                          <div className="text-[11px] text-slate-400">{g.description}</div>
+                          {!g.locked && (
+                            <div className="mt-1 h-1.5 rounded bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full ${g.completed ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                                style={{
+                                  width: `${Math.min(100, (g.current / Math.max(1, g.target)) * 100)}%`,
+                                }}
+                              />
+                            </div>
+                          )}
+                          {!g.locked && (
+                            <div className="text-[10px] text-slate-500 font-mono-num mt-0.5">
+                              {g.current}/{g.target}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </li>
                   ))}
                 </ul>
+                {hud.actProgress.nextActTitle && (
+                  <div className="text-[11px] text-slate-400 mt-2">
+                    Next objective: {hud.actProgress.nextActTitle}
+                  </div>
+                )}
               </div>
             </div>
           )}

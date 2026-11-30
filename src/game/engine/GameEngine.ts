@@ -15,7 +15,10 @@ import {
 } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import { evaluateProfessionEnding } from '../data/professionEndings';
-import { evaluateProfessionActGoals, PROFESSION_ACT_GOALS } from '../data/professionActGoals';
+import {
+  ActProgressSummary,
+  evaluateProfessionActGoals,
+} from '../data/professionActGoals';
 import { getNPCStoryArc, NPC_STORY_ARCS } from '../data/npcStoryArcs';
 import { getSpecializationXpMultiplier } from '../data/professionIdentity';
 import {
@@ -406,6 +409,7 @@ export class GameEngine {
       acceptedTaskIds: [],
       completedTaskIds: [],
       completedActGoals: [],
+      actStage: 1,
       claimedOpportunityKeys: [],
       cookedDishes: [],
       mantleWovenThisRun: false,
@@ -494,6 +498,8 @@ export class GameEngine {
       }
       if (!Array.isArray(this.world.acceptedTaskIds)) this.world.acceptedTaskIds = [];
       if (!Array.isArray(this.world.completedTaskIds)) this.world.completedTaskIds = [];
+      if (!Array.isArray(this.world.completedActGoals)) this.world.completedActGoals = [];
+      if (typeof this.world.actStage !== 'number') this.world.actStage = 1;
       if (!Array.isArray(this.world.claimedOpportunityKeys)) this.world.claimedOpportunityKeys = [];
       if (!Array.isArray(this.world.cookedDishes)) this.world.cookedDishes = [];
       if (typeof this.world.mantleWovenThisRun !== 'boolean') this.world.mantleWovenThisRun = false;
@@ -2066,7 +2072,7 @@ export class GameEngine {
     this.player.cheatCooldownSec = 0;
     this.world.restsUsedToday = 0;
     this.world.skillUsesToday = 0;
-    this.syncActGoals();
+    this.syncActGoals(true);
     this.saveActiveRun();
     soundEngine.playLevelUp();
     this.pushToast(
@@ -3235,12 +3241,53 @@ export class GameEngine {
     return true;
   }
 
-  public syncActGoals() {
-    if (!this.player || !this.world || this.world.runEnded) return;
+  /**
+   * Recomputes the campaign acts from live run state.
+   *
+   * Progress is monotonic within a life: once an objective is completed it
+   * stays completed even if the underlying resource is later spent. Act N+1 is
+   * unlocked only after every earlier act is complete, so day-gated acts cannot
+   * be skipped. Advancing an act grants a small morale boost and a toast.
+   */
+  public syncActGoals(announce = false) {
+    if (!this.player || !this.world) return;
+    const previousStage = this.world.actStage || 1;
     const ctx = this.getEndingContext();
-    const { completed } = evaluateProfessionActGoals(this.player.professionId, ctx);
-    const merged = Array.from(new Set([...(this.world.completedActGoals || []), ...completed]));
+    const result = evaluateProfessionActGoals(this.player.professionId, ctx);
+    const merged = Array.from(
+      new Set([...(this.world.completedActGoals || []), ...result.completed])
+    );
     this.world.completedActGoals = merged;
+    const stage = Math.max(previousStage, result.stage) as 1 | 2 | 3;
+    this.world.actStage = stage;
+
+    if (announce && stage > previousStage && !this.world.runEnded) {
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 3);
+      this.pushToast(
+        `Campaign Act ${stage} unlocked: ${this.getActProgress().goals.find((g) => g.act === stage)?.title || 'next objective'}.`,
+        'good'
+      );
+    }
+  }
+
+  /** Journal-facing view that keeps completed objectives and unlocked acts. */
+  public getActProgress(): ActProgressSummary {
+    const result = evaluateProfessionActGoals(this.player.professionId, this.getEndingContext());
+    const completed = new Set([...(this.world.completedActGoals || []), ...result.completed]);
+    const stage = Math.max(this.world.actStage || 1, result.stage) as 1 | 2 | 3;
+    const goals = result.goals.map((goal) => ({
+      ...goal,
+      completed: completed.has(goal.id),
+      locked: goal.act > stage,
+    }));
+    const nextGoal = goals.find((g) => g.act === stage && !g.completed);
+    return {
+      ...result,
+      stage,
+      goals,
+      completed: Array.from(completed),
+      nextActTitle: nextGoal ? nextGoal.title : null,
+    };
   }
 
   private getEndingContext() {
@@ -3278,12 +3325,28 @@ export class GameEngine {
 
   public getJobClimaxStatus(): EvaluatedJobClimax {
     const sickCount = this.npcs.filter((n) => n.status === 'sick').length;
-    return evaluateJobClimax(this.player.professionId, {
+    const base = evaluateJobClimax(this.player.professionId, {
       player: this.player,
       world: this.world,
       legacy: this.legacy,
       sickNpcCount: sickCount,
     });
+    // Campaign acts condition the climax: the profession's war anchor can only
+    // be triggered once every act objective for this life is complete.
+    const act = this.getActProgress();
+    const actsDone = act.goals.length > 0 && act.goals.every((g) => g.completed);
+    const requirements = [
+      ...base.requirements,
+      {
+        label: `Complete all three campaign acts (${act.completed.length}/${act.total})`,
+        met: actsDone,
+      },
+    ];
+    return {
+      ...base,
+      requirements,
+      allMet: base.allMet && actsDone,
+    };
   }
 
   public attemptJobClimax(): { ok: boolean; message: string } {
@@ -4952,6 +5015,7 @@ export class GameEngine {
         this.pushToast(`${skill.charAt(0).toUpperCase() + skill.slice(1)} reached Level ${prog.level}!`, 'good');
       }
     }
+    this.syncActGoals(true);
   }
 
   public spawnParticles(x: number, y: number, color: string, count: number) {
@@ -4992,6 +5056,7 @@ export class GameEngine {
 
   public emitHud() {
     if (!this.player || !this.world) return;
+    this.syncActGoals(false);
     const prof = getProfessionById(this.player.professionId);
     const skill = this.player.skills[prof.primarySkill];
     const phaseName =
@@ -5069,6 +5134,7 @@ export class GameEngine {
       highestProfessionLevels: { ...(this.legacy.highestProfessionLevels || {}) },
       completedJobClimaxes: [...(this.legacy.completedJobClimaxes || [])],
       climaxCompletedThisRun: Boolean(this.world.climaxCompletedThisRun),
+      actProgress: this.getActProgress(),
       sickNpcCount: this.npcs.filter((n) => n.status === 'sick').length,
       warSynergyCount: (this.legacy.completedJobClimaxes || []).length,
       activeEvent: this.getCurrentTownEvent(),
