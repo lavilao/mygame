@@ -351,3 +351,50 @@ The audit observed `test:bots` invoking `tsx` without a declared `tsx` dependenc
 ### Architecture review conclusion
 
 React + TypeScript + Vite + Canvas + LocalStorage is a valid current architecture. The review's recommendation to modularize `GameEngine.ts` and interaction panels is incremental, not a request to change technologies. Keep logic, world state, rendering, input, persistence, and UI conceptually separate so a later port (if ever desired) would replace presentation/input/persistence rather than every profession. Do not spend current development effort preparing a hypothetical Love2D migration.
+
+## 365-Day World Simulation, Endings & Softlock Safeguards
+
+### Victory Conditions
+
+1. **Slayer Victory (`VICTORY_SLAYER`)**: In Phase 4 (Day 271+, Demon Frontier Gate unlocked), defeat **Malakor, the Eclipse Sovereign** in the East Old Forest. For Hero runs, `onEnemyDefeated` also auto-anchors the **Eclipse Gatebreaker** War Climax if met before committing legacy.
+2. **Profession Survivor Victory (`VICTORY_SURVIVOR` — Day 365)**: Survive to Day 365 with the settlement intact (`foodReserves > 0` and not both `armySupplies <= 0 && villageMorale <= 0`) AND fulfill your active profession's milestone in `PROFESSION_ENDINGS`:
+   - **Hero**: Defeat Malakor, or reach Combat Lv.6 with 10+ demons slain.
+   - **Soldier**: Hold `armySupplies >= 70%`, `trauma < 50`, and slay 6+ raiders.
+   - **Blacksmith**: Forge **Matademonios** (`demon_slayer`) or **Última Esperanza** (`ultima_esperanza`).
+   - **Farmer**: Hold `foodReserves >= 80%` with Farming Lv.4+.
+   - **Mage**: Synthesize 3+ Grimoire spells with Arcana Lv.4+.
+   - **Cultivator**: Reach Qi Condensation Stage 7+.
+   - **Merchant**: Hold 350g+ with Commerce Lv.4+.
+   - **Rogue**: Uncover 3+ villager secrets with Stealth Lv.4+.
+   - **Alchemist**: Synthesize Sanctified Panacea, cure 2+ patients, or carry the inherited plague formula.
+   - **Cook**: Prepare the War Banquet (`war_feast`) or 3+ Hearthside Stews with `foodReserves >= 60%`.
+   - **Tailor**: Weave **The Unbroken Mantle** (`unbroken_mantle`).
+   - **Fisher**: Catch **The Sleepless Leviathan-Fry** (`sleepless_fish`).
+   - **Lumberjack**: Forge the Heartwood Pact or hold 3+ Spirit Wood.
+   - **Miner**: Seal the Abyssal Shaft, or reach Mining Lv.6 with `demonThreat <= 25%`.
+   - **Bard**: Publish an official Chronicle with 2+ collected testimonies.
+   - **Noble**: Resolve 3+ Town Hall decrees with `villageMorale >= 65%`.
+3. **Miner Abyssal Seal Early Victory (`VICTORY_SURVIVOR`)**: As a **Miner** in **Phase 3+ (Day 181+)** with **Mining Lv.4+**, permanently collapse the Abyssal Shaft (`interactAbyssSeal`) to halt subterranean escalation, set `legacy.abyssSealed = true`, and record the run cleanly through `commitVictoryLegacy`.
+
+### Defeat & Compromise Conditions
+
+1. **Player Fall in Combat (`FALLEN`)**: `player.hp <= 0` ends the run immediately (`endRunInDefeat`), persisting NPC fates and world reserves (with `heroFellEarly` if before Day 365 as Hero).
+2. **Day 365 Collapse or Unmet Milestone (`FALLEN`)**: Reaching Day 365 with `townCollapsed` (`foodReserves <= 0` or `armySupplies <= 0 && villageMorale <= 0`), or failing your profession's `PROFESSION_ENDINGS` milestone, resolves to the profession's `defeatTitle` (`countsAsCompleted: false`). Passive/idle play starves by Day 51 and collapses completely (`0` Food, `0` Army, `0` Morale, `100%` Threat).
+3. **Noble Cold Sanctuary Pact (`PACT`)**: Paying `500g` to the Demon Envoy (`payDemonTribute`) ends the run immediately as `The Cold Truce` (`countsAsCompleted: false`, `nobleBribedDemon = true`, `-10` Morale).
+
+### Softlocks Analyzed & Safeguards Implemented
+
+1. **912-Food Non-Farmer Starvation Wall (Fixed)**: Phase upkeep was tuned to `1` food/day (Phases 1–2), `1–2` alternating (Phase 3), and `2` food/day (Phase 4) (~505 food across 365 days). All professions can supply `foodReserves` via expanded Shipping Bin (`deliverFarmAndForgeGoods`), Granary Rations (`contributeArmySupply('gold_food')`, `-35g -> +10% Food`), silver perch, or hearthside stews without forcing everyone to farm.
+2. **Unbounded Phase 3–4 Plague Morale Drain (Fixed)**: Plague outbreak morale drain is smoothed to `-Math.ceil(sickNow / 2)` (`1–2`/day max instead of `-4`/day), and Cedric's Market (`getMarketTradeIds`) stocks `herbal_tonic` so non-alchemist professions can purchase tonics and cure sick NPCs.
+3. **Phase 3–4 Garrison Attrition & Raider Softlock for Pacifists (Fixed)**: Garrison Supplies drain slowly in Phases 3–4 (mitigated when `soldierTrainedRecruits` is active), while Town Board **Garrison Volley** (`triggerTownEventAction`) scales artillery damage with `armySupplies` (`65 + Math.round(armySupplies * 0.75)`) so civic/artisan professions can defend the walls without inflated personal combat kills or infinite gold farming.
+4. **Premature Miner Abyssal Seal Softlock / Chronicle Bypass (Fixed)**: `interactAbyssSeal()` previously ended runs on `mining >= 4` even in Phase 1 and bypassed `commitVictoryLegacy()`. It now wards threat (`-6%`) before Phase 3/Mining Lv.4 and routes the Phase 3+ collapse through `commitVictoryLegacy()`.
+5. **Hero 365-Day Climax Exclusion (Fixed)**: `JOB_CLIMAXES.hero` previously required `demonKingDefeated`, which immediately ends the run. It now allows either `demonKingDefeated` (Slayer route) OR `demonsSlainThisRun >= 20 && armySupplies >= 75` (365-day Guardian route), and `onEnemyDefeated` auto-anchors Hero Climax on Malakor defeat.
+6. **Negative Carried Legacy Recovery (`0/5/10`)**: Tested to ensure a life starting with depleted `0` Food, `5` Army, and `10` Morale can still recover through active guild, market, and civic play by Day 365.
+7. **Dead NPC Quest Safety**: Dead NPCs are excluded from plague outbreaks, quest completion, secret extraction, and testimony collection so no quest hook hangs on a deceased NPC.
+
+### Verification Commands
+
+- `npm run test:bots` — Runs world integrity checks, NPC schedules, all 16 headless profession bots, cross-run legacy continuity, and the representative 365-day balance slice.
+- `npm run test:balance` — Runs the full reproducible 365-day simulation suite across all 16 professions (`tests/worldBalance.test.ts`), idle collapse, Slayer/Pact/Abyss-Seal endings, and `0/5/10` negative legacy recovery.
+- `npm test` — Runs all automated `node:test` suites (`tests/*.test.ts`).
+

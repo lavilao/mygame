@@ -1853,24 +1853,68 @@ export class GameEngine {
     }
   }
 
-  private deliverFarmAndForgeGoods() {
+  public deliverFarmAndForgeGoods(): { delivered: number; earned: number } {
     let delivered = 0;
     let earned = 0;
-    const shippable = ['wheat', 'carrot', 'potato', 'demon_root', 'steel_blade', 'demon_slayer'];
+    const shippable = [
+      'wheat',
+      'carrot',
+      'potato',
+      'demon_root',
+      'river_fish',
+      'hearth_stew',
+      'war_feast',
+      'wood_common',
+      'spirit_wood',
+      'iron_ore',
+      'abyssal_ore',
+      'steel_blade',
+      'demon_slayer',
+      'guard_uniform',
+      'herbal_tonic',
+      'plague_panacea',
+    ];
+    const { sellMult } = this.getEffectiveMarketMultiplier();
     for (const id of shippable) {
       const qty = this.getItemCount(id);
-      if (qty > 0) {
-        this.removeItem(id, qty);
-        const item = getItem(id);
-        const { sellMult } = this.getEffectiveMarketMultiplier();
-        const val = Math.round(item.basePrice * qty * sellMult);
-        earned += val;
-        delivered += qty;
-        if (item.category === 'crop') {
-          this.world.foodReserves = Math.min(100, this.world.foodReserves + qty * 3);
-        } else {
-          this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 6);
-        }
+      if (qty <= 0) continue;
+      this.removeItem(id, qty);
+      const item = getItem(id);
+      const val = Math.max(1, Math.round(item.basePrice * qty * sellMult));
+      earned += val;
+      delivered += qty;
+
+      if (item.category === 'crop') {
+        this.world.foodReserves = Math.min(100, this.world.foodReserves + qty * 3);
+      } else if (id === 'river_fish') {
+        this.world.foodReserves = Math.min(100, this.world.foodReserves + qty * 4);
+      } else if (id === 'hearth_stew') {
+        this.world.foodReserves = Math.min(100, this.world.foodReserves + qty * 5);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + qty * 2);
+      } else if (id === 'war_feast') {
+        this.world.foodReserves = Math.min(100, this.world.foodReserves + qty * 8);
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 6);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + qty * 4);
+      } else if (id === 'wood_common') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty);
+      } else if (id === 'spirit_wood') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 5);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + qty * 2);
+      } else if (id === 'iron_ore') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 2);
+      } else if (id === 'abyssal_ore') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 6);
+      } else if (id === 'steel_blade') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 10);
+      } else if (id === 'demon_slayer') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 16);
+      } else if (id === 'guard_uniform') {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + qty * 7);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + qty * 3);
+      } else if (id === 'herbal_tonic') {
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + qty * 4);
+      } else if (id === 'plague_panacea') {
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + qty * 8);
       }
     }
     if (delivered > 0) {
@@ -1878,34 +1922,634 @@ export class GameEngine {
       soundEngine.playCoin();
       this.pushToast(`Shipped ${delivered} goods (+${earned}g, boosted town reserves!).`, 'good');
     } else {
-      this.pushToast('Carry harvested crops or forged blades here to ship to the town.', 'info');
+      this.pushToast('Carry crops, fish, stews, timber, ore, or forged gear to ship to town.', 'info');
     }
     this.emitHud();
+    return { delivered, earned };
   }
 
-  private interactAbyssSeal() {
+  public contributeArmySupply(
+    kind:
+      | 'gold'
+      | 'gold_army'
+      | 'gold_food'
+      | 'gold_morale'
+      | 'food'
+      | 'wheat'
+      | 'fish'
+      | 'stew'
+      | 'steel'
+      | 'uniform'
+      | 'timber'
+      | 'tonic'
+  ): { ok: boolean; message: string } {
+    if (kind === 'gold' || kind === 'gold_army') {
+      if (this.player.gold < 40) return { ok: false, message: 'Need 40 gold to equip patrols.' };
+      this.player.gold -= 40;
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 8);
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 1.5).toFixed(1)));
+      soundEngine.playCoin();
+      this.emitHud();
+      return { ok: true, message: 'Funded garrison munitions (+8% Army Supplies, -1.5% Threat).' };
+    }
+    if (kind === 'gold_food') {
+      if (this.player.gold < 35) return { ok: false, message: 'Need 35 gold to purchase granary rations.' };
+      this.player.gold -= 35;
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 10);
+      soundEngine.playCoin();
+      this.emitHud();
+      return { ok: true, message: 'Bought caravan grain & rations (-35g, +10% Food Reserves).' };
+    }
+    if (kind === 'gold_morale') {
+      if (this.player.gold < 35) return { ok: false, message: 'Need 35 gold to sponsor civic relief.' };
+      this.player.gold -= 35;
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 8);
+      soundEngine.playCoin();
+      this.emitHud();
+      return { ok: true, message: 'Sponsored town relief & infirmary stipends (-35g, +8% Morale).' };
+    }
+    if (kind === 'food' || kind === 'wheat') {
+      if (!this.removeItem('wheat', 2)) return { ok: false, message: 'Need Golden Wheat x2.' };
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 8);
+      soundEngine.playSplash();
+      this.emitHud();
+      return { ok: true, message: 'Delivered Golden Wheat x2 to granaries (+8% Food).' };
+    }
+    if (kind === 'fish') {
+      if (!this.removeItem('river_fish', 2)) return { ok: false, message: 'Need Silver Perch x2.' };
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 9);
+      soundEngine.playSplash();
+      this.emitHud();
+      return { ok: true, message: 'Delivered Silver Perch x2 to barracks (+9% Food).' };
+    }
+    if (kind === 'stew') {
+      if (!this.removeItem('hearth_stew', 1)) return { ok: false, message: 'Need Hearthside Stew x1.' };
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 8);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 3);
+      soundEngine.playSplash();
+      this.emitHud();
+      return { ok: true, message: 'Served Hearthside Stew on the wall (+8% Food, +3% Morale).' };
+    }
+    if (kind === 'steel') {
+      if (!this.removeItem('steel_blade', 1)) return { ok: false, message: 'Need Tempered Steel Blade x1.' };
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 15);
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 2).toFixed(1)));
+      soundEngine.playAnvil(true);
+      this.emitHud();
+      return { ok: true, message: 'Armed garrison with Tempered Steel (+15% Army, -2% Threat).' };
+    }
+    if (kind === 'uniform') {
+      if (!this.removeItem('guard_uniform', 1)) return { ok: false, message: 'Need Militia Brigandine x1.' };
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 12);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 2).toFixed(1)));
+      soundEngine.playUiClick();
+      this.emitHud();
+      return { ok: true, message: 'Outfitted squad in Militia Brigandine (+12% Army, +4% Morale).' };
+    }
+    if (kind === 'timber') {
+      if (!this.removeItem('wood_common', 4)) return { ok: false, message: 'Need Oak Timber x4.' };
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 8);
+      soundEngine.playChop();
+      this.emitHud();
+      return { ok: true, message: 'Reinforced eastern palisades (+8% Army Supplies).' };
+    }
+    if (kind === 'tonic') {
+      if (!this.removeItem('herbal_tonic', 1)) return { ok: false, message: 'Need Moonleaf Tonic x1.' };
+      const sickNpc = this.npcs.find((n) => n.status === 'sick');
+      if (sickNpc) {
+        sickNpc.status = 'alive';
+        this.world.patientsHealed += 1;
+        this.world.plagueActiveCount = this.npcs.filter((n) => n.status === 'sick').length;
+      }
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
+      soundEngine.playSplash();
+      this.emitHud();
+      return {
+        ok: true,
+        message: sickNpc
+          ? `Sent Moonleaf Tonic to infirmary: cured ${getNPCDef(sickNpc.id).name} (+6% Morale)!`
+          : 'Donated Moonleaf Tonic to infirmary stores (+6% Morale).',
+      };
+    }
+    return { ok: false, message: 'Unsupported supply action.' };
+  }
+
+  public burnCharcoal(): { ok: boolean; message: string } {
+    if (this.getItemCount('wood_common') < 2) {
+      return { ok: false, message: 'Need Oak Timber x2.' };
+    }
+    if (!this.consumeActionEffort(4, 3, 'burn charcoal')) {
+      return { ok: false, message: 'Too tired to tend the kiln.' };
+    }
+    this.removeItem('wood_common', 2);
+    this.addItem('coal', 2);
+    this.grantSkillXp('smithing', 10);
+    this.advanceMinutes(45);
+    soundEngine.playAnvil(false);
+    this.emitHud();
+    return { ok: true, message: 'Kiln burned Oak Timber x2 into Black Coal x2!' };
+  }
+
+  public smeltGarrisonFittings(): { ok: boolean; message: string } {
+    if (this.getItemCount('iron_ore') < 1 || this.getItemCount('coal') < 1) {
+      return { ok: false, message: 'Need Iron Ore x1 and Black Coal x1.' };
+    }
+    if (!this.consumeActionEffort(4, 3, 'smelt iron stock')) {
+      return { ok: false, message: 'Too tired to work the furnace.' };
+    }
+    this.removeItem('iron_ore', 1);
+    this.removeItem('coal', 1);
+    this.player.gold += 24;
+    this.world.armySupplies = Math.min(100, this.world.armySupplies + 3);
+    this.grantSkillXp('smithing', 14);
+    this.advanceMinutes(45);
+    soundEngine.playCoin();
+    this.emitHud();
+    return { ok: true, message: 'Cast garrison fittings (+24g, +3 Army Supplies).' };
+  }
+
+  public startForgeRecipe(recipe: 'steel_blade' | 'demon_slayer' | 'ultima_esperanza'): boolean {
+    const reqs: Record<typeof recipe, Record<string, number>> = {
+      steel_blade: { iron_ore: 2, coal: 2 },
+      demon_slayer: { iron_ore: 2, coal: 2, demon_ichor: 1 },
+      ultima_esperanza: { abyssal_ore: 2, spirit_wood: 1, coal: 2 },
+    };
+    const req = reqs[recipe];
+    if (!Object.entries(req).every(([id, q]) => this.getItemCount(id) >= q)) return false;
+    if (!this.consumeActionEffort(12, 8, 'forge')) return false;
+    Object.entries(req).forEach(([id, q]) => this.removeItem(id, q));
+    soundEngine.playAnvil(false);
+    this.emitHud();
+    return true;
+  }
+
+  public completeForgeRecipe(
+    recipe: 'steel_blade' | 'demon_slayer' | 'ultima_esperanza',
+    avgQuality: number
+  ): { outId: string; message: string } {
+    const avg = Math.max(0, Math.min(100, Math.round(avgQuality)));
+    this.world.forgeOverdriveActive = false;
+    const outId = avg < 30 ? 'broken_sword' : recipe;
+    this.addItem(outId, 1);
+    this.equipItem(outId);
+    this.grantSkillXp('smithing', 24 + Math.round(avg * 0.25));
+    if (outId === 'demon_slayer' || outId === 'ultima_esperanza') {
+      this.legacy.forgedWeaponId = outId;
+      this.legacy.forgedWeaponQuality = Math.max(this.legacy.forgedWeaponQuality || 0, avg);
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 8);
+    }
+    this.advanceHours(3, false);
+    this.emitHud();
+    return { outId, message: `Forged ${getItem(outId).name} (${avg}% Temper Quality)!` };
+  }
+
+  public castFishingLine(): boolean {
+    return this.consumeActionEffort(4, 3, 'cast line');
+  }
+
+  public resolveFishingCatch(goodCatch: boolean): { caughtId: string | null; rare: boolean; message: string } {
+    if (!goodCatch) {
+      soundEngine.playSplash();
+      return { caughtId: null, rare: false, message: 'The line slipped! Cast again.' };
+    }
+    const rareChance = this.player.professionId === 'fisher' ? 0.32 : 0.22;
+    const rare = this.world.phase >= 2 && Math.random() < rareChance;
+    const item = rare ? 'sleepless_fish' : 'river_fish';
+    this.addItem(item, 1);
+    this.grantSkillXp('fishing', rare ? 36 : 14);
+    this.advanceHours(1, false);
+    soundEngine.playCoin();
+    if (rare) {
+      this.world.fishRelicFoundThisRun = true;
+      this.legacy.fishRelicFound = true;
+    }
+    this.emitHud();
+    return { caughtId: item, rare, message: `Caught ${getItem(item).name}!` };
+  }
+
+  public synthesizeRuneSpell(runes: [string, string]): { ok: boolean; spell?: string; message: string } {
+    if (runes.length < 2 || this.getItemCount('mana_crystal') < 1 || this.player.focus < 12) {
+      return { ok: false, message: 'Need 2 runes, Mana Shard x1, and 12 Focus.' };
+    }
+    if (!this.consumeActionEffort(4, 4, 'synthesize runes')) {
+      return { ok: false, message: 'Too exhausted to channel runes.' };
+    }
+    this.removeItem('mana_crystal', 1);
+    this.player.focus = Math.max(0, this.player.focus - 12);
+    const pair = [...runes].sort().join('+');
+    let spell = 'Arcane Pulse';
+    if (pair === 'Air+Fire') spell = 'Thunderbolt Arc';
+    else if (pair === 'Earth+Life') spell = 'Bastion Heal';
+    else if (pair === 'Death+Time') spell = 'Chrono Seal';
+    else if (pair === 'Fire+Water') spell = 'Boiling Mist';
+
+    if (!this.player.discoveredSpells.includes(spell)) {
+      this.player.discoveredSpells.push(spell);
+    }
+    this.grantSkillXp('arcana', 24);
+    this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
+    this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 3).toFixed(1)));
+    soundEngine.playSpell();
+    this.emitHud();
+    return {
+      ok: true,
+      spell,
+      message: `Synthesized "${spell}"! Town wards strengthened (+5 Army, -3% Threat).`,
+    };
+  }
+
+  public brewAlchemyRecipe(
+    outId: 'herbal_tonic' | 'plague_panacea' | 'ashen_tonic' | 'leviathan_elixir'
+  ): { ok: boolean; message: string } {
+    if (outId === 'herbal_tonic') {
+      if (this.getItemCount('wild_herb') < 2) return { ok: false, message: 'Need Moonleaf Herb x2.' };
+      if (!this.consumeActionEffort(8, 5, 'brew tonic')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('wild_herb', 2);
+      this.addItem('herbal_tonic', 1);
+      this.grantSkillXp('alchemy', 16);
+      soundEngine.playSplash();
+      this.emitHud();
+      return { ok: true, message: 'Brewed Moonleaf Tonic.' };
+    }
+    if (outId === 'ashen_tonic') {
+      if (this.getItemCount('demon_root') < 1 || this.getItemCount('wild_herb') < 1) {
+        return { ok: false, message: 'Need Ashen Demon-Root x1 and Moonleaf x1.' };
+      }
+      if (!this.consumeActionEffort(8, 5, 'distill antitoxin')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('demon_root', 1);
+      this.removeItem('wild_herb', 1);
+      this.addItem('herbal_tonic', 2);
+      this.grantSkillXp('alchemy', 24);
+      soundEngine.playSplash();
+      this.pushToast('Distilled Moonleaf Tonic x2 from Ashen Demon-Root!', 'good');
+      this.emitHud();
+      return { ok: true, message: 'Distilled Moonleaf Tonic x2!' };
+    }
+    if (outId === 'plague_panacea') {
+      if (this.getItemCount('wild_herb') < 2 || this.getItemCount('demon_ichor') < 1) {
+        return { ok: false, message: 'Need Moonleaf Herb x2 and Demon Essence x1.' };
+      }
+      if (!this.consumeActionEffort(8, 6, 'distill panacea')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('wild_herb', 2);
+      this.removeItem('demon_ichor', 1);
+      this.addItem('plague_panacea', 1);
+      this.world.plagueCuredThisRun = true;
+      this.legacy.plagueCured = true;
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 8);
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 3).toFixed(1)));
+      this.grantSkillXp('alchemy', 38);
+      soundEngine.playLevelUp();
+      this.pushToast('Distilled Sanctified Panacea (+8 Morale, -3% Threat)!', 'good');
+      this.emitHud();
+      return { ok: true, message: 'Distilled Sanctified Panacea!' };
+    }
+    if (outId === 'leviathan_elixir') {
+      if (this.getItemCount('sleepless_fish') < 1) {
+        return { ok: false, message: 'Need Sleepless Leviathan-Fry x1.' };
+      }
+      if (!this.consumeActionEffort(8, 6, 'refine abyssal elixir')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('sleepless_fish', 1);
+      this.addItem('plague_panacea', 2);
+      this.player.maxHp += 12;
+      this.player.hp = this.player.maxHp;
+      this.player.trauma = 0;
+      this.grantSkillXp('alchemy', 48);
+      soundEngine.playLevelUp();
+      this.pushToast('Abyssal Catalyst refined! (+12 Max HP, Trauma cleared, Panacea x2)', 'good');
+      this.emitHud();
+      return { ok: true, message: 'Abyssal Catalyst refined!' };
+    }
+    return { ok: false, message: 'Unknown formula.' };
+  }
+
+  public cookHearthRecipe(
+    id: 'hearth_stew' | 'root_stew' | 'war_feast' | 'demon_delicacy'
+  ): { ok: boolean; message: string } {
+    if (id === 'hearth_stew') {
+      const hasGrain = this.getItemCount('wheat') >= 1 || this.getItemCount('carrot') >= 1;
+      if (!hasGrain || this.getItemCount('wild_herb') < 1) {
+        return { ok: false, message: 'Need Wheat or Carrot x1 + Moonleaf x1.' };
+      }
+      if (!this.consumeActionEffort(8, 5, 'cook stew')) return { ok: false, message: 'Exhausted.' };
+      if (this.getItemCount('wheat') >= 1) this.removeItem('wheat', 1);
+      else this.removeItem('carrot', 1);
+      this.removeItem('wild_herb', 1);
+      this.addItem('hearth_stew', 1);
+      this.recordCookedDish('hearth_stew');
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 3);
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 3);
+      this.grantSkillXp('cooking', 16);
+      soundEngine.playSplash();
+      this.emitHud();
+      return { ok: true, message: 'Cooked Hearthside Stew (+3 Food, +3 Morale).' };
+    }
+    if (id === 'root_stew') {
+      if (this.getItemCount('potato') < 1 || this.getItemCount('carrot') < 1) {
+        return { ok: false, message: 'Need Potato x1 + Carrot x1.' };
+      }
+      if (!this.consumeActionEffort(8, 5, 'cook root stew')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('potato', 1);
+      this.removeItem('carrot', 1);
+      this.addItem('hearth_stew', 2);
+      this.recordCookedDish('hearth_stew');
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 4);
+      this.grantSkillXp('cooking', 22);
+      soundEngine.playSplash();
+      this.emitHud();
+      return { ok: true, message: 'Cooked Root Cellar Pot (Stew x2, +4 Food, +4 Morale).' };
+    }
+    if (id === 'war_feast') {
+      if (this.getItemCount('wheat') < 2 || this.getItemCount('river_fish') < 1) {
+        return { ok: false, message: 'Need Wheat x2 + Silver Perch x1.' };
+      }
+      if (!this.consumeActionEffort(8, 5, 'cook banquet')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('wheat', 2);
+      this.removeItem('river_fish', 1);
+      this.addItem('war_feast', 1);
+      this.recordCookedDish('war_feast');
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 6);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
+      this.grantSkillXp('cooking', 28);
+      soundEngine.playLevelUp();
+      this.emitHud();
+      return { ok: true, message: 'Prepared Vanguard War Banquet (+6 Food, +5 Army, +4 Morale).' };
+    }
+    if (id === 'demon_delicacy') {
+      if (this.getItemCount('demon_ichor') < 1 || this.getItemCount('wild_herb') < 1) {
+        return { ok: false, message: 'Need Demon Essence x1 + Moonleaf x1.' };
+      }
+      if (!this.consumeActionEffort(8, 6, 'cook roast')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('demon_ichor', 1);
+      this.removeItem('wild_herb', 1);
+      this.addItem('demon_delicacy', 1);
+      this.recordCookedDish('demon_delicacy');
+      this.grantSkillXp('cooking', 34);
+      soundEngine.playSpell();
+      this.emitHud();
+      return { ok: true, message: 'Cooked Forbidden Ember Roast.' };
+    }
+    return { ok: false, message: 'Unknown dish.' };
+  }
+
+  public sewTailorRecipe(
+    id: 'guard_uniform' | 'demon_disguise' | 'unbroken_mantle'
+  ): { ok: boolean; message: string } {
+    if (id === 'guard_uniform') {
+      if (this.getItemCount('linen_cloth') < 2 || this.getItemCount('iron_ore') < 1) {
+        return { ok: false, message: 'Need Woven Linen x2 + Iron Ore x1.' };
+      }
+      if (!this.consumeActionEffort(10, 6, 'sew uniform')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('linen_cloth', 2);
+      this.removeItem('iron_ore', 1);
+      this.addItem('guard_uniform', 1);
+      this.equipItem('guard_uniform');
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 2);
+      this.grantSkillXp('tailoring', 18);
+      this.emitHud();
+      return { ok: true, message: 'Sewed Militia Brigandine (+5 Army, +2 Morale).' };
+    }
+    if (id === 'demon_disguise') {
+      if (this.getItemCount('linen_cloth') < 2 || this.getItemCount('demon_ichor') < 1) {
+        return { ok: false, message: 'Need Woven Linen x2 + Demon Essence x1.' };
+      }
+      if (!this.consumeActionEffort(10, 6, 'weave cloak')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('linen_cloth', 2);
+      this.removeItem('demon_ichor', 1);
+      this.addItem('demon_disguise', 1);
+      this.equipItem('demon_disguise');
+      this.grantSkillXp('tailoring', 30);
+      this.emitHud();
+      return { ok: true, message: 'Wove Ashen Veil Cloak.' };
+    }
+    if (id === 'unbroken_mantle') {
+      if (this.getItemCount('linen_cloth') < 3 || this.getItemCount('spirit_wood') < 1) {
+        return { ok: false, message: 'Need Woven Linen x3 + Spirit Wood x1.' };
+      }
+      if (!this.consumeActionEffort(10, 7, 'weave mantle')) return { ok: false, message: 'Exhausted.' };
+      this.removeItem('linen_cloth', 3);
+      this.removeItem('spirit_wood', 1);
+      this.addItem('unbroken_mantle', 1);
+      this.equipItem('unbroken_mantle');
+      this.recordTailorMantle();
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 8);
+      this.grantSkillXp('tailoring', 45);
+      this.emitHud();
+      return { ok: true, message: 'Wove The Unbroken Mantle (+8 Morale)!' };
+    }
+    return { ok: false, message: 'Unknown pattern.' };
+  }
+
+  public performBardStage(advanceTime = true): { ok: boolean; message: string } {
+    if ((this.world.lastPerformDay ?? 0) === this.world.day) {
+      return { ok: false, message: 'Already performed today (1/day).' };
+    }
+    if (!this.consumeActionEffort(18, 12, 'perform')) {
+      return { ok: false, message: 'Exhausted — rest before taking the stage.' };
+    }
+    this.world.lastPerformDay = this.world.day;
+    this.world.songsPerformed += 1;
+    this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
+    this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 1.5).toFixed(1)));
+    this.player.gold += 16;
+    this.grantSkillXp('lore', 18);
+    if (advanceTime) this.advanceHours(2, false);
+    soundEngine.playLevelUp();
+    this.pushToast('Performed at The Cracked Cup (+16g, +4 Morale).', 'good');
+    this.emitHud();
+    return { ok: true, message: 'Performed ballad (+16g, +4 Morale).' };
+  }
+
+  public publishBardChronicle(canon: 'heroic_myth' | 'raw_truth' | 'propaganda'): { ok: boolean; message: string } {
+    if (this.world.testimoniesCollected.length < 2) {
+      return { ok: false, message: 'Record at least 2 villager testimonies first.' };
+    }
+    const firstPublish = this.world.chronicleWritten === 'none';
+    this.world.chronicleWritten = canon;
+    if (firstPublish) {
+      this.grantSkillXp('lore', 45);
+    }
+    soundEngine.playSpell();
+    const label = canon.replace('_', ' ');
+    this.pushToast(`Published Official Chronicle (${label})!`, 'good');
+    this.emitHud();
+    return { ok: true, message: `Published Official Chronicle (${label}).` };
+  }
+
+  public issueNobleDecree(
+    kind: 'tax' | 'relief' | 'conscript',
+    advanceTime = true
+  ): { ok: boolean; message: string } {
+    if ((this.world.lastDecreeDay ?? 0) === this.world.day) {
+      return { ok: false, message: 'Already issued today’s Town Hall decree.' };
+    }
+    if (this.player.focus < 14) {
+      return { ok: false, message: 'Need 14 Authority Focus to sign a decree.' };
+    }
+    if (kind === 'tax') {
+      this.player.gold += 60;
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - 8);
+      this.pushToast('Levied Emergency War Tax (+60g, -8 Morale).', 'warn');
+    } else if (kind === 'relief') {
+      if (this.player.gold < 50) return { ok: false, message: 'Need 50 gold to subsidize granaries.' };
+      this.player.gold -= 50;
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 12);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 10);
+      this.pushToast('Funded Granary Relief (-50g, +12 Food, +10 Morale).', 'good');
+    } else {
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 14);
+      this.world.foodReserves = Math.max(0, this.world.foodReserves - 8);
+      this.pushToast('Enlisted Farm Militia (+14 Army, -8 Food).', 'warn');
+    }
+
+    this.player.focus = Math.max(0, this.player.focus - 14);
+    this.world.lastDecreeDay = this.world.day;
+    this.world.decreesResolved += 1;
+    this.grantSkillXp('politics', 22);
+    if (advanceTime) this.advanceHours(2, false);
+    soundEngine.playUiClick();
+    this.emitHud();
+    return { ok: true, message: `Issued ${kind} decree.` };
+  }
+
+  public getMarketTradeIds(): string[] {
+    return [
+      'wheat',
+      'iron_ore',
+      'coal',
+      'wood_common',
+      'wild_herb',
+      'linen_cloth',
+      'river_fish',
+      'mana_crystal',
+      'herbal_tonic',
+    ];
+  }
+
+  public getMarketTradeQuote(id: string): { buyPrice: number; sellPrice: number; craftedSellPrice: number } {
+    const { buyMult, sellMult } = this.getEffectiveMarketMultiplier();
+    const cedricTrust = this.npcs.find((n) => n.id === 'cedric')?.trust || 0;
+    const trustDiscountMult = cedricTrust >= 50 ? 0.9 : 1;
+    const skillBonus = 1 + this.player.skills.commerce.level * 0.04;
+    const basePrice = getItem(id).basePrice;
+    const buyPrice = Math.max(2, Math.round(basePrice * buyMult * trustDiscountMult));
+    const rawSell = Math.max(1, Math.round(basePrice * sellMult * 0.85 * skillBonus));
+    const sellPrice = Math.min(buyPrice - 1, rawSell);
+    const craftedSellPrice = Math.max(2, Math.round(basePrice * sellMult * 0.9 * skillBonus));
+    return { buyPrice, sellPrice, craftedSellPrice };
+  }
+
+  public buyMarketItem(id: string, qty = 1): boolean {
+    const { buyPrice } = this.getMarketTradeQuote(id);
+    const total = buyPrice * qty;
+    if (qty <= 0 || this.player.gold < total) return false;
+    this.player.gold -= total;
+    this.addItem(id, qty);
+    soundEngine.playCoin();
+    this.emitHud();
+    return true;
+  }
+
+  public sellMarketItem(id: string, isCraftedOrRare = false): { ok: boolean; earned: number } {
+    if (!this.removeItem(id, 1)) return { ok: false, earned: 0 };
+    const quote = this.getMarketTradeQuote(id);
+    const price = isCraftedOrRare ? quote.craftedSellPrice : quote.sellPrice;
+    this.player.gold += price;
+    const curXp = this.world.dailyTradeXp ?? 0;
+    if (curXp < 60) {
+      const xpGain = Math.min(8, 60 - curXp);
+      this.world.dailyTradeXp = curXp + xpGain;
+      this.grantSkillXp('commerce', xpGain);
+    }
+    soundEngine.playCoin();
+    this.emitHud();
+    return { ok: true, earned: price };
+  }
+
+  public attemptQiBreakthrough(advanceTime = true): { ok: boolean; message: string } {
+    const stage = this.player.qiStage;
+    if (stage >= 10) return { ok: false, message: 'Already Awakened Immortal (Stage 10).' };
+    const nextStage = stage + 1;
+    const reqLevel = nextStage + 1;
+    const cultLv = this.player.skills.cultivation.level;
+    if (cultLv < reqLevel) {
+      return { ok: false, message: `Need Cultivation Lv.${reqLevel} (Current Lv.${cultLv}).` };
+    }
+    const catalysts: Array<{ id: string; qty: number }> =
+      nextStage <= 3
+        ? [{ id: 'wild_herb', qty: 1 }]
+        : nextStage <= 6
+          ? [{ id: 'mana_crystal', qty: 1 }]
+          : nextStage <= 9
+            ? [{ id: 'spirit_wood', qty: 1 }]
+            : [{ id: 'spirit_wood', qty: 1 }, { id: 'mana_crystal', qty: 1 }];
+    if (!catalysts.every((c) => this.getItemCount(c.id) >= c.qty)) {
+      return { ok: false, message: 'Missing breakthrough catalyst.' };
+    }
+    if (this.player.focus < 25) return { ok: false, message: 'Need 25 Qi Focus.' };
+    if (!this.consumeActionEffort(25, 14, 'breakthrough')) {
+      return { ok: false, message: 'Exhausted — rest before breakthrough.' };
+    }
+    catalysts.forEach((c) => this.removeItem(c.id, c.qty));
+    this.player.focus = Math.max(0, this.player.focus - 25);
+    if (advanceTime) this.advanceHours(4, false);
+    this.player.qiStage = Math.min(10, this.player.qiStage + 1);
+    this.player.maxHp += 6;
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + 20);
+    this.grantSkillXp('cultivation', 18);
+    soundEngine.playSpell();
+    this.pushToast(`Breakthrough! Reached Qi Stage ${this.player.qiStage}/10 (+6 Max HP)!`, 'good');
+    this.emitHud();
+    return { ok: true, message: `Reached Qi Stage ${this.player.qiStage}/10!` };
+  }
+
+  public extractNpcSecret(npcId: string): boolean {
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc || npc.status === 'dead' || npc.secretDiscovered) return false;
+    const def = getNPCDef(npcId);
+    npc.secretDiscovered = true;
+    if (!this.world.secretsFound.includes(def.secret)) {
+      this.world.secretsFound.push(def.secret);
+    }
+    this.grantSkillXp('stealth', 35);
+    soundEngine.playSpell();
+    this.pushToast(`Uncovered secret about ${def.name}!`, 'good');
+    this.emitHud();
+    return true;
+  }
+
+  public collectNpcTestimony(npcId: string): boolean {
+    const npc = this.npcs.find((n) => n.id === npcId);
+    if (!npc || npc.status === 'dead' || npc.testimonyCollected) return false;
+    const def = getNPCDef(npcId);
+    npc.testimonyCollected = true;
+    const line = `${def.name}: ${def.testimony}`;
+    if (!this.world.testimoniesCollected.includes(line)) {
+      this.world.testimoniesCollected.push(line);
+    }
+    this.grantSkillXp('lore', 35);
+    soundEngine.playUiClick();
+    this.pushToast(`Recorded ${def.name}'s testimony.`, 'good');
+    this.emitHud();
+    return true;
+  }
+
+  public interactAbyssSeal() {
     if (
       this.player.professionId === 'miner' &&
-      (this.world.phase >= 3 || this.player.skills.mining.level >= 4)
+      this.world.phase >= 3 &&
+      this.player.skills.mining.level >= 4
     ) {
-      this.legacy = recordRunIntoLegacy(
-        this.legacy,
-        {
-          professionId: 'miner',
-          characterName: this.player.appearance.name,
-          completedDay: this.world.day,
-          endingTitle: 'Keeper of the Sealed Deep',
-          summary: 'Sealed the lower Abyssal Shaft so demons could not surge beneath the walls.',
-          peakSkillLevel: this.player.level,
-        },
-        {
-          abyssSealed: true,
-          armyReadiness: Math.min(100, this.world.armySupplies + 10),
-          secretsUnlocked: this.world.secretsFound,
-          bestiary: this.legacy.bestiary,
-        }
+      this.legacy.abyssSealed = true;
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 25).toFixed(1)));
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 10);
+      this.commitVictoryLegacy(
+        'VICTORY_SURVIVOR',
+        'You collapsed the Abyssal Shaft, halting the subterranean tide for future generations.'
       );
-      this.finishRun('VICTORY_SURVIVOR', 'You collapsed the Abyssal Shaft, halting the subterranean tide for future generations.');
       return;
     }
 
@@ -1913,8 +2557,8 @@ export class GameEngine {
     if (this.world.claimedOpportunityKeys.includes(key)) {
       this.pushToast(
         this.player.professionId === 'miner'
-          ? 'Reach Mining Lv.4 or Phase 3 (Day 181+) to permanently seal this Abyssal Shaft.'
-          : 'The Abyssal Rift hums quietly. Miners Lv.4+ or Phase 3+ can collapse it permanently.',
+          ? 'Reach Phase 3 (Day 181+) & Mining Lv.4+ to permanently seal this Abyssal Shaft.'
+          : 'The Abyssal Rift hums quietly. Miners in Phase 3+ with Mining Lv.4+ can collapse it permanently.',
         'info'
       );
       return;
@@ -1927,7 +2571,7 @@ export class GameEngine {
     soundEngine.playSpell();
     this.pushToast(
       this.player.professionId === 'miner'
-        ? 'Anchored warning pitons (-6% Demon Threat, +25 Quest XP). Reach Mining Lv.4 or Phase 3 to seal it!'
+        ? 'Anchored warning pitons (-6% Demon Threat, +25 Quest XP). Return in Phase 3+ at Mining Lv.4+ to seal it!'
         : 'Warded abyssal miasma (-6% Demon Threat, +25 Quest XP).',
       'good'
     );
@@ -2484,13 +3128,16 @@ export class GameEngine {
     this.world.dailyTradeXp = 0;
     this.world.dailyContractsClaimedToday = [];
 
-    // Daily Village Upkeep: prevents zero-effort day skipping
-    const foodCost = this.world.phase >= 3 ? 3 : 2;
+    // Daily Village Upkeep: phase-scaled granary draw prevents zero-effort day skipping
+    // while keeping 365-day survival viable across all 16 distinct professions.
+    const foodCost =
+      this.world.phase >= 4 ? 2 :
+      this.world.phase === 3 ? (this.world.day % 2 === 0 ? 2 : 1) : 1;
     if (this.world.foodReserves >= foodCost) {
       this.world.foodReserves -= foodCost;
     } else {
       this.world.foodReserves = 0;
-      this.world.villageMorale = Math.max(0, this.world.villageMorale - 4);
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - 3);
     }
 
     // Prune previous days' opportunity claim keys cleanly
@@ -2541,6 +3188,21 @@ export class GameEngine {
       this.pushToast(phaseTitle, 'danger');
     }
 
+    // Phase 3+: War attrition on Garrison Supplies (mitigated by Soldier veteran squads)
+    if (this.world.phase >= 3 && !this.world.demonKingDefeated) {
+      const trained = Boolean(this.legacy.soldierTrainedRecruits);
+      const armyAttrition =
+        this.world.phase === 3
+          ? (this.world.day % (trained ? 3 : 2) === 0 ? 1 : 0)
+          : (trained && this.world.day % 3 === 0 ? 0 : 1);
+      if (armyAttrition > 0) {
+        this.world.armySupplies = Math.max(0, this.world.armySupplies - armyAttrition);
+        if (this.world.armySupplies === 0) {
+          this.world.villageMorale = Math.max(0, this.world.villageMorale - 2);
+        }
+      }
+    }
+
     // Phase 3+: Demon Plague outbreaks among townsfolk
     if (this.world.phase >= 3 && !this.world.plagueCuredThisRun && !this.legacy.plagueCured) {
       const cap = this.world.phase >= 4 ? 4 : 3;
@@ -2548,7 +3210,7 @@ export class GameEngine {
         (n) => n.status === 'alive' && n.id !== 'kael' && n.id !== 'dorn' && n.id !== 'corvus'
       );
       const currentSick = this.npcs.filter((n) => n.status === 'sick').length;
-      if (currentSick < cap && healthyCivs.length > 0 && (nextPhase === 3 || Math.random() < 0.45)) {
+      if (currentSick < cap && healthyCivs.length > 0 && (nextPhase === 3 || Math.random() < 0.4)) {
         const victim = healthyCivs[Math.floor(Math.random() * healthyCivs.length)];
         victim.status = 'sick';
         victim.speechBubble = '*cough* Need tonic...';
@@ -2559,7 +3221,7 @@ export class GameEngine {
     const sickNow = this.npcs.filter((n) => n.status === 'sick').length;
     this.world.plagueActiveCount = sickNow;
     if (sickNow > 0) {
-      this.world.villageMorale = Math.max(0, this.world.villageMorale - sickNow);
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - Math.ceil(sickNow / 2));
     }
 
     // Market fluctuations
@@ -2573,8 +3235,12 @@ export class GameEngine {
     }
 
     // Demon threat pressure & natural scout replenishment
-    let threatStep = this.legacy.abyssSealed ? 0.35 : 0.55;
-    if (this.legacy.plagueCured) threatStep = Math.max(0.25, threatStep - 0.08);
+    let threatStep =
+      this.world.phase === 1 ? 0.25 :
+      this.world.phase === 2 ? 0.4 :
+      this.world.phase === 3 ? 0.55 : 0.7;
+    if (this.legacy.abyssSealed) threatStep = Math.max(0.15, threatStep - 0.18);
+    if (this.legacy.plagueCured) threatStep = Math.max(0.12, threatStep - 0.06);
     this.world.demonThreat = Math.min(100, Number((this.world.demonThreat + threatStep).toFixed(1)));
     if (!this.world.zoneLastEnemyDay) this.world.zoneLastEnemyDay = {};
     this.world.zoneLastEnemyDay.forest = this.world.day;
@@ -2583,10 +3249,10 @@ export class GameEngine {
     this.replenishFrontierDemons('mine');
     if (this.world.phase >= 2) this.replenishFrontierDemons('tower');
 
-    // Phase 4: Crimson Eclipse Siege pressure on Plaza perimeter if Garrison weak
+    // Phase 4: Crimson Eclipse Siege pressure on Plaza perimeter if Garrison weak or Threat high
     if (
       this.world.phase === 4 &&
-      this.world.armySupplies < 70 &&
+      (this.world.armySupplies < 70 || this.world.demonThreat >= 85) &&
       !this.world.demonKingDefeated &&
       this.world.day % 2 === 0
     ) {
@@ -2606,9 +3272,11 @@ export class GameEngine {
     if (this.world.incursionEnemiesRemaining > 0) {
       this.world.demonThreat = Math.min(100, this.world.demonThreat + 6);
       this.world.villageMorale = Math.max(0, this.world.villageMorale - 4);
+      this.world.armySupplies = Math.max(0, this.world.armySupplies - 3);
+      this.world.foodReserves = Math.max(0, this.world.foodReserves - 1);
       this.enemies = this.enemies.filter((e) => !e.id.startsWith('incursion_'));
       this.world.incursionEnemiesRemaining = 0;
-      this.pushToast('Yesterday’s unrepelled demon raiders withdrew (+6% Threat, -4 Morale).', 'warn');
+      this.pushToast('Yesterday’s unrepelled demon raiders withdrew (+6% Threat, -4 Morale, -3 Army).', 'warn');
     }
 
     const todayEvent = getTownEventForDay(this.world.day, this.world.phase);
@@ -2754,20 +3422,41 @@ export class GameEngine {
       if (this.world.incursionEnemiesRemaining <= 0) {
         return 'All incursion raiders have already been repelled today.';
       }
-      if (this.player.gold < 25) return 'Need 25 gold to fund a Garrison Volley.';
-      this.player.gold -= 25;
+      if (this.player.gold < 30) return 'Need 30 gold to fund a Garrison Volley.';
+      this.player.gold -= 30;
       this.world.eventResolvedDay = this.world.day;
-      this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
-      this.grantQuestXp(45, ev.title);
+      this.grantQuestXp(30, ev.title);
+      const volleyDmg = 65 + Math.round(this.world.armySupplies * 0.75);
+      let repelled = 0;
       for (const e of this.enemies) {
         if (e.id.startsWith('incursion_') && e.hp > 0) {
-          e.hp -= 45;
+          e.hp -= volleyDmg;
           e.hitFlash = 0.25;
-          if (e.hp <= 0) this.onEnemyDefeated(e);
+          if (e.hp <= 0) {
+            e.hp = 0;
+            repelled += 1;
+            const res = logBestiaryEvent(this.legacy, e.bestiaryId || e.kind, this.world.day, true);
+            this.legacy = res.next;
+          }
         }
       }
+      const aliveAfter = this.enemies.filter((e) => e.id.startsWith('incursion_') && e.hp > 0).length;
+      this.world.incursionEnemiesRemaining = aliveAfter;
+      if (repelled > 0) {
+        this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - repelled * 1.5).toFixed(1)));
+      }
+      if (aliveAfter === 0) {
+        this.world.armySupplies = Math.min(100, this.world.armySupplies + 4);
+        this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
+        this.syncNPCSchedules(false);
+      }
       soundEngine.playAnvil(true);
-      this.pushToast('Garrison Volley fired across the breach! (+45 Quest XP)', 'good');
+      this.pushToast(
+        aliveAfter === 0
+          ? `Garrison Volley (${volleyDmg} DMG) repelled all raiders! (+4 Army, +4 Morale)`
+          : `Garrison Volley (${volleyDmg} DMG) weakened the breach; ${aliveAfter} vanguard remain!`,
+        aliveAfter === 0 ? 'good' : 'warn'
+      );
       this.emitHud();
       return 'Garrison volley launched!';
     }
@@ -4302,6 +4991,13 @@ export class GameEngine {
     if (enemy.kind === 'demon_king') {
       this.world.demonKingDefeated = true;
       this.grantQuestXp(100, 'Demon King Slain');
+      if (
+        this.player.professionId === 'hero' &&
+        !this.world.climaxCompletedThisRun &&
+        this.getJobClimaxStatus().allMet
+      ) {
+        this.attemptJobClimax();
+      }
       this.commitVictoryLegacy(
         'VICTORY_SLAYER',
         `On Day ${this.world.day}, you shattered Malakor at the Frontier Gate and saved Walls of Hope!`
@@ -4677,6 +5373,9 @@ export class GameEngine {
     }
     if (this.world.forestPactMadeThisRun) {
       updates.forestPactMade = true;
+    }
+    if (this.legacy.abyssSealed) {
+      updates.abyssSealed = true;
     }
     return updates;
   }

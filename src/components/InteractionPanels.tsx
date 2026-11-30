@@ -115,27 +115,13 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
   };
 
   const handleExtractSecret = () => {
-    if (!npc.secretDiscovered) {
-      npc.secretDiscovered = true;
-      if (!engine.world.secretsFound.includes(def.secret)) {
-        engine.world.secretsFound.push(def.secret);
-      }
-      engine.grantSkillXp('stealth', 35);
-      soundEngine.playSpell();
-      engine.pushToast(`Uncovered secret about ${def.name}!`, 'good');
+    if (engine.extractNpcSecret(npcId)) {
       onRefresh();
     }
   };
 
   const handleCollectTestimony = () => {
-    if (!npc.testimonyCollected) {
-      npc.testimonyCollected = true;
-      if (!engine.world.testimoniesCollected.includes(`${def.name}: ${def.testimony}`)) {
-        engine.world.testimoniesCollected.push(`${def.name}: ${def.testimony}`);
-      }
-      engine.grantSkillXp('lore', 35);
-      soundEngine.playUiClick();
-      engine.pushToast(`Recorded ${def.name}'s testimony.`, 'good');
+    if (engine.collectNpcTestimony(npcId)) {
       onRefresh();
     }
   };
@@ -415,39 +401,23 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
   };
 
   const burnCharcoal = () => {
-    if (engine.getItemCount('wood_common') < 2) return;
-    if (!engine.consumeActionEffort(4, 3, 'burn charcoal')) return;
-    engine.removeItem('wood_common', 2);
-    engine.addItem('coal', 2);
-    engine.grantSkillXp('smithing', 10);
-    engine.advanceMinutes(45);
-    soundEngine.playAnvil(false);
-    setResultMsg('Kiln burned Oak Timber x2 into Black Coal x2!');
+    const res = engine.burnCharcoal();
+    if (res.ok) setResultMsg(res.message);
     onRefresh();
   };
 
   const smeltSteelContract = () => {
-    if (engine.getItemCount('iron_ore') < 1 || engine.getItemCount('coal') < 1) return;
-    if (!engine.consumeActionEffort(4, 3, 'smelt iron stock')) return;
-    engine.removeItem('iron_ore', 1);
-    engine.removeItem('coal', 1);
-    engine.player.gold += 24;
-    engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 3);
-    engine.grantSkillXp('smithing', 14);
-    engine.advanceMinutes(45);
-    soundEngine.playCoin();
-    setResultMsg('Cast garrison fittings (+24g, +3 Army Supplies).');
+    const res = engine.smeltGarrisonFittings();
+    if (res.ok) setResultMsg(res.message);
     onRefresh();
   };
 
   const startForge = () => {
     if (!canAfford(recipe)) return;
-    if (!engine.consumeActionEffort(12, 8, 'forge')) return;
-    Object.entries(recipes[recipe].req).forEach(([id, q]) => engine.removeItem(id, q));
+    if (!engine.startForgeRecipe(recipe)) return;
     setResultMsg(null);
     setStrikes([]);
     setForging(true);
-    soundEngine.playAnvil(false);
   };
 
   const handleStrike = () => {
@@ -461,14 +431,9 @@ const SmithyForgeBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> =
 
     if (next.length >= 3) {
       setForging(false);
-      engine.world.forgeOverdriveActive = false;
       const avg = Math.min(100, Math.round(next.reduce((a, b) => a + b, 0) / 3));
-      const outId = avg < 30 ? 'broken_sword' : recipe;
-      engine.addItem(outId, 1);
-      engine.equipItem(outId);
-      engine.grantSkillXp('smithing', 24 + Math.round(avg * 0.25));
-      engine.advanceHours(3, false);
-      setResultMsg(`Forged ${getItem(outId).name} (${avg}% Temper Quality)!`);
+      const res = engine.completeForgeRecipe(recipe, avg);
+      setResultMsg(res.message);
       onRefresh();
     }
   };
@@ -602,23 +567,8 @@ const FishingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
 
   const reelIn = () => {
     const good = Math.abs(barPos - 0.5) < 0.25;
-    if (good) {
-      const rareChance = engine.player.professionId === 'fisher' ? 0.32 : 0.22;
-      const rare = engine.world.phase >= 2 && Math.random() < rareChance;
-      const item = rare ? 'sleepless_fish' : 'river_fish';
-      engine.addItem(item, 1);
-      engine.grantSkillXp('fishing', rare ? 36 : 14);
-      engine.advanceHours(1, false);
-      soundEngine.playCoin();
-      setMsg(`Caught ${getItem(item).name}!`);
-      if (rare) {
-        engine.world.fishRelicFoundThisRun = true;
-        engine.legacy.fishRelicFound = true;
-      }
-    } else {
-      soundEngine.playSplash();
-      setMsg('The line slipped! Cast again.');
-    }
+    const res = engine.resolveFishingCatch(good);
+    setMsg(res.message);
     setPhase('idle');
     onRefresh();
   };
@@ -643,7 +593,7 @@ const FishingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
             <button
               disabled={!canCastLine}
               onClick={() => {
-                if (!engine.consumeActionEffort(4, 3, 'cast line')) return;
+                if (!engine.castFishingLine()) return;
                 soundEngine.playSplash();
                 setPhase('waiting');
                 setMsg('Watching ripples...');
@@ -685,24 +635,9 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
 
   const runeStaCost = engine.player.fatigue >= 70 ? Math.ceil(4 * 1.25) : 4;
   const synthesize = () => {
-    if (selected.length < 2 || engine.getItemCount('mana_crystal') < 1 || engine.player.focus < 12) return;
-    if (!engine.consumeActionEffort(4, 4, 'synthesize runes')) return;
-    engine.removeItem('mana_crystal', 1);
-    engine.player.focus = Math.max(0, engine.player.focus - 12);
-    const pair = [...selected].sort().join('+');
-    let spell = 'Arcane Pulse';
-    if (pair === 'Air+Fire') spell = 'Thunderbolt Arc';
-    else if (pair === 'Earth+Life') spell = 'Bastion Heal';
-    else if (pair === 'Death+Time') spell = 'Chrono Seal';
-    else if (pair === 'Fire+Water') spell = 'Boiling Mist';
-
-    if (!engine.player.discoveredSpells.includes(spell)) {
-      engine.player.discoveredSpells.push(spell);
-    }
-    engine.grantSkillXp('arcana', 24);
-    engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
-    soundEngine.playSpell();
-    setLog(`Synthesized "${spell}"! Town wards strengthened (+5 Army Supplies).`);
+    if (selected.length < 2) return;
+    const res = engine.synthesizeRuneSpell([selected[0], selected[1]]);
+    setLog(res.message);
     onRefresh();
   };
 
@@ -755,50 +690,7 @@ const AlchemyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
   const brewCost = engine.player.fatigue >= 70 ? Math.ceil(8 * 1.25) : 8;
   const hasSta = engine.player.fatigue < 95 && engine.player.stamina >= brewCost;
   const brew = (outId: 'herbal_tonic' | 'plague_panacea' | 'ashen_tonic' | 'leviathan_elixir') => {
-    if (outId === 'herbal_tonic' && engine.getItemCount('wild_herb') >= 2) {
-      if (!engine.consumeActionEffort(8, 5, 'brew tonic')) return;
-      engine.removeItem('wild_herb', 2);
-      engine.addItem('herbal_tonic', 1);
-      engine.grantSkillXp('alchemy', 16);
-      soundEngine.playSplash();
-    } else if (
-      outId === 'ashen_tonic' &&
-      engine.getItemCount('demon_root') >= 1 &&
-      engine.getItemCount('wild_herb') >= 1
-    ) {
-      if (!engine.consumeActionEffort(8, 5, 'distill antitoxin')) return;
-      engine.removeItem('demon_root', 1);
-      engine.removeItem('wild_herb', 1);
-      engine.addItem('herbal_tonic', 2);
-      engine.grantSkillXp('alchemy', 24);
-      soundEngine.playSplash();
-      engine.pushToast('Distilled Moonleaf Tonic x2 from Ashen Demon-Root!', 'good');
-    } else if (
-      outId === 'plague_panacea' &&
-      engine.getItemCount('wild_herb') >= 2 &&
-      engine.getItemCount('demon_ichor') >= 1
-    ) {
-      if (!engine.consumeActionEffort(8, 6, 'distill panacea')) return;
-      engine.removeItem('wild_herb', 2);
-      engine.removeItem('demon_ichor', 1);
-      engine.addItem('plague_panacea', 1);
-      engine.world.plagueCuredThisRun = true;
-      engine.legacy.plagueCured = true;
-      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 8);
-      engine.grantSkillXp('alchemy', 38);
-      soundEngine.playLevelUp();
-      engine.pushToast('Distilled Sanctified Panacea (+8 Morale)!', 'good');
-    } else if (outId === 'leviathan_elixir' && engine.getItemCount('sleepless_fish') >= 1) {
-      if (!engine.consumeActionEffort(8, 6, 'refine abyssal elixir')) return;
-      engine.removeItem('sleepless_fish', 1);
-      engine.addItem('plague_panacea', 2);
-      engine.player.maxHp += 12;
-      engine.player.hp = engine.player.maxHp;
-      engine.player.trauma = 0;
-      engine.grantSkillXp('alchemy', 48);
-      soundEngine.playLevelUp();
-      engine.pushToast('Abyssal Catalyst refined! (+12 Max HP, Trauma cleared, Panacea x2)', 'good');
-    }
+    engine.brewAlchemyRecipe(outId);
     onRefresh();
   };
 
@@ -865,43 +757,7 @@ const CookingBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ 
   const canRootStew = engine.getItemCount('potato') >= 1 && engine.getItemCount('carrot') >= 1;
 
   const cook = (id: 'hearth_stew' | 'root_stew' | 'war_feast' | 'demon_delicacy') => {
-    if (id === 'hearth_stew' && hasRootOrWheat && engine.getItemCount('wild_herb') >= 1) {
-      if (!engine.consumeActionEffort(8, 5, 'cook stew')) return;
-      if (engine.getItemCount('wheat') >= 1) engine.removeItem('wheat', 1);
-      else engine.removeItem('carrot', 1);
-      engine.removeItem('wild_herb', 1);
-      engine.addItem('hearth_stew', 1);
-      engine.recordCookedDish('hearth_stew');
-      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 3);
-      engine.grantSkillXp('cooking', 16);
-      soundEngine.playSplash();
-    } else if (id === 'root_stew' && canRootStew) {
-      if (!engine.consumeActionEffort(8, 5, 'cook root stew')) return;
-      engine.removeItem('potato', 1);
-      engine.removeItem('carrot', 1);
-      engine.addItem('hearth_stew', 2);
-      engine.recordCookedDish('hearth_stew');
-      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
-      engine.grantSkillXp('cooking', 22);
-      soundEngine.playSplash();
-    } else if (id === 'war_feast' && engine.getItemCount('wheat') >= 2 && engine.getItemCount('river_fish') >= 1) {
-      if (!engine.consumeActionEffort(8, 5, 'cook banquet')) return;
-      engine.removeItem('wheat', 2);
-      engine.removeItem('river_fish', 1);
-      engine.addItem('war_feast', 1);
-      engine.recordCookedDish('war_feast');
-      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 5);
-      engine.grantSkillXp('cooking', 28);
-      soundEngine.playLevelUp();
-    } else if (id === 'demon_delicacy' && engine.getItemCount('demon_ichor') >= 1 && engine.getItemCount('wild_herb') >= 1) {
-      if (!engine.consumeActionEffort(8, 6, 'cook roast')) return;
-      engine.removeItem('demon_ichor', 1);
-      engine.removeItem('wild_herb', 1);
-      engine.addItem('demon_delicacy', 1);
-      engine.recordCookedDish('demon_delicacy');
-      engine.grantSkillXp('cooking', 34);
-      soundEngine.playSpell();
-    }
+    engine.cookHearthRecipe(id);
     onRefresh();
   };
 
@@ -965,29 +821,7 @@ const TailorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ e
   const sewCost = engine.player.fatigue >= 70 ? Math.ceil(10 * 1.25) : 10;
   const hasSta = engine.player.fatigue < 95 && engine.player.stamina >= sewCost;
   const sew = (id: 'guard_uniform' | 'demon_disguise' | 'unbroken_mantle') => {
-    if (id === 'guard_uniform' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('iron_ore') >= 1) {
-      if (!engine.consumeActionEffort(10, 6, 'sew uniform')) return;
-      engine.removeItem('linen_cloth', 2);
-      engine.removeItem('iron_ore', 1);
-      engine.addItem('guard_uniform', 1);
-      engine.equipItem('guard_uniform');
-      engine.grantSkillXp('tailoring', 18);
-    } else if (id === 'demon_disguise' && engine.getItemCount('linen_cloth') >= 2 && engine.getItemCount('demon_ichor') >= 1) {
-      if (!engine.consumeActionEffort(10, 6, 'weave cloak')) return;
-      engine.removeItem('linen_cloth', 2);
-      engine.removeItem('demon_ichor', 1);
-      engine.addItem('demon_disguise', 1);
-      engine.equipItem('demon_disguise');
-      engine.grantSkillXp('tailoring', 30);
-    } else if (id === 'unbroken_mantle' && engine.getItemCount('linen_cloth') >= 3 && engine.getItemCount('spirit_wood') >= 1) {
-      if (!engine.consumeActionEffort(10, 7, 'weave mantle')) return;
-      engine.removeItem('linen_cloth', 3);
-      engine.removeItem('spirit_wood', 1);
-      engine.addItem('unbroken_mantle', 1);
-      engine.equipItem('unbroken_mantle');
-      engine.recordTailorMantle();
-      engine.grantSkillXp('tailoring', 45);
-    }
+    engine.sewTailorRecipe(id);
     onRefresh();
   };
 
@@ -1043,28 +877,12 @@ const BardBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ eng
   const canPublish = engine.world.testimoniesCollected.length >= 2;
 
   const perform = () => {
-    if (!canPerform) return;
-    if (!engine.consumeActionEffort(18, 12, 'perform')) return;
-    engine.world.lastPerformDay = engine.world.day;
-    engine.world.songsPerformed += 1;
-    engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 4);
-    engine.player.gold += 16;
-    engine.grantSkillXp('lore', 18);
-    engine.advanceHours(2, false);
-    soundEngine.playLevelUp();
-    engine.pushToast('Performed at The Cracked Cup (+16g, +4 Morale).', 'good');
+    engine.performBardStage(true);
     onRefresh();
   };
 
   const publish = (canon: 'heroic_myth' | 'raw_truth' | 'propaganda') => {
-    if (!canPublish) return;
-    const firstPublish = engine.world.chronicleWritten === 'none';
-    engine.world.chronicleWritten = canon;
-    if (firstPublish) {
-      engine.grantSkillXp('lore', 45);
-    }
-    soundEngine.playSpell();
-    engine.pushToast(`Published Official Chronicle (${canon.replace('_', ' ')})!`, 'good');
+    engine.publishBardChronicle(canon);
     onRefresh();
   };
 
@@ -1141,32 +959,8 @@ const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ en
       onRefresh();
       return;
     }
-
-    if (!canIssueDaily) return;
-
-    if (kind === 'tax') {
-      engine.player.gold += 60;
-      engine.world.villageMorale = Math.max(0, engine.world.villageMorale - 8);
-      engine.pushToast('Levied Emergency War Tax (+60g, -8 Morale).', 'warn');
-    } else if (kind === 'relief' && engine.player.gold >= 50) {
-      engine.player.gold -= 50;
-      engine.world.foodReserves = Math.min(100, engine.world.foodReserves + 12);
-      engine.world.villageMorale = Math.min(100, engine.world.villageMorale + 10);
-      engine.pushToast('Funded Granary Relief (-50g, +12 Food, +10 Morale).', 'good');
-    } else if (kind === 'conscript') {
-      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 14);
-      engine.world.foodReserves = Math.max(0, engine.world.foodReserves - 8);
-      engine.pushToast('Enlisted Farm Militia (+14 Army, -8 Food).', 'warn');
-    } else {
-      return;
-    }
-
-    engine.player.focus = Math.max(0, engine.player.focus - 14);
-    engine.world.lastDecreeDay = engine.world.day;
-    engine.world.decreesResolved += 1;
-    engine.grantSkillXp('politics', 22);
-    engine.advanceHours(2, false);
-    soundEngine.playUiClick();
+    const res = engine.issueNobleDecree(kind, true);
+    if (!res.ok) engine.pushToast(res.message, 'warn');
     onRefresh();
   };
 
@@ -1220,47 +1014,23 @@ const NobleBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ en
 
 // 10. MERCHANT MARKET LEDGER
 const MerchantBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
-  const TRADE_IDS = ['wheat', 'iron_ore', 'coal', 'wood_common', 'wild_herb', 'linen_cloth', 'river_fish', 'mana_crystal'];
-  const { buyMult, sellMult } = engine.getEffectiveMarketMultiplier();
+  const TRADE_IDS = engine.getMarketTradeIds();
+  const { buyMult } = engine.getEffectiveMarketMultiplier();
   const isMarketDay = engine.getCurrentTownEvent().type === 'market_day';
   const hasLedgerBuff = engine.player.activeBuff?.name === 'Golden Ledger';
   const cedricTrust = engine.npcs.find((n) => n.id === 'cedric')?.trust || 0;
-  const trustDiscountMult = cedricTrust >= 50 ? 0.9 : 1;
-  const skillBonus = 1 + engine.player.skills.commerce.level * 0.04;
   const dailyXpUsed = engine.world.dailyTradeXp ?? 0;
 
-  const getBuyPrice = (id: string) => Math.max(2, Math.round(getItem(id).basePrice * buyMult * trustDiscountMult));
-  const getSellPrice = (id: string) => {
-    const buyP = getBuyPrice(id);
-    const rawSell = Math.max(1, Math.round(getItem(id).basePrice * sellMult * 0.85 * skillBonus));
-    return Math.min(buyP - 1, rawSell);
-  };
-  const getCraftedSellPrice = (id: string) =>
-    Math.max(2, Math.round(getItem(id).basePrice * sellMult * 0.9 * skillBonus));
+  const getBuyPrice = (id: string) => engine.getMarketTradeQuote(id).buyPrice;
+  const getSellPrice = (id: string) => engine.getMarketTradeQuote(id).sellPrice;
+  const getCraftedSellPrice = (id: string) => engine.getMarketTradeQuote(id).craftedSellPrice;
 
   const buy = (id: string) => {
-    const price = getBuyPrice(id);
-    if (engine.player.gold >= price) {
-      engine.player.gold -= price;
-      engine.addItem(id, 1);
-      soundEngine.playCoin();
-      onRefresh();
-    }
+    if (engine.buyMarketItem(id, 1)) onRefresh();
   };
 
   const sell = (id: string, isCraftedOrRare = false) => {
-    if (engine.removeItem(id, 1)) {
-      const price = isCraftedOrRare ? getCraftedSellPrice(id) : getSellPrice(id);
-      engine.player.gold += price;
-      const curXp = engine.world.dailyTradeXp ?? 0;
-      if (curXp < 60) {
-        const xpGain = Math.min(8, 60 - curXp);
-        engine.world.dailyTradeXp = curXp + xpGain;
-        engine.grantSkillXp('commerce', xpGain);
-      }
-      soundEngine.playCoin();
-      onRefresh();
-    }
+    if (engine.sellMarketItem(id, isCraftedOrRare).ok) onRefresh();
   };
 
   const sellableExtras = engine.player.inventory.filter((s) => {
@@ -1372,17 +1142,7 @@ const CultivatorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = 
   const canBreakthrough = stage < 10 && hasLevel && hasCatalysts && hasResources;
 
   const meditate = () => {
-    if (!canBreakthrough) return;
-    if (!engine.consumeActionEffort(25, 14, 'breakthrough')) return;
-    catalysts.forEach((c) => engine.removeItem(c.id, c.qty));
-    engine.player.focus = Math.max(0, engine.player.focus - 25);
-    engine.advanceHours(4, false);
-    engine.player.qiStage = Math.min(10, engine.player.qiStage + 1);
-    engine.player.maxHp += 6;
-    engine.player.hp = Math.min(engine.player.maxHp, engine.player.hp + 20);
-    engine.grantSkillXp('cultivation', 18);
-    soundEngine.playSpell();
-    engine.pushToast(`Breakthrough! Reached Qi Stage ${engine.player.qiStage}/10 (+6 Max HP)!`, 'good');
+    engine.attemptQiBreakthrough(true);
     onRefresh();
   };
 
@@ -1421,49 +1181,103 @@ const CultivatorBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = 
 
 // 12. ARMY SUPPLY BANNER
 const ArmySupplyBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> = ({ engine, onRefresh }) => {
-  const donate = (kind: 'gold' | 'food' | 'steel') => {
-    if (kind === 'gold' && engine.player.gold >= 40) {
-      engine.player.gold -= 40;
-      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 8);
-      soundEngine.playCoin();
-    } else if (kind === 'food' && engine.removeItem('wheat', 2)) {
-      engine.world.foodReserves = Math.min(100, engine.world.foodReserves + 8);
-      soundEngine.playSplash();
-    } else if (kind === 'steel' && engine.removeItem('steel_blade', 1)) {
-      engine.world.armySupplies = Math.min(100, engine.world.armySupplies + 15);
-      soundEngine.playAnvil(true);
-    }
+  const [msg, setMsg] = useState<string | null>(null);
+  const donate = (
+    kind:
+      | 'gold_army'
+      | 'gold_food'
+      | 'gold_morale'
+      | 'wheat'
+      | 'fish'
+      | 'stew'
+      | 'steel'
+      | 'uniform'
+      | 'timber'
+      | 'tonic'
+  ) => {
+    const res = engine.contributeArmySupply(kind);
+    setMsg(res.message);
     onRefresh();
   };
 
   return (
     <div className="space-y-3 text-xs">
       <div className="text-slate-300 font-mono-num">
-        Army Readiness: {engine.world.armySupplies}% · Food Reserves: {engine.world.foodReserves}% · Demon Threat: {engine.world.demonThreat}%
+        Army Readiness: {engine.world.armySupplies}% · Food Reserves: {engine.world.foodReserves}% · Village Morale: {engine.world.villageMorale}% · Demon Threat: {engine.world.demonThreat}%
       </div>
-      <div className="flex flex-wrap gap-2.5">
+      <div className="flex flex-wrap gap-2">
         <button
           disabled={engine.player.gold < 40}
-          onClick={() => donate('gold')}
-          className="px-4 py-2 rounded-lg bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
+          onClick={() => donate('gold_army')}
+          className="px-3.5 py-2 rounded-lg bg-amber-600 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-semibold cursor-pointer"
         >
-          Donate 40g (+8% Army)
+          Fund Munitions 40g (+8% Army)
+        </button>
+        <button
+          disabled={engine.player.gold < 35}
+          onClick={() => donate('gold_food')}
+          className="px-3.5 py-2 rounded-lg bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Buy Granary Rations 35g (+10% Food)
+        </button>
+        <button
+          disabled={engine.player.gold < 35}
+          onClick={() => donate('gold_morale')}
+          className="px-3.5 py-2 rounded-lg bg-sky-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Sponsor Relief 35g (+8% Morale)
         </button>
         <button
           disabled={engine.getItemCount('wheat') < 2}
-          onClick={() => donate('food')}
-          className="px-4 py-2 rounded-lg bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          onClick={() => donate('wheat')}
+          className="px-3.5 py-2 rounded-lg bg-emerald-700 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
         >
           Supply Wheat x2 (+8% Food)
         </button>
         <button
+          disabled={engine.getItemCount('river_fish') < 2}
+          onClick={() => donate('fish')}
+          className="px-3.5 py-2 rounded-lg bg-cyan-700 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Supply Silver Perch x2 (+9% Food)
+        </button>
+        <button
+          disabled={engine.getItemCount('hearth_stew') < 1}
+          onClick={() => donate('stew')}
+          className="px-3.5 py-2 rounded-lg bg-orange-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Serve Hearthside Stew (+8% Food, +3% Morale)
+        </button>
+        <button
           disabled={engine.getItemCount('steel_blade') < 1}
           onClick={() => donate('steel')}
-          className="px-4 py-2 rounded-lg bg-rose-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+          className="px-3.5 py-2 rounded-lg bg-rose-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
         >
           Arm Garrison: Steel Blade (+15% Army)
         </button>
+        <button
+          disabled={engine.getItemCount('guard_uniform') < 1}
+          onClick={() => donate('uniform')}
+          className="px-3.5 py-2 rounded-lg bg-purple-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Equip Brigandine (+12% Army, +4% Morale)
+        </button>
+        <button
+          disabled={engine.getItemCount('wood_common') < 4}
+          onClick={() => donate('timber')}
+          className="px-3.5 py-2 rounded-lg bg-amber-800 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Palisade Timber x4 (+8% Army)
+        </button>
+        <button
+          disabled={engine.getItemCount('herbal_tonic') < 1}
+          onClick={() => donate('tonic')}
+          className="px-3.5 py-2 rounded-lg bg-teal-600 disabled:bg-slate-800 disabled:text-slate-500 text-white font-semibold cursor-pointer"
+        >
+          Infirmary Tonic (+6% Morale & Cure)
+        </button>
       </div>
+      {msg && <div className="text-emerald-300 font-medium">{msg}</div>}
     </div>
   );
 };

@@ -1,0 +1,501 @@
+After looking through the design, I think there's something considerably more interesting here than a Fantasy Life clone.
+
+Your game's identity is:
+
+**Fifteen lives. One world. One impending apocalypse. Fifteen different stories about how a civilization faces its end.**
+
+The defining feature isn't actually the number of professions. It's that the player experiences the same historical crisis through people who have radically different abilities, responsibilities, motivations, and limitations.
+
+A blacksmith cannot solve the problems of a soldier. A merchant cannot solve the problems of a farmer. A hero cannot simply replace the contributions of everyone else.
+
+And when one story ends, the consequences become part of the world experienced in another story.
+
+I'd protect that concept very carefully. I have several suggestions that could make it substantially stronger.
+
+## **1. The biggest improvement: make the world the main character**
+
+Currently, the design has two major components: individual profession stories and a shared world undergoing an invasion.
+
+I would make the shared world the foundation of absolutely everything.
+
+Think of the village as the central character of the game.
+
+It has a history, an economy, a population, relationships, traditions, conflicts, and a future. Each profession interacts with that same world differently.
+
+For example, consider a particular NPC:
+
+| Profession | How you experience this NPC         |
+| ---------- | ----------------------------------- |
+| Blacksmith | A customer requesting a weapon      |
+| Farmer     | A neighbor who needs food           |
+| Alchemist  | A patient suffering from an illness |
+| Soldier    | A civilian you must protect         |
+| Rogue      | A source of information             |
+| Bard       | A witness to an important event     |
+| Noble      | A political problem or constituent  |
+
+Now imagine completing those stories in different orders.
+
+You might already know that NPC's family was killed when playing the Soldier. When you encounter that person as the Alchemist, you recognize them, but they don't necessarily recognize you.
+
+This is how you create an emotional connection between otherwise independent campaigns.
+
+**My suggestion:** Have a relatively small cast of deeply developed recurring characters, rather than dozens of shallow NPCs.
+
+I'd aim for perhaps 10–15 important recurring characters, supported by ordinary villagers, merchants, travelers, refugees and soldiers.
+
+Give important characters:
+
+- Personal ambitions independent of the player.
+- Relationships with other NPCs.
+- Personal conflicts.
+- Routines that respond to circumstances.
+- Memories of specific events.
+- Different possible futures.
+
+The 40-NPC village in your draft is a good aspirational target, but not every villager needs the same simulation depth.&#x20;
+
+RPG Maker Game Plan.docx
+
+
+
+## **2. Make the 16 professions genuinely different games**
+
+This is probably the most important mechanical improvement.
+
+Your current profession concepts are interesting, but some mechanics need more distinction.
+
+For example, the Hero and Soldier both involve combat. The Mage and Alchemist both involve experimentation. The Merchant and Noble both involve economics.
+
+They need different gameplay identities, not merely different statistics and stories.
+
+I'd approach them like this:
+
+| Profession | Primary gameplay identity      | What makes it special                                                      |
+| ---------- | ------------------------------ | -------------------------------------------------------------------------- |
+| Hero       | Action adventure               | Boss encounters, personal combat, sacrifice and responsibility             |
+| Soldier    | Tactical military RPG          | Squad management, formations, patrols, casualties and morale               |
+| Blacksmith | Technical crafting             | Material analysis, metallurgy, forging and custom equipment                |
+| Farmer     | Life simulation                | Crop rotation, seasons, soil, livestock and food security                  |
+| Mage       | Magical research               | Rune experimentation, spell discovery and magical phenomena                |
+| Cultivator | Long-term progression          | Meditation, breakthroughs, internal energy and transcendence               |
+| Merchant   | Economic simulation            | Trade routes, contracts, negotiation and supply chains                     |
+| Rogue      | Stealth and espionage          | Infiltration, intelligence networks, surveillance and manipulation         |
+| Alchemist  | Medical investigation          | Diagnosis, experimentation, treatment and medical ethics                   |
+| Cook       | Culinary management            | Recipes, ingredient combinations, food preparation and morale              |
+| Tailor     | Crafting and social simulation | Clothing, protection, uniforms, disguises and social identity              |
+| Fisher     | Exploration and gathering      | Fishing techniques, aquatic ecosystems, expeditions and rare discoveries   |
+| Lumberjack | Environmental management       | Forestry, tree identification, sustainable harvesting and forest spirits   |
+| Miner      | Exploration and survival       | Underground navigation, geology, structural stability and dangerous depths |
+| Bard       | Investigation and performance  | Testimonies, storytelling, music, propaganda and historical records        |
+| Noble      | Political management           | Laws, taxation, diplomacy, military levies and territorial administration  |
+
+I would preserve all 16. In particular, I agree with keeping the Soldier separate from the Hero.
+
+There is a fundamental difference between being the person expected to defeat the Demon King and being the ordinary soldier who must survive the battle.
+
+### **A few specific mechanical suggestions**
+
+[Medieval Blacksmith Crafting Metal: An Energetic Scene | AI Art Generator | Easy-Peasy.AI](https://images.openai.com/static-rsc-4/G1kUPTHpTLHwA-Qj2n58-dFlGFHlG_iKaDWIU4yFnFsHhFv8RxYQlxDLnuOndOoEYthw2YSh57J0XIErk56D7PwxDWgRpp6u4v2P0ql8_vsV0hvrhlbDoq0GMOgJc9zdqtPUiE784yd_vyMDm5Lp0lVjUAWqa0zLiWdABQlG4GY?purpose=inline)
+
+**Blacksmith: Make crafting an engineering profession.**
+
+Add material properties, heat treatment, structural weaknesses, durability, balance and experimentation. The player should learn why a particular weapon is good, not simply unlock a recipe.
+
+[AIGAMES by Gigabox | AI-Powered Game Studio](https://images.openai.com/static-rsc-4/cj6duJJ6pzpvWnQvc-fpN40IPcOFxIuHcfa0PeRAxsKe8Gt7Sv4SD3zfNhYYlW19sLBHo5GBsxiNnHx26z8AH784YEmJdZoRcrDoTR0_ggOgV3eel9CL8QWLeYxl46U_kO-eMOxt6vu9LXuQzW5c_Uf_qRHT-LbGjDrkgh3vVKo?purpose=inline)
+
+**Farmer: Make the farm an ecosystem.**
+
+Soil quality, crop rotation, irrigation, pests, weather, livestock and seed preservation. A successful farmer should understand the land rather than simply plant and harvest.
+
+[Medieval warriors enjoying around a campfire - Stock Image & Prompt | 2Moons](https://images.openai.com/static-rsc-4/-7zmb7X8_ZNtoOYtE-b3iWrQgP2BOlj5y1gqhNF37a2FkOJXDPhurk79Vzf8D1R_0kxVn6DWtwsb06gRTAixkQ6_RKf1vxpOXpwSj_cVISqNKnPvcYa1mHzyW68esBmHVo1-baP1TKgcJOo6NZhNi_ZIhSUKXEQ6yvIBQQBqBEI?purpose=inline)
+
+**Soldier: Focus on the squad, not just the protagonist.**
+
+Give the player a small group of soldiers with different personalities and capabilities. Positioning, orders, morale, exhaustion, retreat and casualties can make this a very different experience from the Hero.
+
+[Encode Thoughts 5e: Your Ultimate Strategy Guide          | Mystery Dice Goblin](https://images.openai.com/static-rsc-4/vJtbLBL2YsWcuMuznpDrEYywRXIqPFg8s5oQWMXgwsY6DvKZ5p42lk-JlUnrMPoG9KP00cgv9_nS8PjnDSOzNrCFKH8hGdzXb5C4PwwupPNpL_Lg5jl8s9EpKpXCfjSValOql0gJkUEjfZolM6yqHJQuHZ_WHDWMSN9gDsI9wTA?purpose=inline)
+
+**Mage: Make knowledge the progression system.**
+
+Discover runes, formulate hypotheses, test combinations and document discoveries. A Mage should become powerful through understanding magic, not simply accumulating mana.
+
+[Black Myth: Wukong architectural visual model F.1 version-Checkpoint-hb j-Shakker](https://images.openai.com/static-rsc-4/xFlv14sfZ7NNBBq00HJ_pqiDAV-LV7OufqcLo23aArNDiLUdc3ZblFJoAzeKdRKlcsAGdN7iYNH2PXtArsq6T4YsdBEA0IcEdRig2bXE16Ek_4nc22iF5Lur1dwqN8kA95gxz51RJFMYbBRCZTclNQ6WhHCphJxCUJzDMprhEf4?purpose=inline)
+
+**Cultivator: Give isolation an actual cost.**
+
+I particularly like your idea of exponential power progression. However, I wouldn't completely prohibit interaction with the village before awakening. Instead, social involvement could compete with meditation time, while relationships potentially unlock alternative cultivation paths.
+
+[Ashes of Creation Caravans Guide: Trade Without Loss](https://images.openai.com/static-rsc-4/hfzvKPkQPFHX2BV7SFXpSKFUEzomht9TluHO5N7sfPWs1cBvs2q-ERT-Btd9dwBmncYc7_8jrbwea0FeyZtgL0UsZeKl2ahtc60b27F-T6jOFQIiWyeDMBSOO76pKpV8oVWZkI6k7XDFhea0JPKyzzv9GR98nOlEuhCxg2eh38U?purpose=inline)
+
+**Merchant: Make logistics more important than money.**
+
+A merchant who owns enormous amounts of gold but cannot move food across a dangerous region should have a serious problem. Routes, contracts, storage and relationships should matter as much as prices.
+
+I'd also make the Bard more than a historian. Give them actual performances, songs, storytelling, public speaking, rumor gathering and historical investigation. The player should experience the power of influencing what people believe.
+
+One other thing: the Soldier's trauma system deserves more nuance than a linear progression from trauma to alcoholism and psychological collapse. Give the player mechanisms for recovery, companionship, rest and support. Trauma should be a character experience, not simply a punishment meter.
+
+## **3. The Legacy System needs to become the game's defining mechanic**
+
+Your legacy system is already one of the strongest ideas in the document.
+
+However, I would expand how you think about legacy.
+
+Currently, many examples are numerical or equipment-based:
+
+- The Blacksmith provides a weapon.
+- The Farmer provides food.
+- The Cook provides buffs.
+- The Alchemist provides a cure.
+- The Cultivator provides intervention.
+
+Those are good, but I think legacy can be much more powerful.
+
+I'd divide it into five categories.
+
+**Material Legacy**
+
+Weapons, armor, medicines, recipes, preserved seeds, buildings and equipment.
+
+*Example: The Hero discovers the sword you forged.*
+
+**Human Legacy**
+
+NPCs saved, relationships, apprentices, trained soldiers, marriages, rivalries and deaths.
+
+*Example: A recruit you trained as the Soldier becomes a veteran in a future campaign.*
+
+**Knowledge Legacy**
+
+Discoveries, maps, secrets, magical theories, monster weaknesses and medical research.
+
+*Example: The Rogue discovers a secret passage that the Hero can exploit.*
+
+**Institutional Legacy**
+
+Laws, alliances, trade agreements, guilds, military reforms and political arrangements.
+
+*Example: The Noble establishes a refugee protection agreement that changes the Merchant's campaign.*
+
+**Environmental Legacy**
+
+Forests, mines, farmland, restored ecosystems, ruined settlements and geographical changes.
+
+*Example: The Lumberjack protects the ancient forest, allowing the Farmer to discover new medicinal plants.*
+
+The important distinction is that legacy should not just make subsequent characters stronger.
+
+It should make subsequent stories different.
+
+Sometimes a previous character should make another profession's life easier. Sometimes they should make it considerably harder.
+
+For example, the Merchant might become wealthy by monopolizing food supplies. The Noble inherits a food crisis. The Farmer is now facing a population that distrusts the local authorities.
+
+That is much more interesting than simply receiving a 20% discount.
+
+### **One particularly important distinction: facts versus history**
+
+Your Bard has the potential to be one of the most interesting professions.
+
+I'd introduce two separate records:
+
+- **Historical truth:** What actually happened.
+- **Public memory:** What the population believes happened.
+
+The Bard influences public memory through songs, chronicles, testimony and propaganda.
+
+For example, a battle might actually have been lost because the Noble abandoned a position. The Bard could record it as a heroic retreat.
+
+The future Soldier might believe that story and make a disastrous tactical decision because of it.
+
+The actual truth should still exist somewhere in the game's records, even when nobody knows it.
+
+That gives the Bard genuinely remarkable influence over future campaigns.
+
+RPG Maker Game Plan.docx
+
+## **4. There is a major structural question you should resolve**
+
+This is the one issue I'd address before expanding the narrative.
+
+Your design has a 365-day countdown, 16 campaigns and persistent legacy between campaigns.
+
+But how exactly does time work between professions?
+
+Suppose:
+
+1. You play the Blacksmith from Day 1 to Day 365.
+2. The Demon King awakens.
+3. You complete the Blacksmith campaign.
+4. You start the Farmer campaign.
+
+Does the Farmer begin on Day 1 or Day 365?
+
+If the Farmer begins on Day 365, you cannot experience their full story during the invasion.
+
+If the Farmer begins on Day 1, you're effectively revisiting the same historical period, but with the Blacksmith's legacy incorporated.
+
+I strongly recommend the second approach.
+
+**The Chronicle Model**
+
+**Shared Historical Timeline**
+
+# **365 days**
+
+One invasion, four major phases
+
+Start a profession campaign
+
+**Blacksmith**
+
+Day 1 → 365
+
+Completed
+
+Weapon forged, apprentice saved
+
+**Farmer**
+
+Day 1 → 365
+
+Next campaign
+
+Inherits the established legacy
+
+**Persistent World Chronicle**
+
+Objects, survivors, relationships, knowledge, institutions and consequences
+
+Each profession revisits the same historical window. Previous campaigns establish legacy conditions that alter later perspectives.
+
+This also means you need two separate kinds of saved data:
+
+- **Campaign state:** Current day, current NPC conditions, inventory, quest progress and temporary events. Reset for the next profession.
+- **Legacy state:** Completed professions, historical discoveries, major choices and persistent consequences. Never reset unless starting a new overall chronicle.
+
+Your draft currently puts the invasion day and persistent legacy information together in the same world-state structure. I'd separate them conceptually before implementing anything.&#x20;
+
+RPG Maker Game Plan.docx
+
+
+
+This does require a narrative explanation, because the player is effectively revisiting history through different perspectives. You could make the Chronicle itself part of the game's central mystery.
+
+If you instead want one strictly continuous historical timeline, you'll need to interleave the protagonists' stories rather than restart the calendar for every profession.
+
+## **5. Improve the invasion simulation**
+
+I like your four invasion phases:
+
+| Phase      | Days    | World atmosphere                            |
+| ---------- | ------- | ------------------------------------------- |
+| Calm       | 1–90    | Ordinary life, community, discovery         |
+| Escalation | 91–180  | Shortages, refugees, political tension      |
+| War        | 181–270 | Destruction, casualties, emergency measures |
+| End        | 271–365 | Desperation, sacrifices and final decisions |
+
+I'd preserve this structure.
+
+However, rather than relying on dozens of unrelated global variables, I'd build around five major world conditions:
+
+**Food security**
+
+75/100
+
+Are the population and army fed?
+
+**Military readiness**
+
+60/100
+
+Can the defenders resist the invasion?
+
+**Civilian stability**
+
+80/100
+
+Do people trust their community and leaders?
+
+**Trade and logistics**
+
+65/100
+
+Can essential resources reach where they're needed?
+
+**Demonic corruption**
+
+25/100
+
+How deeply has the invasion contaminated the world?
+
+These should not just be hidden scores.
+
+Players should notice them through the world:
+
+- Food security falls: market stalls empty, prices rise, people become desperate.
+- Military readiness falls: fewer patrols, badly equipped recruits, weakened defenses.
+- Civilian stability falls: arguments, theft, fleeing families and political unrest.
+- Logistics deteriorate: routes close, deliveries disappear and certain workshops stop operating.
+- Corruption increases: the forest changes, mines become dangerous and monsters become more aggressive.
+
+And most importantly, no single profession should be solely responsible for any one value.
+
+For example, food security could depend on Farmer production, Merchant distribution, Cook preparation and Noble policies.
+
+This creates genuine interdependence.
+
+## **6. Make the passage of time meaningful, not frustrating**
+
+The 365-day countdown is a fantastic narrative device, but I would be careful about how it affects gameplay.
+
+You don't want somebody to feel punished for spending an afternoon experimenting with recipes.
+
+I'd use three principles:
+
+**Time only advances through meaningful actions.** Crafting, traveling, expeditions, farming, waiting and other significant activities consume time. Reading menus and examining inventory shouldn't.
+
+**Deadlines should be communicated.** The player should know when an important commission, battle or harvest will become unavailable.
+
+**Failure should create alternatives.** Missing a deadline might close a route, kill an opportunity or change an NPC's story, but shouldn't automatically make the campaign impossible.
+
+I'd also make the first 90 days particularly important emotionally.
+
+Let players become attached to the village. Let them explore, make friends, develop their professions, discover secrets, enjoy festivals and experience ordinary life.
+
+But plant warning signs from the beginning.
+
+A merchant refuses to travel north. A soldier returns with an unusual wound. A farmer discovers corrupted soil. A child starts having nightmares.
+
+The apocalypse should arrive gradually, not appear out of nowhere.
+
+## **7. Make the endings interconnected**
+
+I would avoid making the Hero the only profession that determines whether the game has a happy ending.
+
+The Hero might defeat the Demon King but return to a destroyed civilization.
+
+The Farmer might fail to prevent the invasion but preserve enough seeds to rebuild.
+
+The Blacksmith might refuse to create the legendary weapon, instead developing a technology that changes how future generations defend themselves.
+
+The Bard might preserve the truth even though nobody wants to hear it.
+
+The Soldier might survive the final battle but lose everyone under their command.
+
+The Noble might save their territory through an agreement with the enemy, knowing what that decision means for the rest of the kingdom.
+
+**There should be personal victories that coexist with global tragedies.**
+
+I also suggest making the collective final outcome depend on contributions from multiple professions.
+
+For example, a successful confrontation with the Demon King could benefit from:
+
+- The Mage discovering how to disrupt the King's protection.
+- The Blacksmith creating the weapon capable of exploiting that weakness.
+- The Rogue discovering where the King will appear.
+- The Alchemist developing protection against his corruption.
+- The Noble organizing the defense.
+- The Soldier holding the battlefield.
+- The Hero confronting the King.
+
+Each completed profession provides additional possibilities, but missing one shouldn't make the game unwinnable. Alternative solutions should exist at meaningful costs.
+
+This makes replaying professions interesting without turning the game into a checklist.
+
+# **8. What I'd actually build first**
+
+Here's where I'd be disciplined.
+
+Your document estimates roughly 220 hours of gameplay across 16 professions. That is a massive undertaking, particularly when each profession has its own story, mechanics and consequences.&#x20;
+
+RPG Maker Game Plan.docx
+
+
+
+I wouldn't start by implementing all 16.
+
+I'd create a vertical slice with three mechanically different professions:
+
+[AURA FORGE DOMINATES: Guided Demo, Elemental Combat & Community Expansion \[Weekly Update\](7 April) | by S Vision @ Aura Forge Web3 Game | John Paragon @Aura Forge | Medium](https://images.openai.com/static-rsc-4/Vj2Pwc9hQD2ylA8HKmCXU96B6vu8mWHL0bN1e-SiJYuEVwue44h4rPB1xzuNuA-Xo3DhammNeSv0ptcDH-Vaar268q27SHxqO8y_DBl3IFsgRCqiGK_nr5CLnc_DAXvtwvX3c7AI9vhWhEH0p32NlmOMqwOxULue89IUakVU2RA?purpose=inline)
+
+**1. Blacksmith**
+
+Prove that crafting, materials, equipment quality and commissions are enjoyable.
+
+[Explore Stunning Stardew Valley Farming Scene | AI Art Generator | Easy-Peasy.AI](https://images.openai.com/static-rsc-4/5cMEro0nmrhoS8yvmP6ap2_CNB_NL8idLNWJFU3Pf9MteOkNaxoHS_4s5yUqMp8b1N8Oj3Ez--LllhGklGwQYpbQBxGb_JlTFtEVfBC5aXcfqdT8iaUVDaB6sYEFIZC6tZFhjAmzrzfe2ZUXkiYuKKuBO6YCYtgN1MIj14YO9_8?purpose=inline)
+
+**2. Farmer**
+
+Prove that time management, production, resource scarcity and environmental changes work.
+
+[Storm King's Thunder: Session 10. The Battle for Triboar](https://images.openai.com/static-rsc-4/fJ8ZVzehxrQhlP-Zyu8MfVc00xQwj4sYP9zE0BZxQG7trmuKfRDzCy1mugd3TUhr4s-TTtP6UnixKiXYWEBVSbHulZ3gpidasotjy9RAZD2JY8qgnr6bdTf_3DlLder2Syn2UBYgCES4RmKvUOq5l2QYe2ZLXfpx9sy3CZFxJi4?purpose=inline)
+
+**3. Soldier**
+
+Prove that combat, tactical decisions, NPC survival and military consequences work.
+
+I'd build the first slice around:
+
+- One detailed village with several interconnected locations.
+- A small recurring NPC cast.
+- 30 in-game days.
+- One meaningful invasion event.
+- Three complete profession gameplay loops.
+- One meaningful ending for each profession.
+- Legacy transfer between those three campaigns.
+
+The important test is this:
+
+**Can I finish the Blacksmith's story, start the Farmer's story, and immediately recognize that the world has been changed by my previous decisions?**
+
+When that works, you have proven the most important part of your game.
+
+Then expand the systems and add the remaining professions.
+
+# **9. Three ideas I'd add to the game**
+
+These are additions rather than corrections.
+
+[The Pumpkin Festival In The Shire (Part 2 Of 2) | Sleepy Cat Meditations](https://images.openai.com/static-rsc-4/cMGmHDwGmtjGajGAD7jY3-t8An9of5HdbPE0mO7tAB8u6YFnSP8Rg_pdPsCTVqF1_GIPMhaicPwaanvU8T7b98fY-W6c-NwIhiUj4f26wZcZodE-PdHv_f7L-_K-ViPWwRGCSZaIuTaZ5li7o3SbQauCVQN9gne1x0HTNC8zGiw?purpose=inline)
+
+**A shared calendar of village events**
+
+Festivals, weddings, funerals, markets, seasonal celebrations, guild competitions and military ceremonies.
+
+Each profession experiences these events differently. The Cook prepares the festival, the Bard performs, the Merchant sells goods, the Soldier guards it and the Rogue might exploit it.
+
+[Zunftzeichen: Symbole mit Tradition im Handwerk - Steelmonks](https://images.openai.com/static-rsc-4/_2_dI63t-SV9F425KrdOpqH9kAE11IS6aQoC_BeSeDEwik060u1CPLKNUIhMwwbMnSeU6Q9wzdWb8y5AoDmgocQ4wPEoAWh2axRbqftfZL-AKcCJT_9Up3Zz1URu4n5od1U_9Z4Tp9ogueOW9ZilWeItA5-iWXbnigRixLjPNaw?purpose=inline)
+
+**Apprentices and professional succession**
+
+Let professions develop relationships with apprentices. Teach them techniques, make mistakes, pass down knowledge and decide what happens to your workshop when your story ends.
+
+Those apprentices can appear in future campaigns as independent characters, with their own personalities and capabilities.
+
+[優しい時間が流れる音楽-『if you come』Aqua Timez｜ 邦楽 CD/EP新譜レビュー| 音楽情報サイトrockinon.com(ロッキング・オン ドットコム)](https://images.openai.com/static-rsc-4/8FIiNP7fL8aXtOiOha1Ryl0XuAWXSO34bjCoJHQFK00I8orKcXemj6eUAXX4f99GGDbaV_kyWNke0unnoxjtswmS0dLsru5EMmDonfZVvBNSQaEErCUtGmqagt21m2gvZCAGOudC0Ia3UU02aQHWpAz8uqX8i2oFrpbmAsuJ5iU?purpose=inline)
+
+**A post-apocalypse world**
+
+Don't make Day 365 the end of the game world.
+
+Allow certain professions to experience reconstruction, exploration of ruins, restoration of settlements and the consequences of whatever happened during the invasion.
+
+The Farmer might rebuild agriculture. The Miner might explore previously inaccessible depths. The Noble might establish a new government.
+
+## **My final assessment**
+
+I think you should resist the temptation to make this simply a game about 16 professions preparing for a final boss.
+
+The deeper opportunity is to create a game about a civilization.
+
+Fantasy Life demonstrates how enjoyable it can be to inhabit different professions. Your idea takes that concept somewhere else entirely: every profession has its own complete narrative, and all those narratives contribute to a larger historical event.
+
+There is one design principle I'd put at the top of your game bible:
+
+> **No profession is the protagonist of the world. Every profession is the protagonist of its own story, and every story is part of the world's history.**
+
+That should guide your narrative, mechanics, NPCs, progression and legacy system.
+
+And one last thought: I'd make the player genuinely love Muros de la Esperanza before asking them to watch it fall. The more ordinary, happy and alive that village feels at the beginning, the more powerful everything that follows will be.

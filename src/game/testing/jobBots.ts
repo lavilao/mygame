@@ -11,6 +11,7 @@ import { NPCS, resolveNPCScheduleEntry } from '../data/npcs';
 import { PROFESSIONS } from '../data/professions';
 import { GameEngine } from '../engine/GameEngine';
 import { getDefaultLegacy, resetLegacy } from '../systems/legacy';
+import { runBalanceSimulationForProfession } from './balanceSim';
 import { ActivePanelType, ProfessionId, ZoneId } from '../types';
 
 export interface BotAssertionResult {
@@ -1399,6 +1400,23 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
       syncOk && arcOk
         ? 'Act goals sync on phase advance and NPC arcs advance step-by-step to completion.'
         : `syncOk=${syncOk}, arcOk=${arcOk} (midStep=${midStep})`,
+  });
+
+  // 4. Representative 365-day simulation balance: idle collapses while distinct professions survive & climax.
+  const idle365 = runBalanceSimulationForProfession('hero', { seed: 20261129, policy: 'idle_baseline' });
+  const activeSlice = (['hero', 'farmer', 'tailor', 'cook'] as const).map((pid) =>
+    runBalanceSimulationForProfession(pid, { seed: 20261129, policy: 'profession_loop' })
+  );
+  const balanceOk =
+    !idle365.victory &&
+    idle365.endingType === 'FALLEN' &&
+    activeSlice.every((r) => r.victory && r.climaxCompleted && r.starvationDays === 0 && r.softlockIssues.length === 0);
+  results.push({
+    name: '365-Day World Simulation Balance Slice',
+    passed: balanceOk,
+    details: balanceOk
+      ? 'Idle baseline collapsed while Hero, Farmer, Tailor, and Cook completed Day 365 with Climaxes.'
+      : `idle=${idle365.endingType}, activeWins=${activeSlice.filter((r) => r.victory).length}/4`,
   });
 
   resetLegacy();

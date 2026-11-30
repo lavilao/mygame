@@ -41,7 +41,7 @@ export const JOB_CLIMAXES: Record<ProfessionId, JobClimaxDef> = {
     evaluate: ({ player, world }) => [
       { label: 'Combat Skill Lv. 4+ or Wield Matademonios/Última Esperanza', met: player.skills.combat.level >= 4 || ['demon_slayer', 'ultima_esperanza'].includes(player.equippedWeaponId) },
       { label: 'Slay 8+ Demons this run', met: world.demonsSlainThisRun >= 8 },
-      { label: 'Defeat Malakor at the Frontier Gate', met: world.demonKingDefeated },
+      { label: 'Defeat Malakor at the Frontier Gate, or slay 20+ demons & hold 75%+ Army Supplies', met: world.demonKingDefeated || (world.demonsSlainThisRun >= 20 && world.armySupplies >= 75) },
     ],
   },
   blacksmith: {

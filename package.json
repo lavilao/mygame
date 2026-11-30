@@ -9,6 +9,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:balance": "tsx --test tests/worldBalance.test.ts",
     "test:bots": "tsx scripts/runJobBots.ts",
     "bots": "tsx scripts/runJobBots.ts"
   },
