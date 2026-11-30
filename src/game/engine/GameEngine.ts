@@ -1170,7 +1170,7 @@ export class GameEngine {
     const zone = this.player.zone;
     const isIndoor = WORLD_MAPS[zone].isIndoor;
     if (isIndoor) {
-      const shelterMod = zone === 'mine' ? -0.04 : 0.05;
+      const shelterMod = zone === 'mine' || zone === 'deep_mine' ? -0.04 : 0.05;
       return Number(Math.max(0.8, Math.min(1.14, 1 + seasonMod * 0.5 + shelterMod)).toFixed(2));
     }
 
@@ -1896,6 +1896,23 @@ export class GameEngine {
         this.setPaused(true);
         this.callbacks.onOpenPanel('TASK_BOARD');
         break;
+      case 'training_yard': {
+        if (!this.consumeActionEffort(6, 5, 'run squad drills')) break;
+        const isSoldier = this.player.professionId === 'soldier';
+        this.grantSkillXp('combat', isSoldier ? 28 : 12);
+        if (isSoldier && this.world.soldierSquad) {
+          this.world.soldierSquad.readiness = Math.min(100, this.world.soldierSquad.readiness + 12);
+        }
+        this.pushToast(
+          isSoldier
+            ? 'Garrison Drill · +28 Combat XP, +12 Squad Readiness.'
+            : 'Weapons Practice · +12 Combat XP.',
+          'good'
+        );
+        this.saveActiveRun();
+        this.emitHud();
+        break;
+      }
       case 'bed':
         this.sleepUntilMorning();
         break;
@@ -3019,7 +3036,7 @@ export class GameEngine {
       this.emitHud();
       return;
     }
-    const existingBoss = this.enemies.find((e) => e.zone === 'forest' && e.kind === 'demon_king' && e.hp > 0);
+    const existingBoss = this.enemies.find((e) => e.zone === 'battlefield' && e.kind === 'demon_king' && e.hp > 0);
     if (!existingBoss) {
       const synergyCount = (this.legacy.completedJobClimaxes || []).length;
       const hpMult = Math.max(0.65, 1 - synergyCount * 0.025);
@@ -3027,11 +3044,11 @@ export class GameEngine {
       const boss: EnemyEntity = {
         id: 'demon_king_boss',
         bestiaryId: 'demon_king',
-        zone: 'forest',
+        zone: 'battlefield',
         kind: 'demon_king',
         name: 'Malakor, the Demon King',
-        x: 30,
-        y: 12,
+        x: 35,
+        y: 13,
         vx: 0,
         vy: 0,
         hp: bossMaxHp,
@@ -3642,6 +3659,14 @@ export class GameEngine {
     this.replenishFrontierDemons('forest');
     this.replenishFrontierDemons('mine');
     if (this.world.phase >= 2) this.replenishFrontierDemons('tower');
+    if (this.world.discoveredZones.includes('deep_mine')) {
+      this.world.zoneLastEnemyDay.deep_mine = this.world.day;
+      this.replenishFrontierDemons('deep_mine');
+    }
+    if (this.world.discoveredZones.includes('battlefield')) {
+      this.world.zoneLastEnemyDay.battlefield = this.world.day;
+      this.replenishFrontierDemons('battlefield');
+    }
     if (this.world.discoveredZones.includes('harbor')) {
       this.world.zoneLastEnemyDay.harbor = this.world.day;
       this.replenishFrontierDemons('harbor');
@@ -3732,6 +3757,9 @@ export class GameEngine {
     ];
     if (phase >= 2) {
       waveSpecs.push({ kind: phase >= 3 ? 'abyss_golem' : 'imp', zone: 'forest', x: 10, y: 12 });
+    }
+    if (phase >= 3) {
+      waveSpecs.push({ kind: 'demon_vanguard', zone: 'battlefield', x: 20, y: 13 });
     }
     if (phase >= 4) {
       waveSpecs.push({ kind: 'demon_vanguard', zone: 'farm', x: 16, y: 12 });
@@ -4669,9 +4697,32 @@ export class GameEngine {
 
   private getPortalHop(fromZone: ZoneId, toZone: ZoneId) {
     if (fromZone === toZone) return null;
-    const nextHop: ZoneId = fromZone === 'plaza' ? toZone : 'plaza';
-    const map = WORLD_MAPS[fromZone];
-    return map.portals.find((p) => p.targetZone === nextHop) || map.portals[0] || null;
+
+    // NPCs now use the actual portal graph. This supports nested routes such as
+    // Plaza → Forest → Battlefield and Mine → Lower Depths without guessing a hub.
+    const queue: ZoneId[] = [fromZone];
+    const previous = new Map<ZoneId, { from: ZoneId; portal: (typeof WORLD_MAPS)[ZoneId]['portals'][number] }>();
+    const visited = new Set<ZoneId>([fromZone]);
+
+    while (queue.length > 0) {
+      const zone = queue.shift()!;
+      for (const portal of WORLD_MAPS[zone].portals) {
+        if (visited.has(portal.targetZone)) continue;
+        visited.add(portal.targetZone);
+        previous.set(portal.targetZone, { from: zone, portal });
+        if (portal.targetZone === toZone) {
+          let step = toZone;
+          let edge = previous.get(step)!;
+          while (edge.from !== fromZone) {
+            step = edge.from;
+            edge = previous.get(step)!;
+          }
+          return edge.portal;
+        }
+        queue.push(portal.targetZone);
+      }
+    }
+    return null;
   }
 
   public findGridPath(zone: ZoneId, startX: number, startY: number, goalX: number, goalY: number): Array<{ x: number; y: number }> {
@@ -4911,6 +4962,8 @@ export class GameEngine {
     const forestPool = pickMonsterPoolForZone('forest', phase, this.world.hour, this.world.weather);
     const minePool = pickMonsterPoolForZone('mine', phase, this.world.hour, this.world.weather);
     const towerPool = pickMonsterPoolForZone('tower', phase, this.world.hour, this.world.weather);
+    const deepMinePool = pickMonsterPoolForZone('deep_mine', phase, this.world.hour, this.world.weather);
+    const battlefieldPool = pickMonsterPoolForZone('battlefield', phase, this.world.hour, this.world.weather);
 
     const pickFrom = (pool: BestiaryDef[], idx: number) => pool[idx % pool.length] || getBestiaryDef('imp');
 
@@ -4922,8 +4975,14 @@ export class GameEngine {
     if (phase >= 2) {
       this.spawnMonsterFromDef(pickFrom(towerPool, 0), 'tower', 14, 15);
     }
+    if (phase >= 2 && this.world.discoveredZones.includes('deep_mine')) {
+      this.spawnMonsterFromDef(pickFrom(deepMinePool, 0), 'deep_mine', 18, 16);
+    }
     if (phase >= 3) {
       this.spawnMonsterFromDef(getBestiaryDef('demon_vanguard'), 'forest', 28, 12);
+      if (this.world.discoveredZones.includes('battlefield')) {
+        this.spawnMonsterFromDef(pickFrom(battlefieldPool, 0), 'battlefield', 20, 13);
+      }
     }
     if (phase >= 4) {
       this.spawnMonsterFromDef(getBestiaryDef('siege_colossus'), 'plaza', 29, 13);
@@ -4943,6 +5002,12 @@ export class GameEngine {
     if (this.world.phase >= 2) {
       maybeSpawnMini('void_harpy_matriarch', 'tower', 12, 10);
       maybeSpawnMini('abyssal_leviathan', 'forest', 16, 17);
+    }
+    if (this.world.phase >= 3 && this.world.discoveredZones.includes('deep_mine')) {
+      maybeSpawnMini('void_driller', 'deep_mine', 18, 14);
+    }
+    if (this.world.phase >= 3 && this.world.discoveredZones.includes('battlefield')) {
+      maybeSpawnMini('battlefield_commander', 'battlefield', 22, 13);
     }
   }
 
@@ -5783,17 +5848,19 @@ export class GameEngine {
   }
 
   private replenishFrontierDemons(zone: ZoneId) {
-    if (zone !== 'forest' && zone !== 'mine' && zone !== 'tower' && zone !== 'harbor') return;
+    if (zone !== 'forest' && zone !== 'mine' && zone !== 'tower' && zone !== 'harbor' && zone !== 'deep_mine' && zone !== 'battlefield') return;
     const aliveInZone = this.enemies.filter((e) => e.zone === zone && e.hp > 0).length;
     const targetCap =
       zone === 'forest' ? 3 + this.world.phase :
       zone === 'mine' ? 2 + Math.floor(this.world.phase / 2) :
       zone === 'harbor' ? 2 + Math.floor(this.world.phase / 2) :
+      zone === 'deep_mine' ? (this.world.phase >= 2 ? 2 + Math.floor(this.world.phase / 2) : 0) :
+      zone === 'battlefield' ? (this.world.phase >= 3 ? 2 + Math.floor(this.world.phase / 2) : 0) :
       this.world.phase >= 2 ? 2 : 0;
     if (aliveInZone >= targetCap) return;
 
     const pool = pickMonsterPoolForZone(zone, this.world.phase, this.world.hour, this.world.weather);
-    const spawnPts: Record<'forest' | 'mine' | 'tower' | 'harbor', Array<{ x: number; y: number }>> = {
+    const spawnPts: Record<'forest' | 'mine' | 'tower' | 'harbor' | 'deep_mine' | 'battlefield', Array<{ x: number; y: number }>> = {
       forest: [
         { x: 14, y: 12 },
         { x: 24, y: 10 },
@@ -5813,6 +5880,16 @@ export class GameEngine {
         { x: 8, y: 14 },
         { x: 25, y: 14 },
         { x: 16, y: 16 },
+      ],
+      deep_mine: [
+        { x: 8, y: 14 },
+        { x: 27, y: 14 },
+        { x: 18, y: 18 },
+      ],
+      battlefield: [
+        { x: 7, y: 19 },
+        { x: 20, y: 13 },
+        { x: 33, y: 19 },
       ],
     };
     const pts = spawnPts[zone];
