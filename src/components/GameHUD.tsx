@@ -231,6 +231,37 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <span className="text-rose-400 font-semibold">Trauma {hud.trauma}%</span>
                   )}
                 </div>
+                {hud.profession.id === 'mage' && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                    {[0, 1, 2].map((slot) => {
+                      const spell = hud.spellSlots[slot];
+                      return (
+                        <span
+                          key={slot}
+                          title={
+                            spell?.name
+                              ? `${spell.name} · ${spell.focusCost} Focus · ${spell.quality}`
+                              : 'Empty spell slot'
+                          }
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-mono-num ${
+                            spell?.ready
+                              ? 'bg-blue-900/60 border-blue-500/60 text-blue-100'
+                              : spell?.name
+                                ? 'bg-slate-900 border-slate-700 text-slate-400'
+                                : 'bg-slate-950 border-slate-800 text-slate-600'
+                          }`}
+                        >
+                          [{slot + 5}] {spell?.name ? spell.name : '—'}
+                          {spell?.cooldownRemaining ? ` ${spell.cooldownRemaining}s` : ''}
+                        </span>
+                      );
+                    })}
+                    <span className="text-[10px] text-violet-300 font-mono-num">
+                      Insight {hud.runeInsight}
+                      {hud.runeAnomalies > 0 ? ` · Scars ${hud.runeAnomalies}` : ''}
+                    </span>
+                  </div>
+                )}
                 <div
                   title={`Profession Level ${hud.playerLevel}: ${hud.questXp}/${hud.questNextXp} Quest XP (${hud.questsCompletedCount} quests completed)`}
                   className="w-full h-1 bg-slate-900 rounded-full mt-1.5 overflow-hidden"

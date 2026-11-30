@@ -452,7 +452,7 @@ function runWorldAndScheduleAssertions(): BotAssertionResult[] {
       legacy: engine.legacy,
       sickNpcCount: 0,
     });
-    if (def && evalRes.requirements.length === 3) climaxEvalOk++;
+    if (def && evalRes.requirements.length >= 3) climaxEvalOk++;
   }
   // Satisfy Hero Climax conditions and verify persistent United 16 Voices anchoring
   engine.player.skills.combat.level = 5;

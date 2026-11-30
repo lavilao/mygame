@@ -265,6 +265,7 @@ export function renderGameWorld(
   // 5b. Interactive Ambient Objects (Lamps, Braziers, Swaying Trees, Chimes, Banners, Obelisks, Flowers)
   for (const obj of data.ambientObjects) {
     if (obj.zone !== map.id) continue;
+    if (obj.hidden && player.revealTimer <= 0 && player.skills.arcana.level < 2) continue;
     const px = obj.x * TILE_SIZE;
     const py = obj.y * TILE_SIZE;
 
@@ -274,7 +275,9 @@ export function renderGameWorld(
         obj.kind === 'swaying_tree' ? '♣' :
         obj.kind === 'wind_chime' ? '♪' :
         obj.kind === 'prayer_banner' ? '⚑' :
-        obj.kind === 'mana_obelisk' ? '◊' : '*';
+        obj.kind === 'mana_obelisk' ? '◊' :
+        obj.kind === 'ley_fissure' ? '≈' :
+        obj.kind === 'rune_ward' ? '⌂' : '*';
       ctx.fillStyle = obj.resonanceTimer > 0 ? obj.resonanceTone : obj.lit ? '#fde047' : '#64748b';
       ctx.fillText(sym, px + TILE_SIZE / 2, py + TILE_SIZE / 2);
       continue;
@@ -1112,6 +1115,56 @@ function drawAmbientObject(
           r: 65 + e * 60,
           color: resonated ? 'rgba(192, 132, 252, 0.36)' : 'rgba(96, 165, 250, 0.28)',
         });
+      }
+      break;
+    }
+
+    case 'ley_fissure': {
+      const solved = obj.cooldownHours >= 999;
+      const pulse = 0.45 + Math.sin(timeSec * 4 + obj.x) * 0.2;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 12, 15, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = solved ? '#475569' : `rgba(234, 179, 8, ${pulse})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy + 10);
+      ctx.lineTo(cx - 4, cy - 2);
+      ctx.lineTo(cx - 7, cy - 9);
+      ctx.lineTo(cx + 1, cy - 16);
+      ctx.lineTo(cx + 5, cy - 5);
+      ctx.lineTo(cx + 12, cy + 2);
+      ctx.lineTo(cx + 8, cy + 12);
+      ctx.stroke();
+      if (!solved) {
+        lightSources.push({ x: cx, y: cy - 4, r: 48, color: 'rgba(234, 179, 8, 0.3)' });
+      }
+      break;
+    }
+
+    case 'rune_ward': {
+      const solved = obj.cooldownHours >= 999;
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 14, 12, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = solved ? '#334155' : '#4c1d95';
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy + 13);
+      ctx.lineTo(cx - 8, cy - 10);
+      ctx.lineTo(cx, cy - 18);
+      ctx.lineTo(cx + 8, cy - 10);
+      ctx.lineTo(cx + 10, cy + 13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = solved ? '#64748b' : `rgba(192, 132, 252, ${0.5 + Math.sin(timeSec * 3) * 0.2})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy - 2, 5, 0, Math.PI * 2);
+      ctx.stroke();
+      if (!solved) {
+        lightSources.push({ x: cx, y: cy - 4, r: 52, color: 'rgba(192, 132, 252, 0.28)' });
       }
       break;
     }

@@ -97,9 +97,16 @@ export const PROFESSION_ENDINGS: Record<ProfessionId, ProfessionEndingDef> = {
     defeatTitle: 'Unwritten Spells',
     defeatSummary:
       'The altar stayed cold and the formulas stayed unwritten; the rift widened over an unwarded tower.',
-    victoryCondition: 'Discover 3+ spells with Arcana Lv.4+.',
-    evaluate: ({ player }) =>
-      player.discoveredSpells.length >= 3 && player.skills.arcana.level >= 4,
+    victoryCondition: 'Document 6+ rune resonances (or 3+ named spells) with Arcana Lv.4+.',
+    evaluate: ({ player }) => {
+      const documented = Object.values(player.runeKnowledge?.pairs || {}).filter(
+        (p) => Boolean(p.spellId)
+      ).length;
+      return (
+        (documented >= 6 || player.discoveredSpells.length >= 3) &&
+        player.skills.arcana.level >= 4
+      );
+    },
   },
   cultivator: {
     professionId: 'cultivator',

@@ -55,9 +55,9 @@ export const PROFESSION_IDENTITIES: Record<ProfessionId, ProfessionIdentityDef> 
   },
   mage: {
     professionId: 'mage',
-    coreLoop: 'Gather Mana Shards and synthesize spells at the rune altar.',
-    signatureDecision: 'Chase unknown rune pairs or ward the town with reliable formulas.',
-    signatureEdge: 'Seven-rune synthesis, discovered grimoire and spell knowledge legacy.',
+    coreLoop: 'Gather Mana Shards, experiment with unknown rune pairs, and equip what you discover.',
+    signatureDecision: 'Push for a breakthrough or stabilize a safer formula before the war arrives.',
+    signatureEdge: 'Rune grammar, discovery journal, spell loadout, insight unlocks and persistent rune scars.',
     primarySkill: 'arcana',
   },
   cultivator: {
