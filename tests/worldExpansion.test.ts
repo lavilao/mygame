@@ -14,7 +14,7 @@ function isWalkable(zone: string, x: number, y: number): boolean {
   return !!map && y >= 0 && y < map.height && x >= 0 && x < map.width && !BLOCKED.has(map.tiles[y][x]);
 }
 
-function isReachable(map: typeof WORLD_MAPS.harbor, start: { x: number; y: number }, goal: { x: number; y: number }) {
+function isReachable(start: { x: number; y: number }, goal: { x: number; y: number }) {
   const seen = new Set<string>([`${start.x},${start.y}`]);
   const queue = [start];
   for (let head = 0; head < queue.length; head += 1) {
@@ -47,7 +47,7 @@ test('Harbor has reciprocal walkable portals and every station is reachable from
 
   for (const station of harbor.stations) {
     assert.ok(isWalkable('harbor', station.x, station.y), `${station.id} must be placed on a walkable tile`);
-    assert.ok(isReachable(harbor, { x: toHarbor!.targetX, y: toHarbor!.targetY }, station),
+    assert.ok(isReachable({ x: toHarbor!.targetX, y: toHarbor!.targetY }, station),
       `${station.id} must be reachable from the Plaza entrance`);
   }
 });

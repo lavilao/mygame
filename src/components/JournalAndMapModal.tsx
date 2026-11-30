@@ -27,6 +27,7 @@ const ZONE_FAST_TRAVEL: Record<ZoneId, { x: number; y: number; gridArea: string 
   forest: { x: 8, y: 12, gridArea: 'E' },
   tavern: { x: 15, y: 14, gridArea: 'South' },
   market: { x: 15, y: 14, gridArea: 'East' },
+  harbor: { x: 16, y: 12, gridArea: 'Harbor' },
 };
 
 const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ def, discovered }) => {
@@ -105,6 +106,7 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
     if (bestiaryFilter === 'forest') return b.habitats.includes('forest') && !b.isMiniBoss && b.threatRank !== 'Boss';
     if (bestiaryFilter === 'mine') return b.habitats.includes('mine') && !b.isMiniBoss && b.threatRank !== 'Boss';
     if (bestiaryFilter === 'tower') return b.habitats.includes('tower') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    if (bestiaryFilter === 'harbor') return b.habitats.includes('harbor') && !b.isMiniBoss && b.threatRank !== 'Boss';
     return (
       (b.habitats.includes('plaza') ||
         b.habitats.includes('farm') ||
@@ -184,11 +186,11 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
           {tab === 'map' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono tabular-nums">
-                <span>Charted {hud.discoveredZones.length}/8 Districts</span>
+                <span>Charted {hud.discoveredZones.length}/{Object.keys(WORLD_MAPS).length} Districts</span>
                 <span className="text-slate-400">Fast Travel: 1h · 10 STA · +6% FAT · Out of Danger</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                {(['mine', 'farm', 'tower', 'smithy', 'plaza', 'forest', 'tavern', 'market'] as ZoneId[]).map(
+                {(['mine', 'farm', 'tower', 'smithy', 'plaza', 'forest', 'tavern', 'market', 'harbor'] as ZoneId[]).map(
                   (z) => {
                     const map = WORLD_MAPS[z];
                     const discovered = hud.discoveredZones.includes(z);

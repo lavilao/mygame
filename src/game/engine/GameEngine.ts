@@ -3642,6 +3642,10 @@ export class GameEngine {
     this.replenishFrontierDemons('forest');
     this.replenishFrontierDemons('mine');
     if (this.world.phase >= 2) this.replenishFrontierDemons('tower');
+    if (this.world.discoveredZones.includes('harbor')) {
+      this.world.zoneLastEnemyDay.harbor = this.world.day;
+      this.replenishFrontierDemons('harbor');
+    }
 
     // Phase 4: Crimson Eclipse Siege pressure on Plaza perimeter if Garrison weak or Threat high
     if (
@@ -5779,13 +5783,17 @@ export class GameEngine {
   }
 
   private replenishFrontierDemons(zone: ZoneId) {
-    if (zone !== 'forest' && zone !== 'mine' && zone !== 'tower') return;
+    if (zone !== 'forest' && zone !== 'mine' && zone !== 'tower' && zone !== 'harbor') return;
     const aliveInZone = this.enemies.filter((e) => e.zone === zone && e.hp > 0).length;
-    const targetCap = zone === 'forest' ? 3 + this.world.phase : zone === 'mine' ? 2 + Math.floor(this.world.phase / 2) : this.world.phase >= 2 ? 2 : 0;
+    const targetCap =
+      zone === 'forest' ? 3 + this.world.phase :
+      zone === 'mine' ? 2 + Math.floor(this.world.phase / 2) :
+      zone === 'harbor' ? 2 + Math.floor(this.world.phase / 2) :
+      this.world.phase >= 2 ? 2 : 0;
     if (aliveInZone >= targetCap) return;
 
     const pool = pickMonsterPoolForZone(zone, this.world.phase, this.world.hour, this.world.weather);
-    const spawnPts: Record<'forest' | 'mine' | 'tower', Array<{ x: number; y: number }>> = {
+    const spawnPts: Record<'forest' | 'mine' | 'tower' | 'harbor', Array<{ x: number; y: number }>> = {
       forest: [
         { x: 14, y: 12 },
         { x: 24, y: 10 },
@@ -5800,6 +5808,11 @@ export class GameEngine {
       tower: [
         { x: 14, y: 15 },
         { x: 8, y: 14 },
+      ],
+      harbor: [
+        { x: 8, y: 14 },
+        { x: 25, y: 14 },
+        { x: 16, y: 16 },
       ],
     };
     const pts = spawnPts[zone];
