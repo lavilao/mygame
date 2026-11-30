@@ -1,9 +1,11 @@
 import { getTownEventForDay } from '../data/calendarEvents';
 import { WORLD_MAPS } from '../data/maps';
+import { getNPCDef } from '../data/npcs';
+import { getNPCStoryArc } from '../data/npcStoryArcs';
 import { PROFESSIONS } from '../data/professions';
 import { GameEngine } from '../engine/GameEngine';
 import { loadLegacy, resetLegacy } from '../systems/legacy';
-import { InvasionPhase, ProfessionId, WorldRuntimeState, ZoneId } from '../types';
+import { InvasionPhase, NPCRuntimeState, ProfessionId, WorldRuntimeState, ZoneId } from '../types';
 
 export interface DailyWorldMetric {
   day: number;
@@ -231,12 +233,63 @@ class SimBotAgent {
     return Math.hypot(targetX - this.engine.player.x, targetY - this.engine.player.y) <= stopRadius + 0.6;
   }
 
+  public isNearNpc(npcId: string): boolean {
+    const npc = this.engine.npcs.find((n) => n.id === npcId && n.status !== 'dead');
+    if (!npc || this.engine.player.zone !== npc.zone) return false;
+    return Math.hypot(npc.x - this.engine.player.x, npc.y - this.engine.player.y) < 1.85;
+  }
+
+  public isNearStation(zone: ZoneId, stationId: string): boolean {
+    if (this.engine.player.zone !== zone) return false;
+    const st = WORLD_MAPS[zone].stations.find((s) => s.id === stationId);
+    if (!st) return false;
+    return Math.hypot(st.x - this.engine.player.x, st.y - this.engine.player.y) < 1.85;
+  }
+
+  public walkToNpc(npcId: string, maxSeconds = 15): boolean {
+    const npc = this.engine.npcs.find((n) => n.id === npcId && n.status !== 'dead');
+    if (!npc) return false;
+    this.ensureRestored(16);
+    if (!this.travelToZone(npc.zone)) return false;
+
+    const slices = Math.max(1, Math.ceil(maxSeconds / 1.5));
+    for (let i = 0; i < slices; i++) {
+      if (npc.status === 'dead' || this.engine.world.runEnded) return false;
+      if (this.engine.player.zone !== npc.zone) {
+        this.ensureRestored(16);
+        if (!this.travelToZone(npc.zone)) return false;
+      }
+      if (Math.hypot(npc.x - this.engine.player.x, npc.y - this.engine.player.y) < 1.55) {
+        break;
+      }
+      this.walkToPoint(npc.x, npc.y, 1.5, 1.35);
+    }
+
+    if (!this.isNearNpc(npcId)) return false;
+    this.faceTowards(npc.x, npc.y);
+    return true;
+  }
+
+  public walkToStation(zone: ZoneId, stationId: string, maxSeconds = 15): boolean {
+    const st = WORLD_MAPS[zone].stations.find((s) => s.id === stationId);
+    if (!st) return false;
+    this.ensureRestored(16);
+    if (!this.travelToZone(zone)) return false;
+    if (!this.isNearStation(zone, stationId)) {
+      this.walkToPoint(st.x, st.y, maxSeconds, 1.35);
+    }
+    if (!this.isNearStation(zone, stationId)) return false;
+    this.faceTowards(st.x, st.y);
+    return true;
+  }
+
   public travelToZone(targetZone: ZoneId): boolean {
     if (this.engine.player.zone === targetZone) return true;
 
-    // Use real Journal Fast Travel once the district has been discovered on foot
+    // Use real Journal Fast Travel once the district has been discovered on foot (while keeping daylight hours)
     if (
       this.engine.world.discoveredZones.includes(targetZone) &&
+      this.engine.world.hour < 19 &&
       !this.engine.hasNearbyDanger(7.5) &&
       this.engine.player.stamina >= 14 &&
       this.engine.player.fatigue < 80
@@ -395,95 +448,153 @@ class SimBotAgent {
   }
 }
 
+function canProgressNpcQuest(e: GameEngine, npc: NPCRuntimeState): boolean {
+  if (npc.status === 'dead' || npc.questCompleted) return false;
+  const arc = getNPCStoryArc(npc.id);
+  if (arc.length > 0) {
+    if (npc.questStep >= arc.length) return false;
+    const step = arc[npc.questStep];
+    if (step.reqType === 'item') {
+      return Boolean(step.reqItemId && e.getItemCount(step.reqItemId) >= step.reqQty);
+    }
+    if (step.reqType === 'gold') {
+      return e.player.gold >= step.reqQty;
+    }
+    return true;
+  }
+  const def = getNPCDef(npc.id);
+  return e.getItemCount(def.questItemRequired) >= 1;
+}
+
 /**
- * Realistic town & crisis upkeep routine: interacts with NPCs actually present
- * in Plaza Mayor or the current zone (capped at 1 opportunity/day), handles
- * board contracts matching existing inventory, treats plague when carrying
- * tonics, and intervenes with emergency civic rations only when needed.
+ * Realistic town & crisis upkeep routine: physically travels to Plaza Notice Board,
+ * Garrison Supply Banner, Morning Market, and individual NPCs (< 1.85 tiles in the same zone)
+ * before triggering tasks, contracts, opportunities, quests, cures, or supply contributions.
  */
 function performRealisticCommunityActions(bot: SimBotAgent, profId: ProfessionId) {
   const e = bot.engine;
   if (e.world.runEnded) return;
 
   const ev = e.getCurrentTownEvent();
-  if (ev.type === 'festival' && e.world.eventResolvedDay !== e.world.day) {
-    e.triggerTownEventAction();
-  } else if (ev.type === 'market_day' && e.world.eventResolvedDay !== e.world.day && e.player.gold >= 30) {
-    e.triggerTownEventAction();
-  } else if (ev.type === 'arcane_night' && e.world.eventResolvedDay !== e.world.day && e.player.stamina >= 15) {
-    e.triggerTownEventAction();
-  } else if (
-    ev.type === 'demon_incursion' &&
+  const wantsEvent =
     e.world.eventResolvedDay !== e.world.day &&
-    e.world.incursionEnemiesRemaining > 0 &&
-    e.player.gold >= 45
-  ) {
-    e.triggerTownEventAction();
-  }
+    (ev.type === 'festival' ||
+      (ev.type === 'market_day' && e.player.gold >= 30) ||
+      (ev.type === 'arcane_night' && e.player.stamina >= 15) ||
+      (ev.type === 'demon_incursion' && e.world.incursionEnemiesRemaining > 0 && e.player.gold >= 45));
 
-  // Claim ready profession Task Board quests
-  for (const t of e.getBoardTasksForProfession()) {
-    if (!e.world.completedTaskIds.includes(t.id) && e.world.phase >= t.minPhase && e.isTaskRequirementMet(t)) {
-      e.completeTask(t.id, t.issuerNpcId);
+  const readyBoardTasks = e
+    .getBoardTasksForProfession()
+    .filter((t) => !e.world.completedTaskIds.includes(t.id) && e.world.phase >= t.minPhase && e.isTaskRequirementMet(t));
+  const readyContracts = e.getDailyGuildContracts().filter((c) => !c.claimed && c.ready);
+
+  // Visit Plaza Notice Board physically before claiming Town Event / Board Tasks / Daily Contracts
+  if ((wantsEvent || readyBoardTasks.length > 0 || readyContracts.length > 0) && bot.walkToStation('plaza', 'plaza_notice')) {
+    if (wantsEvent) {
+      e.triggerTownEventAction();
+    }
+    for (const t of readyBoardTasks) {
+      if (e.isTaskRequirementMet(t)) {
+        e.completeTask(t.id);
+      }
+    }
+    for (const c of readyContracts) {
+      if (e.getItemCount(c.reqItemId) >= c.reqQty) {
+        e.completeDailyContract(c.id);
+      }
     }
   }
 
-  // Claim ready Daily Guild Contracts that match carried supplies
-  for (const c of e.getDailyGuildContracts()) {
-    if (!c.claimed && c.ready) {
-      e.completeDailyContract(c.id);
-    }
-  }
-
-  // Claim at most 1 matching NPC opportunity per day from someone physically in Plaza or current zone
-  for (const npc of e.npcs) {
-    if (npc.status === 'dead') continue;
-    if (npc.zone !== 'plaza' && npc.zone !== e.player.zone) continue;
-    const opp = e.getNPCOpportunity(npc.id);
-    if (opp.opportunity && opp.isMatch && !opp.claimed) {
+  // Claim at most 1 matching NPC opportunity per day by physically walking up to the NPC (< 1.85 tiles)
+  const oppCandidates = e.npcs
+    .filter((npc) => {
+      if (npc.status === 'dead') return false;
+      const opp = e.getNPCOpportunity(npc.id);
+      return Boolean(opp.opportunity && opp.isMatch && !opp.claimed);
+    })
+    .sort((a, b) => {
+      const rank = (n: NPCRuntimeState) => (n.zone === e.player.zone ? 0 : n.zone === 'plaza' ? 1 : 2);
+      return rank(a) - rank(b);
+    });
+  for (const npc of oppCandidates) {
+    if (bot.walkToNpc(npc.id) && bot.isNearNpc(npc.id)) {
       if (e.claimNPCOpportunity(npc.id)) break;
     }
   }
 
-  // Treat sick villagers if carrying tonics/panacea, or buy 1 tonic at Market during Phase 3+ outbreaks
-  for (const npc of e.npcs) {
-    if (npc.status !== 'sick') continue;
-    if (e.getItemCount('plague_panacea') === 0 && e.getItemCount('herbal_tonic') === 0) {
+  // Treat sick villagers by physically walking to Market Ledger for tonics (if needed) and then to each sick NPC
+  const sickNpcs = e.npcs
+    .filter((npc) => npc.status === 'sick')
+    .sort((a, b) => {
+      const rank = (n: NPCRuntimeState) => (n.zone === e.player.zone ? 0 : n.zone === 'plaza' ? 1 : 2);
+      return rank(a) - rank(b);
+    });
+  if (sickNpcs.length > 0) {
+    const ownedCures = e.getItemCount('plague_panacea') + e.getItemCount('herbal_tonic');
+    const desired = Math.min(2, sickNpcs.length);
+    if (ownedCures < desired && profId !== 'alchemist') {
       const tonicCost = e.getMarketTradeQuote('herbal_tonic').buyPrice;
-      if (profId !== 'alchemist' && e.player.gold >= tonicCost + 35 && bot.travelToZone('market')) {
-        e.buyMarketItem('herbal_tonic', 1);
+      if (e.player.gold >= tonicCost + 35 && bot.walkToStation('market', 'market_ledger')) {
+        for (let b = ownedCures; b < desired; b++) {
+          if (e.player.gold < tonicCost + 35) break;
+          if (!e.buyMarketItem('herbal_tonic', 1)) break;
+        }
       }
     }
-    if (e.getItemCount('plague_panacea') > 0 || e.getItemCount('herbal_tonic') > 0) {
-      e.cureOrTreatNpc(npc.id);
-      break;
+    let curedToday = 0;
+    for (const sick of sickNpcs) {
+      if (curedToday >= 2) break;
+      if (e.getItemCount('plague_panacea') === 0 && e.getItemCount('herbal_tonic') === 0) break;
+      if (bot.walkToNpc(sick.id) && bot.isNearNpc(sick.id)) {
+        if (e.cureOrTreatNpc(sick.id).ok) curedToday++;
+      }
     }
   }
 
-  // Complete NPC story arcs when carried items match
-  for (const npc of e.npcs) {
-    if (npc.status !== 'dead' && !npc.questCompleted) {
-      e.completeNpcQuest(npc.id);
+  // Advance at most 1 ready NPC story step per day by physically walking to that NPC (< 1.85 tiles)
+  const readyQuestNpcs = e.npcs
+    .filter((npc) => canProgressNpcQuest(e, npc))
+    .sort((a, b) => {
+      const rank = (n: NPCRuntimeState) => (n.zone === e.player.zone ? 0 : n.zone === 'plaza' ? 1 : 2);
+      return rank(a) - rank(b);
+    });
+  for (const npc of readyQuestNpcs) {
+    if (bot.walkToNpc(npc.id) && bot.isNearNpc(npc.id)) {
+      if (e.completeNpcQuest(npc.id)) break;
     }
   }
 
-  // Crisis triage: contribute supplies only when reserves dip into warning territory
-  // (or when pursuing a specific profession goal like Hero 75% Army / Cook 60% Food)
+  // Crisis triage at the Garrison Supply Banner (plaza_army): only walk & donate when reserves dip
   const goldReserve = profId === 'merchant' && !e.world.climaxCompletedThisRun ? 350 : 45;
-  if (e.world.foodReserves < 55 && e.player.gold >= goldReserve + 35) {
-    e.contributeArmySupply('gold_food');
-  }
-  if (e.world.armySupplies < 60 && e.player.gold >= goldReserve + 40) {
-    e.contributeArmySupply('gold_army');
-  }
-  if (e.world.villageMorale < 55 && e.player.gold >= goldReserve + 35) {
-    e.contributeArmySupply('gold_morale');
-  }
-  if (profId === 'hero' && e.world.armySupplies < 78 && e.player.gold >= 60) {
-    e.contributeArmySupply('gold_army');
-  }
-  if (profId === 'cook' && e.world.foodReserves < 65 && e.player.gold >= 55) {
-    e.contributeArmySupply('gold_food');
+  const needFoodSupply =
+    (e.world.foodReserves < 55 && e.player.gold >= goldReserve + 35) ||
+    (profId === 'cook' && e.world.foodReserves < 65 && e.player.gold >= 55);
+  const needArmySupply =
+    (e.world.armySupplies < 60 && e.player.gold >= goldReserve + 40) ||
+    (profId === 'hero' && e.world.armySupplies < 78 && e.player.gold >= 60);
+  const needMoraleSupply =
+    (e.world.villageMorale < 55 && e.player.gold >= goldReserve + 35) ||
+    (profId === 'noble' && e.world.villageMorale < 75 && e.player.gold >= 50);
+
+  if ((needFoodSupply || needArmySupply || needMoraleSupply) && bot.walkToStation('plaza', 'plaza_army')) {
+    if (e.world.foodReserves < 55 && e.player.gold >= goldReserve + 35) {
+      e.contributeArmySupply('gold_food');
+    }
+    if (e.world.armySupplies < 60 && e.player.gold >= goldReserve + 40) {
+      e.contributeArmySupply('gold_army');
+    }
+    if (e.world.villageMorale < 55 && e.player.gold >= goldReserve + 35) {
+      e.contributeArmySupply('gold_morale');
+    }
+    if (profId === 'hero' && e.world.armySupplies < 78 && e.player.gold >= 60) {
+      e.contributeArmySupply('gold_army');
+    }
+    if (profId === 'cook' && e.world.foodReserves < 65 && e.player.gold >= 55) {
+      e.contributeArmySupply('gold_food');
+    }
+    if (profId === 'noble' && e.world.villageMorale < 75 && e.player.gold >= 50) {
+      e.contributeArmySupply('gold_morale');
+    }
   }
 }
 
@@ -499,8 +610,10 @@ function simulateSingleDayForProfession(
   const day = e.world.day;
 
   if (policy === 'pact_route' && profId === 'noble' && e.player.gold >= 500 && day >= 90) {
-    e.payDemonTribute();
-    return;
+    if (bot.walkToStation('plaza', 'plaza_noble')) {
+      e.payDemonTribute();
+      return;
+    }
   }
 
   // Discover all 8 districts organically through real portal travel in the first 16 days
@@ -522,7 +635,7 @@ function simulateSingleDayForProfession(
   switch (profId) {
     case 'hero': {
       if (policy === 'slayer_route' && e.world.phase === 4 && e.world.day >= 285 && !e.world.demonKingDefeated) {
-        if (bot.travelToZone('market')) {
+        if (e.getItemCount('herbal_tonic') < 5 && bot.walkToStation('market', 'market_ledger')) {
           while (e.getItemCount('herbal_tonic') < 5 && e.player.gold >= e.getMarketTradeQuote('herbal_tonic').buyPrice) {
             if (!e.buyMarketItem('herbal_tonic', 1)) break;
           }
@@ -534,7 +647,7 @@ function simulateSingleDayForProfession(
           bot.faceTowards(33, 12);
           e.performPrimaryAction();
           const boss = e.enemies.find((x) => x.zone === 'forest' && x.kind === 'demon_king' && x.hp > 0);
-          if (!boss) e.confrontDemonGate();
+          if (!boss && bot.isNearStation('forest', 'forest_gate')) e.confrontDemonGate();
           const malakor = e.enemies.find((x) => x.zone === 'forest' && x.kind === 'demon_king' && x.hp > 0);
           if (malakor) {
             bot.walkToPoint(malakor.x, malakor.y, 6, 1.15);
@@ -584,7 +697,7 @@ function simulateSingleDayForProfession(
         e.getItemCount('coal') >= 2 &&
         e.getItemCount('ultima_esperanza') === 0
       ) {
-        if (e.startForgeRecipe('ultima_esperanza')) {
+        if (bot.walkToStation('smithy', 'smithy_anvil') && e.startForgeRecipe('ultima_esperanza')) {
           e.completeForgeRecipe('ultima_esperanza', 78 + Math.floor(rng() * 18));
         }
       } else if (
@@ -593,22 +706,25 @@ function simulateSingleDayForProfession(
         e.getItemCount('demon_ichor') >= 1 &&
         e.getItemCount('demon_slayer') === 0
       ) {
-        if (e.startForgeRecipe('demon_slayer')) {
+        if (bot.walkToStation('smithy', 'smithy_anvil') && e.startForgeRecipe('demon_slayer')) {
           e.completeForgeRecipe('demon_slayer', 76 + Math.floor(rng() * 18));
         }
       } else if (e.getItemCount('iron_ore') >= 5 && e.getItemCount('coal') >= 2 && e.getItemCount('steel_blade') < 2) {
-        if (e.startForgeRecipe('steel_blade')) {
+        if (bot.walkToStation('smithy', 'smithy_anvil') && e.startForgeRecipe('steel_blade')) {
           e.completeForgeRecipe('steel_blade', 74 + Math.floor(rng() * 20));
         }
       } else if (e.getItemCount('iron_ore') >= 4 && e.getItemCount('coal') >= 1) {
-        e.smeltGarrisonFittings();
+        if (bot.walkToStation('smithy', 'smithy_furnace')) e.smeltGarrisonFittings();
       } else if (e.getItemCount('wood_common') >= 2 && e.getItemCount('coal') < 2) {
-        e.burnCharcoal();
+        if (bot.walkToStation('smithy', 'smithy_furnace')) e.burnCharcoal();
       }
 
       if (e.getItemCount('steel_blade') > 1) {
-        if (e.world.armySupplies < 70) e.contributeArmySupply('steel');
-        else e.sellMarketItem('steel_blade', true);
+        if (e.world.armySupplies < 70) {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('steel');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
+          e.sellMarketItem('steel_blade', true);
+        }
       }
       break;
     }
@@ -616,17 +732,18 @@ function simulateSingleDayForProfession(
     case 'farmer': {
       bot.tendRealFarmPlots(6);
       if (day % 4 === 0 && e.getItemCount('wheat') > 8) {
-        if (e.world.foodReserves < 85) e.contributeArmySupply('wheat');
-        else {
+        if (e.world.foodReserves < 85) {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('wheat');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
           e.sellMarketItem('wheat', false);
           e.sellMarketItem('wheat', false);
         }
       }
-      if (day % 4 === 0 && e.getItemCount('carrot') > 3) {
-        e.sellMarketItem('carrot', false);
-      }
-      if (day % 4 === 0 && e.getItemCount('potato') > 3) {
-        e.sellMarketItem('potato', false);
+      if (day % 4 === 0 && (e.getItemCount('carrot') > 3 || e.getItemCount('potato') > 3)) {
+        if (bot.walkToStation('market', 'market_ledger')) {
+          if (e.getItemCount('carrot') > 3) e.sellMarketItem('carrot', false);
+          if (e.getItemCount('potato') > 3) e.sellMarketItem('potato', false);
+        }
       }
       break;
     }
@@ -640,8 +757,10 @@ function simulateSingleDayForProfession(
           ['Death', 'Time'],
           ['Fire', 'Water'],
         ];
-        e.synthesizeRuneSpell(pairs[e.player.discoveredSpells.length] || pairs[0]);
-      } else if (e.getItemCount('mana_crystal') >= 5) {
+        if (bot.walkToStation('tower', 'tower_rune')) {
+          e.synthesizeRuneSpell(pairs[e.player.discoveredSpells.length] || pairs[0]);
+        }
+      } else if (e.getItemCount('mana_crystal') >= 5 && bot.walkToStation('market', 'market_ledger')) {
         e.sellMarketItem('mana_crystal', true);
       }
       if (day % 3 === 0) bot.fightRealEnemies('forest', 1);
@@ -655,30 +774,42 @@ function simulateSingleDayForProfession(
       if (e.player.focus < 25) {
         bot.recoverAtTavernOrWell();
       }
-      e.attemptQiBreakthrough(false);
+      if (e.player.focus >= 25 && e.player.qiStage < 10 && bot.walkToStation('tower', 'tower_shrine')) {
+        e.attemptQiBreakthrough(false);
+      }
       break;
     }
 
     case 'merchant': {
       bot.harvestRealNodes('plaza', ['crate'], 2);
       const { buyMult, sellMult } = e.getEffectiveMarketMultiplier();
-      // Genuine commodity arbitrage: buy low in early calm/discounted market, sell on surges & Market Days
-      if (buyMult <= 1.15 && e.player.gold >= 60) {
-        const pick = day % 2 === 0 ? 'wheat' : 'iron_ore';
-        if (e.getItemCount(pick) < 12) {
-          e.buyMarketItem(pick, 2);
-        }
-      }
-      if (e.getCurrentTownEvent().type === 'market_day' || sellMult >= 1.8) {
-        for (const id of ['linen_cloth', 'iron_ore', 'wheat'] as const) {
+      const wantsBuy = buyMult <= 1.15 && e.player.gold >= 60 && e.getItemCount(day % 2 === 0 ? 'wheat' : 'iron_ore') < 12;
+      const wantsSurgeSell =
+        (e.getCurrentTownEvent().type === 'market_day' || sellMult >= 1.8) &&
+        (['linen_cloth', 'iron_ore', 'wheat'] as const).some((id) => {
           const keep = id === 'wheat' && e.world.phase === 1 ? 2 : 0;
-          if (e.getItemCount(id) > keep) {
-            e.sellMarketItem(id, false);
+          return e.getItemCount(id) > keep;
+        });
+      const wantsLinenTrim = day % 6 === 0 && e.getItemCount('linen_cloth') > 2;
+
+      if ((wantsBuy || wantsSurgeSell || wantsLinenTrim) && bot.walkToStation('market', 'market_ledger')) {
+        if (wantsBuy) {
+          const pick = day % 2 === 0 ? 'wheat' : 'iron_ore';
+          if (e.getItemCount(pick) < 12) {
+            e.buyMarketItem(pick, 2);
           }
         }
-      }
-      if (day % 6 === 0 && e.getItemCount('linen_cloth') > 2) {
-        e.sellMarketItem('linen_cloth', false);
+        if (e.getCurrentTownEvent().type === 'market_day' || sellMult >= 1.8) {
+          for (const id of ['linen_cloth', 'iron_ore', 'wheat'] as const) {
+            const keep = id === 'wheat' && e.world.phase === 1 ? 2 : 0;
+            if (e.getItemCount(id) > keep) {
+              e.sellMarketItem(id, false);
+            }
+          }
+        }
+        if (day % 6 === 0 && e.getItemCount('linen_cloth') > 2) {
+          e.sellMarketItem('linen_cloth', false);
+        }
       }
       break;
     }
@@ -687,7 +818,9 @@ function simulateSingleDayForProfession(
       bot.harvestRealNodes('plaza', ['crate'], 2);
       if (e.world.secretsFound.length < 6) {
         const targetNpc = e.npcs.find((n) => !n.secretDiscovered && n.status !== 'dead');
-        if (targetNpc) e.extractNpcSecret(targetNpc.id);
+        if (targetNpc && bot.walkToNpc(targetNpc.id) && bot.isNearNpc(targetNpc.id)) {
+          e.extractNpcSecret(targetNpc.id);
+        }
       }
       if (day % 2 === 0) bot.fightRealEnemies('forest', 1);
       break;
@@ -695,14 +828,16 @@ function simulateSingleDayForProfession(
 
     case 'alchemist': {
       bot.harvestRealNodes('forest', ['herb_wild'], 2);
-      if (e.getItemCount('wild_herb') >= 2 && e.getItemCount('demon_ichor') >= 1 && e.getItemCount('plague_panacea') < 2) {
-        e.brewAlchemyRecipe('plague_panacea');
-      } else if (e.getItemCount('wild_herb') >= 2 && e.getItemCount('herbal_tonic') < 5) {
-        e.brewAlchemyRecipe('herbal_tonic');
+      const canBrewPanacea =
+        e.getItemCount('wild_herb') >= 2 && e.getItemCount('demon_ichor') >= 1 && e.getItemCount('plague_panacea') < 2;
+      const canBrewTonic = e.getItemCount('wild_herb') >= 2 && e.getItemCount('herbal_tonic') < 5;
+      if ((canBrewPanacea || canBrewTonic) && bot.walkToStation('market', 'market_alchemy')) {
+        if (canBrewPanacea) e.brewAlchemyRecipe('plague_panacea');
+        else if (canBrewTonic) e.brewAlchemyRecipe('herbal_tonic');
       } else if (e.getItemCount('herbal_tonic') > 3) {
         if (e.world.villageMorale < 70 || (e.world.plagueActiveCount ?? 0) > 0) {
-          e.contributeArmySupply('tonic');
-        } else {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('tonic');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
           e.sellMarketItem('herbal_tonic', true);
         }
       }
@@ -715,20 +850,28 @@ function simulateSingleDayForProfession(
       if (day % 5 === 0 && e.player.gold < 45) {
         bot.fightRealEnemies('forest', 1);
       }
-      if (e.getItemCount('wheat') < 2 && e.player.gold >= e.getMarketTradeQuote('wheat').buyPrice * 2 + 25) {
-        e.buyMarketItem('wheat', 2);
+      const needWheat = e.getItemCount('wheat') < 2 && e.player.gold >= e.getMarketTradeQuote('wheat').buyPrice * 2 + 25;
+      const needFish = e.getItemCount('river_fish') < 1 && e.player.gold >= e.getMarketTradeQuote('river_fish').buyPrice + 25;
+      if ((needWheat || needFish) && bot.walkToStation('market', 'market_ledger')) {
+        if (e.getItemCount('wheat') < 2 && e.player.gold >= e.getMarketTradeQuote('wheat').buyPrice * 2 + 25) {
+          e.buyMarketItem('wheat', 2);
+        }
+        if (e.getItemCount('river_fish') < 1 && e.player.gold >= e.getMarketTradeQuote('river_fish').buyPrice + 25) {
+          e.buyMarketItem('river_fish', 1);
+        }
       }
-      if (e.getItemCount('river_fish') < 1 && e.player.gold >= e.getMarketTradeQuote('river_fish').buyPrice + 25) {
-        e.buyMarketItem('river_fish', 1);
-      }
-      if (e.getItemCount('wheat') >= 2 && e.getItemCount('river_fish') >= 1 && e.getItemCount('war_feast') < 2) {
-        e.cookHearthRecipe('war_feast');
-      } else if (e.getItemCount('wheat') >= 1 && e.getItemCount('wild_herb') >= 1) {
-        e.cookHearthRecipe('hearth_stew');
+      const canCookFeast = e.getItemCount('wheat') >= 2 && e.getItemCount('river_fish') >= 1 && e.getItemCount('war_feast') < 2;
+      const canCookStew = e.getItemCount('wheat') >= 1 && e.getItemCount('wild_herb') >= 1;
+      if ((canCookFeast || canCookStew) && bot.walkToStation('tavern', 'tavern_hearth')) {
+        if (canCookFeast) e.cookHearthRecipe('war_feast');
+        else if (canCookStew) e.cookHearthRecipe('hearth_stew');
       }
       if (e.getItemCount('hearth_stew') > 2) {
-        if (e.world.foodReserves < 65) e.contributeArmySupply('stew');
-        else e.sellMarketItem('hearth_stew', true);
+        if (e.world.foodReserves < 65) {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('stew');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
+          e.sellMarketItem('hearth_stew', true);
+        }
       }
       break;
     }
@@ -738,20 +881,28 @@ function simulateSingleDayForProfession(
       if (e.world.phase >= 2 && !e.world.mantleWovenThisRun) {
         bot.harvestRealNodes('forest', ['tree_ancient'], 1);
       }
-      if (e.getItemCount('linen_cloth') < 7 && e.player.gold >= e.getMarketTradeQuote('linen_cloth').buyPrice + 55) {
-        e.buyMarketItem('linen_cloth', 1);
+      const needLinen = e.getItemCount('linen_cloth') < 7 && e.player.gold >= e.getMarketTradeQuote('linen_cloth').buyPrice + 55;
+      const needIron = e.getItemCount('iron_ore') < 1 && e.player.gold >= e.getMarketTradeQuote('iron_ore').buyPrice + 55;
+      if ((needLinen || needIron) && bot.walkToStation('market', 'market_ledger')) {
+        if (e.getItemCount('linen_cloth') < 7 && e.player.gold >= e.getMarketTradeQuote('linen_cloth').buyPrice + 55) {
+          e.buyMarketItem('linen_cloth', 1);
+        }
+        if (e.getItemCount('iron_ore') < 1 && e.player.gold >= e.getMarketTradeQuote('iron_ore').buyPrice + 55) {
+          e.buyMarketItem('iron_ore', 1);
+        }
       }
-      if (e.getItemCount('iron_ore') < 1 && e.player.gold >= e.getMarketTradeQuote('iron_ore').buyPrice + 55) {
-        e.buyMarketItem('iron_ore', 1);
-      }
-      if (!e.world.mantleWovenThisRun && e.getItemCount('linen_cloth') >= 7 && e.getItemCount('spirit_wood') >= 1) {
-        e.sewTailorRecipe('unbroken_mantle');
-      } else if (e.getItemCount('linen_cloth') >= 6 && e.getItemCount('iron_ore') >= 1) {
-        e.sewTailorRecipe('guard_uniform');
+      const canSewMantle = !e.world.mantleWovenThisRun && e.getItemCount('linen_cloth') >= 7 && e.getItemCount('spirit_wood') >= 1;
+      const canSewUniform = e.getItemCount('linen_cloth') >= 6 && e.getItemCount('iron_ore') >= 1;
+      if ((canSewMantle || canSewUniform) && bot.walkToStation('market', 'market_tailor')) {
+        if (canSewMantle) e.sewTailorRecipe('unbroken_mantle');
+        else if (canSewUniform) e.sewTailorRecipe('guard_uniform');
       }
       if (e.getItemCount('guard_uniform') > 1) {
-        if (e.world.armySupplies < 65) e.contributeArmySupply('uniform');
-        else e.sellMarketItem('guard_uniform', true);
+        if (e.world.armySupplies < 65) {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('uniform');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
+          e.sellMarketItem('guard_uniform', true);
+        }
       }
       if (day % 6 === 0 && e.player.gold < 70) {
         bot.fightRealEnemies('forest', 1);
@@ -760,14 +911,17 @@ function simulateSingleDayForProfession(
     }
 
     case 'fisher': {
-      for (let c = 0; c < 2; c++) {
-        if (e.castFishingLine()) {
-          e.resolveFishingCatch(rng() < 0.8);
+      if (bot.walkToStation('plaza', 'plaza_pier')) {
+        for (let c = 0; c < 2; c++) {
+          if (e.castFishingLine()) {
+            e.resolveFishingCatch(rng() < 0.8);
+          }
         }
       }
       if (day % 4 === 0 && e.getItemCount('river_fish') >= 8) {
-        if (e.world.foodReserves < 70) e.contributeArmySupply('fish');
-        else {
+        if (e.world.foodReserves < 70) {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('fish');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
           e.sellMarketItem('river_fish', false);
           e.sellMarketItem('river_fish', false);
         }
@@ -781,19 +935,16 @@ function simulateSingleDayForProfession(
     case 'lumberjack': {
       bot.harvestRealNodes('forest', ['tree_young', 'tree_mature', 'tree_ancient'], 3);
       if (e.world.phase >= 2 && !e.world.forestPactMadeThisRun && e.player.skills.woodcutting.level >= 4) {
-        if (bot.travelToZone('forest')) {
-          bot.walkToPoint(20, 17, 6, 1.3);
-          bot.faceTowards(20, 17);
+        if (bot.walkToStation('forest', 'forest_heart')) {
           e.performPrimaryAction(); // Triggers real interactForestShrine()
         }
-      } else if (day % 6 === 0 && bot.travelToZone('forest')) {
-        bot.walkToPoint(20, 17, 6, 1.3);
-        bot.faceTowards(20, 17);
+      } else if (day % 6 === 0 && bot.walkToStation('forest', 'forest_heart')) {
         e.performPrimaryAction(); // Heartwood communion (-4% threat)
       }
       if (day % 5 === 0 && e.getItemCount('wood_common') >= 12) {
-        if (e.world.armySupplies < 70) e.contributeArmySupply('timber');
-        else {
+        if (e.world.armySupplies < 70) {
+          if (bot.walkToStation('plaza', 'plaza_army')) e.contributeArmySupply('timber');
+        } else if (bot.walkToStation('market', 'market_ledger')) {
           e.sellMarketItem('wood_common', false);
           e.sellMarketItem('wood_common', false);
         }
@@ -804,28 +955,28 @@ function simulateSingleDayForProfession(
     case 'miner': {
       bot.harvestRealNodes('mine', ['ore_iron', 'ore_coal', 'ore_abyssal'], 3);
       // Ward Abyssal Seal in Phase 1-2 via real mine_shrine interaction (-6% threat/day)
-      if (e.world.phase < 3 && day % 3 === 0 && bot.travelToZone('mine')) {
-        bot.walkToPoint(15, 3, 7, 1.3);
-        bot.faceTowards(15, 3);
+      if (e.world.phase < 3 && day % 3 === 0 && bot.walkToStation('mine', 'mine_shrine')) {
         e.performPrimaryAction();
       }
       if (day % 3 === 0) bot.fightRealEnemies('mine', 1);
       if (day % 6 === 0 && e.getItemCount('iron_ore') >= 4 && e.getItemCount('coal') >= 2) {
-        e.smeltGarrisonFittings();
+        if (bot.walkToStation('smithy', 'smithy_furnace')) e.smeltGarrisonFittings();
       }
       break;
     }
 
     case 'bard': {
       if ((e.world.lastPerformDay ?? 0) !== day && e.player.stamina >= 18) {
-        e.performBardStage(false);
+        if (bot.walkToStation('tavern', 'tavern_stage')) e.performBardStage(false);
       }
       if (e.world.testimoniesCollected.length < 5) {
         const witness = e.npcs.find((n) => !n.testimonyCollected && n.status !== 'dead');
-        if (witness) e.collectNpcTestimony(witness.id);
+        if (witness && bot.walkToNpc(witness.id) && bot.isNearNpc(witness.id)) {
+          e.collectNpcTestimony(witness.id);
+        }
       }
       if (e.world.testimoniesCollected.length >= 2 && e.world.chronicleWritten === 'none') {
-        e.publishBardChronicle('raw_truth');
+        if (bot.walkToStation('tavern', 'tavern_stage')) e.publishBardChronicle('raw_truth');
       }
       break;
     }
@@ -835,8 +986,10 @@ function simulateSingleDayForProfession(
         let kind: 'tax' | 'relief' | 'conscript' = 'tax';
         if (e.world.foodReserves < 50 && e.player.gold >= 50) kind = 'relief';
         else if (e.world.armySupplies < 68 && e.world.foodReserves >= 40) kind = 'conscript';
-        else if (e.world.villageMorale < 68 && e.player.gold >= 50) kind = 'relief';
-        e.issueNobleDecree(kind, false);
+        else if (e.world.villageMorale < 75 && e.player.gold >= 50) kind = 'relief';
+        if (bot.walkToStation('plaza', 'plaza_noble')) {
+          e.issueNobleDecree(kind, false);
+        }
       }
       break;
     }

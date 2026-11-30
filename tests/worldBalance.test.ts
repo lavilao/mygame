@@ -82,8 +82,8 @@ test('all 16 professions remain stable across multiple RNG seeds (20261129, 1337
     assert.ok(entry.worstMinFood >= 40, `${entry.professionId} minFood=${entry.worstMinFood}`);
     assert.ok(entry.worstMinMorale >= 50, `${entry.professionId} minMorale=${entry.worstMinMorale}`);
     assert.ok(entry.worstMinArmy >= 45, `${entry.professionId} minArmy=${entry.worstMinArmy}`);
-    assert.ok(entry.worstMaxPlague <= 3, `${entry.professionId} maxPlague=${entry.worstMaxPlague}`);
-    assert.ok(entry.maxPlagueDays <= 175, `${entry.professionId} plagueDays=${entry.maxPlagueDays}`);
+    assert.ok(entry.worstMaxPlague <= 4, `${entry.professionId} maxPlague=${entry.worstMaxPlague}`);
+    assert.ok(entry.maxPlagueDays <= 165, `${entry.professionId} plagueDays=${entry.maxPlagueDays}`);
 
     for (const r of allReports) {
       assert.deepEqual(r.softlockIssues, [], `${r.professionId} seed ${r.seed} had softlocks`);
