@@ -4,6 +4,7 @@ import { GameEngine } from '../game/engine/GameEngine';
 import { getItem } from '../game/data/itemsAndRecipes';
 import { WORLD_MAPS } from '../game/data/maps';
 import { getEffectiveNPCScheduleForDay, getNPCDef } from '../game/data/npcs';
+import { getNpcActGuidance } from '../game/data/professionActGoals';
 import { soundEngine } from '../game/audio/soundEngine';
 import { ActivePanelType } from '../game/types';
 
@@ -135,6 +136,8 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
   };
 
   const hasCureItem = engine.getItemCount('plague_panacea') > 0 || engine.getItemCount('herbal_tonic') > 0;
+  const actProgression = engine.getActProgression();
+  const actGuidance = getNpcActGuidance(engine.player.professionId, actProgression, npcId);
 
   return (
     <div className="space-y-4">
@@ -169,6 +172,15 @@ const NPCDialogBody: React.FC<{ npcId: string; engine: GameEngine; onRefresh: ()
       <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 text-slate-100 leading-relaxed">
         "{phaseLines[lineIdx]}"
       </div>
+
+      {actGuidance && (
+        <div className="p-3 rounded-lg bg-[#101824] border border-sky-700/40 text-xs text-sky-100">
+          <span className="font-semibold text-amber-200 mr-1.5">
+            Act {actProgression.currentAct} Guidance:
+          </span>
+          <span>{actGuidance}</span>
+        </div>
+      )}
 
       {/* Active Schedule Window of Opportunity */}
       {oppState.opportunity && (

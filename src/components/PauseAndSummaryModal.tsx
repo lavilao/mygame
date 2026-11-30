@@ -91,10 +91,14 @@ export const RunSummaryModal: React.FC<RunSummaryModalProps> = ({
           <p className="text-sm text-slate-300 mt-2 leading-relaxed">{world.endingReason}</p>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-slate-800 text-xs font-mono-num">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 py-3 border-y border-slate-800 text-xs font-mono-num">
           <div>
             <div className="text-slate-400">Lives Completed</div>
             <div className="text-base font-semibold text-amber-300">{legacy.runsCompleted}</div>
+          </div>
+          <div>
+            <div className="text-slate-400">Act Goals</div>
+            <div className="text-base font-semibold text-amber-200">{(world.completedActGoals || []).length} / 3</div>
           </div>
           <div>
             <div className="text-slate-400">Professions</div>

@@ -667,11 +667,54 @@ export interface WorldRuntimeState {
   climaxCompletedThisRun?: boolean;
   plagueActiveCount?: number;
   eclipseFissuresSealed?: number;
+  forgedItemsThisRun?: string[];
+  cropsHarvestedThisRun?: number;
+  goodsShippedThisRun?: number;
+  harvestedDemonRootThisRun?: boolean;
+  marketTradesThisRun?: number;
+  potionsBrewedThisRun?: string[];
+  outfitsSewnThisRun?: string[];
+  fishCaughtThisRun?: number;
+  treesFelledThisRun?: number;
+  oresMinedThisRun?: number;
+  nobleBribedThisRun?: boolean;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
   /** Profession-specific ending headline chosen when the life resolved. */
   endingTitle?: string;
+}
+
+export interface ActGoalRequirement {
+  label: string;
+  met: boolean;
+  progress?: string;
+}
+
+export interface EvaluatedActGoal {
+  id: string;
+  act: 1 | 2 | 3;
+  title: string;
+  requiresGoalId?: string;
+  minPhase: InvasionPhase;
+  prerequisiteMet: boolean;
+  timingMet: boolean;
+  goalMet: boolean;
+  unlocked: boolean;
+  completed: boolean;
+  status: 'completed' | 'active' | 'awaiting_phase' | 'locked';
+  requirements: ActGoalRequirement[];
+  missingReasons: string[];
+}
+
+export interface EvaluatedActProgression {
+  professionId: ProfessionId;
+  currentAct: 1 | 2 | 3;
+  completedCount: number;
+  total: number;
+  completedIds: string[];
+  goals: EvaluatedActGoal[];
+  nextObjectiveSummary: string;
 }
 
 export interface NPCHudSummary {
@@ -758,6 +801,7 @@ export interface HUDSnapshot {
   highestProfessionLevels: Partial<Record<ProfessionId, number>>;
   completedJobClimaxes: ProfessionId[];
   climaxCompletedThisRun: boolean;
+  actProgression: EvaluatedActProgression;
   sickNpcCount: number;
   warSynergyCount: number;
   activeEvent: TownEventDef;

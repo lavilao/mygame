@@ -238,16 +238,23 @@ export const TaskBoardAndCalendarModal: React.FC<TaskBoardAndCalendarModalProps>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums">
-                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold">
+                      <span className="text-amber-300 font-semibold">
                         {climax.kind} War Climax
                       </span>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span className="text-slate-200">
+                        Act {hud.actProgression.currentAct} ({hud.actProgression.completedCount}/{hud.actProgression.total} Acts)
+                      </span>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
                       <span className="text-sky-300">
                         United Voices: {hud.warSynergyCount}/16
                       </span>
                     </div>
                     <div className="font-display text-base font-bold text-white">{climax.title}</div>
                     <p className="text-xs text-slate-300 leading-relaxed">{climax.summary}</p>
-                    <div className="text-[11px] text-emerald-300 font-medium">{climax.warImpact}</div>
+                    <div className="text-[11px] text-emerald-300 font-medium">
+                      {climax.warImpact} · Act Synergy: Act II+ (+5 Morale), Act III (+30 Quest XP)
+                    </div>
                   </div>
                   <div className="shrink-0">
                     {hud.climaxCompletedThisRun ? (

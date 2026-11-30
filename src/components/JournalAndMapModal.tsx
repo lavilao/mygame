@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Lock, Award, Clock } from 'lucide-react';
+import { X, Lock, Award, Clock, CheckCircle2, Circle, Compass } from 'lucide-react';
 import { WORLD_MAPS } from '../game/data/maps';
 import { BESTIARY_DEFS, BestiaryDef } from '../game/data/bestiary';
 import { getItem } from '../game/data/itemsAndRecipes';
@@ -232,15 +232,92 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                 )}
               </div>
 
-              <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-xs font-semibold text-amber-200 mb-1.5">
-                  {hud.profession.name} Act Progression
+              <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-amber-200">
+                    {hud.profession.name} Campaign · Act {hud.actProgression.currentAct} of {hud.actProgression.total}
+                  </div>
+                  <div className="text-[11px] font-mono tabular-nums text-slate-300">
+                    {hud.actProgression.completedCount}/{hud.actProgression.total} Complete · Phase {hud.phase} (Day {hud.day})
+                  </div>
                 </div>
-                <ul className="space-y-1 text-xs text-slate-300">
-                  {hud.profession.actGoals.map((g, i) => (
-                    <li key={i}>{g}</li>
-                  ))}
-                </ul>
+                <div className="text-xs text-sky-200">
+                  Next: {hud.actProgression.nextObjectiveSummary}
+                </div>
+                <div className="space-y-2.5">
+                  {hud.actProgression.goals.map((goal) => {
+                    const roman = goal.act === 1 ? 'I' : goal.act === 2 ? 'II' : 'III';
+                    const phaseDay = goal.minPhase === 1 ? 1 : goal.minPhase === 2 ? 91 : goal.minPhase === 3 ? 181 : 271;
+                    return (
+                      <div
+                        key={goal.id}
+                        className={`p-3 rounded-lg border space-y-2 text-xs ${
+                          goal.completed
+                            ? 'bg-[#0f1d1b] border-emerald-700/50'
+                            : goal.status === 'active'
+                              ? 'bg-[#121b28] border-amber-500/60'
+                              : 'bg-slate-950/60 border-slate-800/80'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-semibold text-slate-100">
+                            Act {roman}: {goal.title}
+                          </div>
+                          <div className="flex items-center gap-1.5 font-mono tabular-nums text-[11px]">
+                            {goal.completed ? (
+                              <span className="flex items-center gap-1 text-emerald-300 font-semibold">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>Completed</span>
+                              </span>
+                            ) : goal.status === 'active' ? (
+                              <span className="flex items-center gap-1 text-amber-300 font-semibold">
+                                <Compass className="w-3.5 h-3.5 shrink-0" />
+                                <span>Active · Phase {goal.minPhase}+</span>
+                              </span>
+                            ) : goal.status === 'awaiting_phase' ? (
+                              <span className="flex items-center gap-1 text-sky-300 font-semibold">
+                                <Clock className="w-3.5 h-3.5 shrink-0" />
+                                <span>Awaiting Phase {goal.minPhase} (Day {phaseDay}+)</span>
+                              </span>
+                            ) : (
+                              <span className="flex items-center gap-1 text-slate-400">
+                                <Lock className="w-3 h-3 shrink-0" />
+                                <span>Locked · Finish Act {goal.act === 2 ? 'I' : 'II'}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          {goal.requirements.map((req, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between gap-3 text-[11px]"
+                            >
+                              <span className={`flex items-center gap-1.5 min-w-0 ${req.met ? 'text-emerald-300' : 'text-slate-300'}`}>
+                                {req.met ? (
+                                  <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-400" />
+                                ) : (
+                                  <Circle className="w-3 h-3 shrink-0 text-slate-500" />
+                                )}
+                                <span className="truncate">{req.label}</span>
+                              </span>
+                              <span className={`font-mono tabular-nums shrink-0 ${req.met ? 'text-emerald-400' : 'text-slate-400'}`}>
+                                {req.progress}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        {!goal.completed && goal.missingReasons.length > 0 && (
+                          <div className="text-[11px] text-amber-200/80 pt-1 border-t border-slate-800/70">
+                            Remaining: {goal.missingReasons.join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}

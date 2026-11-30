@@ -65,6 +65,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               Phase {hud.phase}: {hud.phaseName}
             </span>
             <span aria-hidden="true">·</span>
+            <span
+              title={hud.actProgression.nextObjectiveSummary}
+              className="text-amber-200 font-semibold"
+            >
+              Act {hud.actProgression.currentAct} ({hud.actProgression.completedCount}/{hud.actProgression.total})
+            </span>
+            <span aria-hidden="true">·</span>
             <span>Army {Math.round(hud.armySupplies)}%</span>
             <span aria-hidden="true">·</span>
             <span>Food {Math.round(hud.foodReserves)}%</span>

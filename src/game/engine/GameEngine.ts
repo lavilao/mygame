@@ -15,7 +15,10 @@ import {
 } from '../data/npcs';
 import { getProfessionById } from '../data/professions';
 import { evaluateProfessionEnding } from '../data/professionEndings';
-import { evaluateProfessionActGoals, PROFESSION_ACT_GOALS } from '../data/professionActGoals';
+import {
+  evaluateProfessionActProgression,
+  PROFESSION_ACT_GOALS,
+} from '../data/professionActGoals';
 import { getNPCStoryArc, NPC_STORY_ARCS } from '../data/npcStoryArcs';
 import { getSpecializationXpMultiplier } from '../data/professionIdentity';
 import {
@@ -148,6 +151,7 @@ export class GameEngine {
   private encounteredInSession = new Set<string>();
   private legacyBonuses = computeAggregateLegacyBonuses(loadLegacy());
   private npcPathCache = new Map<string, { sig: string; steps: Array<{ x: number; y: number }> }>();
+  private syncingActGoals = false;
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
@@ -426,6 +430,17 @@ export class GameEngine {
       climaxCompletedThisRun: false,
       plagueActiveCount: 0,
       eclipseFissuresSealed: 0,
+      forgedItemsThisRun: [],
+      cropsHarvestedThisRun: 0,
+      goodsShippedThisRun: 0,
+      harvestedDemonRootThisRun: false,
+      marketTradesThisRun: 0,
+      potionsBrewedThisRun: [],
+      outfitsSewnThisRun: [],
+      fishCaughtThisRun: 0,
+      treesFelledThisRun: 0,
+      oresMinedThisRun: 0,
+      nobleBribedThisRun: false,
       runEnded: false,
       endingType: null,
       endingReason: '',
@@ -517,6 +532,18 @@ export class GameEngine {
       if (typeof this.world.climaxCompletedThisRun !== 'boolean') this.world.climaxCompletedThisRun = false;
       if (typeof this.world.plagueActiveCount !== 'number') this.world.plagueActiveCount = 0;
       if (typeof this.world.eclipseFissuresSealed !== 'number') this.world.eclipseFissuresSealed = 0;
+      if (!Array.isArray(this.world.completedActGoals)) this.world.completedActGoals = [];
+      if (!Array.isArray(this.world.forgedItemsThisRun)) this.world.forgedItemsThisRun = [];
+      if (typeof this.world.cropsHarvestedThisRun !== 'number') this.world.cropsHarvestedThisRun = 0;
+      if (typeof this.world.goodsShippedThisRun !== 'number') this.world.goodsShippedThisRun = 0;
+      if (typeof this.world.harvestedDemonRootThisRun !== 'boolean') this.world.harvestedDemonRootThisRun = false;
+      if (typeof this.world.marketTradesThisRun !== 'number') this.world.marketTradesThisRun = 0;
+      if (!Array.isArray(this.world.potionsBrewedThisRun)) this.world.potionsBrewedThisRun = [];
+      if (!Array.isArray(this.world.outfitsSewnThisRun)) this.world.outfitsSewnThisRun = [];
+      if (typeof this.world.fishCaughtThisRun !== 'number') this.world.fishCaughtThisRun = 0;
+      if (typeof this.world.treesFelledThisRun !== 'number') this.world.treesFelledThisRun = 0;
+      if (typeof this.world.oresMinedThisRun !== 'number') this.world.oresMinedThisRun = 0;
+      if (typeof this.world.nobleBribedThisRun !== 'boolean') this.world.nobleBribedThisRun = false;
       if (typeof this.world.endingTitle !== 'string') this.world.endingTitle = '';
       if (typeof this.player.cheatCooldownSec !== 'number') this.player.cheatCooldownSec = 0;
       if (typeof this.player.level !== 'number') {
@@ -1257,6 +1284,7 @@ export class GameEngine {
       this.grantQuestXp(20, `Charted ${WORLD_MAPS[zone].name}`);
       soundEngine.playLevelUp();
       this.pushToast(`Charted New District: ${WORLD_MAPS[zone].name}! (+20 Quest XP)`, 'good');
+      this.syncActGoals();
     } else {
       soundEngine.playUiClick();
       this.pushToast(`Entered ${WORLD_MAPS[zone].name}`, 'info');
@@ -1657,10 +1685,12 @@ export class GameEngine {
   private rewardDestructibleDrops(node: DestructibleNode, sweet: boolean) {
     const bonus = sweet ? 1 : 0;
     if (node.kind === 'tree_young' || node.kind === 'tree_mature') {
+      this.world.treesFelledThisRun = (this.world.treesFelledThisRun ?? 0) + 1;
       this.addItem('wood_common', 2 + bonus);
       this.grantSkillXp('woodcutting', 13);
       this.pushToast(`Felled tree (+${2 + bonus} Oak Timber)`, 'good');
     } else if (node.kind === 'tree_ancient') {
+      this.world.treesFelledThisRun = (this.world.treesFelledThisRun ?? 0) + 1;
       this.addItem('spirit_wood', 1 + bonus);
       this.addItem('wood_common', 2);
       this.grantSkillXp('woodcutting', 26);
@@ -1670,14 +1700,17 @@ export class GameEngine {
         this.pushToast('The Old Forest stirs angrily at the felling!', 'danger');
       }
     } else if (node.kind === 'ore_iron') {
+      this.world.oresMinedThisRun = (this.world.oresMinedThisRun ?? 0) + 1;
       this.addItem('iron_ore', 2 + bonus);
       this.grantSkillXp('mining', 14);
       this.pushToast(`Mined +${2 + bonus} Iron Ore`, 'good');
     } else if (node.kind === 'ore_coal') {
+      this.world.oresMinedThisRun = (this.world.oresMinedThisRun ?? 0) + 1;
       this.addItem('coal', 2 + bonus);
       this.grantSkillXp('mining', 12);
       this.pushToast(`Mined +${2 + bonus} Black Coal`, 'good');
     } else if (node.kind === 'ore_abyssal') {
+      this.world.oresMinedThisRun = (this.world.oresMinedThisRun ?? 0) + 1;
       this.addItem('abyssal_ore', 1 + bonus);
       this.grantSkillXp('mining', 28);
       this.pushToast(`Extracted whispering Abyssal Ore!`, 'good');
@@ -1729,6 +1762,10 @@ export class GameEngine {
       if (!this.consumeActionEffort(2, 2, 'harvest')) return;
       const qty = this.player.professionId === 'farmer' ? 3 : 2;
       this.addItem(plot.cropType, qty);
+      this.world.cropsHarvestedThisRun = (this.world.cropsHarvestedThisRun ?? 0) + 1;
+      if (plot.cropType === 'demon_root') {
+        this.world.harvestedDemonRootThisRun = true;
+      }
       this.world.foodReserves = Math.min(100, this.world.foodReserves + 4);
       this.grantSkillXp('farming', 16);
       soundEngine.playCoin();
@@ -1737,6 +1774,7 @@ export class GameEngine {
       plot.stage = 0;
       plot.daysGrown = 0;
       plot.wateredToday = false;
+      this.syncActGoals();
     } else if (!plot.wateredToday) {
       if (!this.consumeActionEffort(3, 2, 'water crops')) return;
       plot.wateredToday = true;
@@ -1919,8 +1957,10 @@ export class GameEngine {
     }
     if (delivered > 0) {
       this.player.gold += earned;
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + delivered;
       soundEngine.playCoin();
       this.pushToast(`Shipped ${delivered} goods (+${earned}g, boosted town reserves!).`, 'good');
+      this.syncActGoals();
     } else {
       this.pushToast('Carry crops, fish, stews, timber, ore, or forged gear to ship to town.', 'info');
     }
@@ -1971,14 +2011,18 @@ export class GameEngine {
     if (kind === 'food' || kind === 'wheat') {
       if (!this.removeItem('wheat', 2)) return { ok: false, message: 'Need Golden Wheat x2.' };
       this.world.foodReserves = Math.min(100, this.world.foodReserves + 8);
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playSplash();
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Delivered Golden Wheat x2 to granaries (+8% Food).' };
     }
     if (kind === 'fish') {
       if (!this.removeItem('river_fish', 2)) return { ok: false, message: 'Need Silver Perch x2.' };
       this.world.foodReserves = Math.min(100, this.world.foodReserves + 9);
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playSplash();
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Delivered Silver Perch x2 to barracks (+9% Food).' };
     }
@@ -1986,7 +2030,9 @@ export class GameEngine {
       if (!this.removeItem('hearth_stew', 1)) return { ok: false, message: 'Need Hearthside Stew x1.' };
       this.world.foodReserves = Math.min(100, this.world.foodReserves + 8);
       this.world.villageMorale = Math.min(100, this.world.villageMorale + 3);
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playSplash();
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Served Hearthside Stew on the wall (+8% Food, +3% Morale).' };
     }
@@ -1994,7 +2040,9 @@ export class GameEngine {
       if (!this.removeItem('steel_blade', 1)) return { ok: false, message: 'Need Tempered Steel Blade x1.' };
       this.world.armySupplies = Math.min(100, this.world.armySupplies + 15);
       this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 2).toFixed(1)));
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playAnvil(true);
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Armed garrison with Tempered Steel (+15% Army, -2% Threat).' };
     }
@@ -2003,14 +2051,18 @@ export class GameEngine {
       this.world.armySupplies = Math.min(100, this.world.armySupplies + 12);
       this.world.villageMorale = Math.min(100, this.world.villageMorale + 4);
       this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 2).toFixed(1)));
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playUiClick();
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Outfitted squad in Militia Brigandine (+12% Army, +4% Morale).' };
     }
     if (kind === 'timber') {
       if (!this.removeItem('wood_common', 4)) return { ok: false, message: 'Need Oak Timber x4.' };
       this.world.armySupplies = Math.min(100, this.world.armySupplies + 8);
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playChop();
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Reinforced eastern palisades (+8% Army Supplies).' };
     }
@@ -2023,7 +2075,9 @@ export class GameEngine {
         this.world.plagueActiveCount = this.npcs.filter((n) => n.status === 'sick').length;
       }
       this.world.villageMorale = Math.min(100, this.world.villageMorale + 6);
+      this.world.goodsShippedThisRun = (this.world.goodsShippedThisRun ?? 0) + 1;
       soundEngine.playSplash();
+      this.syncActGoals();
       this.emitHud();
       return {
         ok: true,
@@ -2062,9 +2116,12 @@ export class GameEngine {
     this.removeItem('coal', 1);
     this.player.gold += 24;
     this.world.armySupplies = Math.min(100, this.world.armySupplies + 3);
+    if (!this.world.forgedItemsThisRun) this.world.forgedItemsThisRun = [];
+    this.world.forgedItemsThisRun.push('garrison_fittings');
     this.grantSkillXp('smithing', 14);
     this.advanceMinutes(45);
     soundEngine.playCoin();
+    this.syncActGoals();
     this.emitHud();
     return { ok: true, message: 'Cast garrison fittings (+24g, +3 Army Supplies).' };
   }
@@ -2093,6 +2150,10 @@ export class GameEngine {
     const outId = avg < 30 ? 'broken_sword' : recipe;
     this.addItem(outId, 1);
     this.equipItem(outId);
+    if (outId !== 'broken_sword') {
+      if (!this.world.forgedItemsThisRun) this.world.forgedItemsThisRun = [];
+      this.world.forgedItemsThisRun.push(outId);
+    }
     this.grantSkillXp('smithing', 24 + Math.round(avg * 0.25));
     if (outId === 'demon_slayer' || outId === 'ultima_esperanza') {
       this.legacy.forgedWeaponId = outId;
@@ -2100,6 +2161,7 @@ export class GameEngine {
       this.world.armySupplies = Math.min(100, this.world.armySupplies + 8);
     }
     this.advanceHours(3, false);
+    this.syncActGoals();
     this.emitHud();
     return { outId, message: `Forged ${getItem(outId).name} (${avg}% Temper Quality)!` };
   }
@@ -2117,6 +2179,7 @@ export class GameEngine {
     const rare = this.world.phase >= 2 && Math.random() < rareChance;
     const item = rare ? 'sleepless_fish' : 'river_fish';
     this.addItem(item, 1);
+    this.world.fishCaughtThisRun = (this.world.fishCaughtThisRun ?? 0) + 1;
     this.grantSkillXp('fishing', rare ? 36 : 14);
     this.advanceHours(1, false);
     soundEngine.playCoin();
@@ -2124,6 +2187,7 @@ export class GameEngine {
       this.world.fishRelicFoundThisRun = true;
       this.legacy.fishRelicFound = true;
     }
+    this.syncActGoals();
     this.emitHud();
     return { caughtId: item, rare, message: `Caught ${getItem(item).name}!` };
   }
@@ -2151,6 +2215,7 @@ export class GameEngine {
     this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
     this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 3).toFixed(1)));
     soundEngine.playSpell();
+    this.syncActGoals();
     this.emitHud();
     return {
       ok: true,
@@ -2167,8 +2232,11 @@ export class GameEngine {
       if (!this.consumeActionEffort(8, 5, 'brew tonic')) return { ok: false, message: 'Exhausted.' };
       this.removeItem('wild_herb', 2);
       this.addItem('herbal_tonic', 1);
+      if (!this.world.potionsBrewedThisRun) this.world.potionsBrewedThisRun = [];
+      this.world.potionsBrewedThisRun.push('herbal_tonic');
       this.grantSkillXp('alchemy', 16);
       soundEngine.playSplash();
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Brewed Moonleaf Tonic.' };
     }
@@ -2180,9 +2248,12 @@ export class GameEngine {
       this.removeItem('demon_root', 1);
       this.removeItem('wild_herb', 1);
       this.addItem('herbal_tonic', 2);
+      if (!this.world.potionsBrewedThisRun) this.world.potionsBrewedThisRun = [];
+      this.world.potionsBrewedThisRun.push('ashen_tonic');
       this.grantSkillXp('alchemy', 24);
       soundEngine.playSplash();
       this.pushToast('Distilled Moonleaf Tonic x2 from Ashen Demon-Root!', 'good');
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Distilled Moonleaf Tonic x2!' };
     }
@@ -2194,6 +2265,8 @@ export class GameEngine {
       this.removeItem('wild_herb', 2);
       this.removeItem('demon_ichor', 1);
       this.addItem('plague_panacea', 1);
+      if (!this.world.potionsBrewedThisRun) this.world.potionsBrewedThisRun = [];
+      this.world.potionsBrewedThisRun.push('plague_panacea');
       this.world.plagueCuredThisRun = true;
       this.legacy.plagueCured = true;
       this.world.villageMorale = Math.min(100, this.world.villageMorale + 8);
@@ -2201,6 +2274,7 @@ export class GameEngine {
       this.grantSkillXp('alchemy', 38);
       soundEngine.playLevelUp();
       this.pushToast('Distilled Sanctified Panacea (+8 Morale, -3% Threat)!', 'good');
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Distilled Sanctified Panacea!' };
     }
@@ -2211,12 +2285,15 @@ export class GameEngine {
       if (!this.consumeActionEffort(8, 6, 'refine abyssal elixir')) return { ok: false, message: 'Exhausted.' };
       this.removeItem('sleepless_fish', 1);
       this.addItem('plague_panacea', 2);
+      if (!this.world.potionsBrewedThisRun) this.world.potionsBrewedThisRun = [];
+      this.world.potionsBrewedThisRun.push('plague_panacea');
       this.player.maxHp += 12;
       this.player.hp = this.player.maxHp;
       this.player.trauma = 0;
       this.grantSkillXp('alchemy', 48);
       soundEngine.playLevelUp();
       this.pushToast('Abyssal Catalyst refined! (+12 Max HP, Trauma cleared, Panacea x2)', 'good');
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Abyssal Catalyst refined!' };
     }
@@ -2306,9 +2383,12 @@ export class GameEngine {
       this.removeItem('iron_ore', 1);
       this.addItem('guard_uniform', 1);
       this.equipItem('guard_uniform');
+      if (!this.world.outfitsSewnThisRun) this.world.outfitsSewnThisRun = [];
+      this.world.outfitsSewnThisRun.push('guard_uniform');
       this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
       this.world.villageMorale = Math.min(100, this.world.villageMorale + 2);
       this.grantSkillXp('tailoring', 18);
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Sewed Militia Brigandine (+5 Army, +2 Morale).' };
     }
@@ -2321,7 +2401,10 @@ export class GameEngine {
       this.removeItem('demon_ichor', 1);
       this.addItem('demon_disguise', 1);
       this.equipItem('demon_disguise');
+      if (!this.world.outfitsSewnThisRun) this.world.outfitsSewnThisRun = [];
+      this.world.outfitsSewnThisRun.push('demon_disguise');
       this.grantSkillXp('tailoring', 30);
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Wove Ashen Veil Cloak.' };
     }
@@ -2334,9 +2417,12 @@ export class GameEngine {
       this.removeItem('spirit_wood', 1);
       this.addItem('unbroken_mantle', 1);
       this.equipItem('unbroken_mantle');
+      if (!this.world.outfitsSewnThisRun) this.world.outfitsSewnThisRun = [];
+      this.world.outfitsSewnThisRun.push('unbroken_mantle');
       this.recordTailorMantle();
       this.world.villageMorale = Math.min(100, this.world.villageMorale + 8);
       this.grantSkillXp('tailoring', 45);
+      this.syncActGoals();
       this.emitHud();
       return { ok: true, message: 'Wove The Unbroken Mantle (+8 Morale)!' };
     }
@@ -2359,6 +2445,7 @@ export class GameEngine {
     if (advanceTime) this.advanceHours(2, false);
     soundEngine.playLevelUp();
     this.pushToast('Performed at The Cracked Cup (+16g, +4 Morale).', 'good');
+    this.syncActGoals();
     this.emitHud();
     return { ok: true, message: 'Performed ballad (+16g, +4 Morale).' };
   }
@@ -2375,6 +2462,7 @@ export class GameEngine {
     soundEngine.playSpell();
     const label = canon.replace('_', ' ');
     this.pushToast(`Published Official Chronicle (${label})!`, 'good');
+    this.syncActGoals();
     this.emitHud();
     return { ok: true, message: `Published Official Chronicle (${label}).` };
   }
@@ -2411,6 +2499,7 @@ export class GameEngine {
     this.grantSkillXp('politics', 22);
     if (advanceTime) this.advanceHours(2, false);
     soundEngine.playUiClick();
+    this.syncActGoals();
     this.emitHud();
     return { ok: true, message: `Issued ${kind} decree.` };
   }
@@ -2448,7 +2537,9 @@ export class GameEngine {
     if (qty <= 0 || this.player.gold < total) return false;
     this.player.gold -= total;
     this.addItem(id, qty);
+    this.world.marketTradesThisRun = (this.world.marketTradesThisRun ?? 0) + 1;
     soundEngine.playCoin();
+    this.syncActGoals();
     this.emitHud();
     return true;
   }
@@ -2458,6 +2549,7 @@ export class GameEngine {
     const quote = this.getMarketTradeQuote(id);
     const price = isCraftedOrRare ? quote.craftedSellPrice : quote.sellPrice;
     this.player.gold += price;
+    this.world.marketTradesThisRun = (this.world.marketTradesThisRun ?? 0) + 1;
     const curXp = this.world.dailyTradeXp ?? 0;
     if (curXp < 60) {
       const xpGain = Math.min(8, 60 - curXp);
@@ -2465,6 +2557,7 @@ export class GameEngine {
       this.grantSkillXp('commerce', xpGain);
     }
     soundEngine.playCoin();
+    this.syncActGoals();
     this.emitHud();
     return { ok: true, earned: price };
   }
@@ -2502,6 +2595,7 @@ export class GameEngine {
     this.grantSkillXp('cultivation', 18);
     soundEngine.playSpell();
     this.pushToast(`Breakthrough! Reached Qi Stage ${this.player.qiStage}/10 (+6 Max HP)!`, 'good');
+    this.syncActGoals();
     this.emitHud();
     return { ok: true, message: `Reached Qi Stage ${this.player.qiStage}/10!` };
   }
@@ -2517,6 +2611,7 @@ export class GameEngine {
     this.grantSkillXp('stealth', 35);
     soundEngine.playSpell();
     this.pushToast(`Uncovered secret about ${def.name}!`, 'good');
+    this.syncActGoals();
     this.emitHud();
     return true;
   }
@@ -2533,6 +2628,7 @@ export class GameEngine {
     this.grantSkillXp('lore', 35);
     soundEngine.playUiClick();
     this.pushToast(`Recorded ${def.name}'s testimony.`, 'good');
+    this.syncActGoals();
     this.emitHud();
     return true;
   }
@@ -2596,6 +2692,7 @@ export class GameEngine {
       soundEngine.playLevelUp();
       this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#34d399', 20);
       this.pushToast('Ancient Forest Pact forged! Old Forest calms & Spirit Wood (+2) gifted (+60 Quest XP)!', 'good');
+      this.syncActGoals();
       this.emitHud();
       return;
     }
@@ -2951,6 +3048,7 @@ export class GameEngine {
           (this.player.zone === 'forest' && this.player.y >= 14);
         if (atWater) {
           this.addItem('river_fish', 2);
+          this.world.fishCaughtThisRun = (this.world.fishCaughtThisRun ?? 0) + 2;
           const gotRelic = this.world.phase >= 2 && Math.random() < 0.35;
           if (gotRelic) {
             this.addItem('sleepless_fish', 1);
@@ -2964,10 +3062,12 @@ export class GameEngine {
           this.grantSkillXp('fishing', gotRelic ? 24 : 14);
         } else {
           this.addItem('river_fish', 1);
+          this.world.fishCaughtThisRun = (this.world.fishCaughtThisRun ?? 0) + 1;
           this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 10);
           this.grantSkillXp('fishing', 10);
           this.pushToast('Tidal Call: Hooked Silver Perch x1 (+10 Patience). Cast at water for 2x!', 'good');
         }
+        this.syncActGoals();
         break;
       }
       case 'lumberjack': {
@@ -3919,25 +4019,60 @@ export class GameEngine {
     this.spawnParticles(npc.x * TILE_SIZE + 21, npc.y * TILE_SIZE + 21, getNPCDef(npcId).color, 12);
     this.pushToast(`${getNPCDef(npcId).name} · ${opportunity.title}: +35 Quest XP`, 'good');
     this.grantQuestXp(35, opportunity.title);
+    this.syncActGoals();
     this.saveActiveRun();
     this.emitHud();
     return true;
   }
 
-  public syncActGoals() {
-    if (!this.player || !this.world || this.world.runEnded) return;
-    const ctx = this.getEndingContext();
-    const { completed } = evaluateProfessionActGoals(this.player.professionId, ctx);
-    const merged = Array.from(new Set([...(this.world.completedActGoals || []), ...completed]));
-    this.world.completedActGoals = merged;
+  public syncActGoals(silent = false) {
+    if (!this.player || !this.world || this.syncingActGoals) return;
+    this.syncingActGoals = true;
+    try {
+      const prevSet = new Set(this.world.completedActGoals || []);
+      const progression = evaluateProfessionActProgression(this.player.professionId, this.getEndingContext());
+      const newlyCompleted = progression.goals.filter((g) => g.completed && !prevSet.has(g.id));
+      const merged = Array.from(new Set([...(this.world.completedActGoals || []), ...progression.completedIds]));
+      this.world.completedActGoals = merged;
+
+      if (!silent && !this.world.runEnded && newlyCompleted.length > 0) {
+        for (const goal of newlyCompleted) {
+          const xp = goal.act === 1 ? 40 : goal.act === 2 ? 60 : 85;
+          const nextAct = progression.goals.find((g) => g.act === goal.act + 1);
+          soundEngine.playLevelUp();
+          if (nextAct) {
+            const gateNote =
+              this.world.phase >= nextAct.minPhase
+                ? `Act ${nextAct.act === 2 ? 'II' : 'III'} unlocked!`
+                : `Act ${nextAct.act === 2 ? 'II' : 'III'} opens in Phase ${nextAct.minPhase}.`;
+            this.pushToast(`Act ${goal.act === 1 ? 'I' : 'II'} Complete (+${xp} Quest XP) · ${gateNote}`, 'good');
+          } else {
+            const prof = getProfessionById(this.player.professionId);
+            this.pushToast(`Act III Complete (+${xp} Quest XP) · ${prof.name} Mastery ready for Climax!`, 'good');
+          }
+          this.grantQuestXp(xp, `${getProfessionById(this.player.professionId).name} Act ${goal.act}`);
+        }
+      }
+    } finally {
+      this.syncingActGoals = false;
+    }
+  }
+
+  public getActProgression() {
+    return evaluateProfessionActProgression(this.player.professionId, this.getEndingContext());
   }
 
   private getEndingContext() {
+    const npcTrusts: Record<string, number> = {};
+    for (const npc of this.npcs) {
+      npcTrusts[npc.id] = npc.trust;
+    }
     return {
       player: this.player,
       world: this.world,
       legacy: this.legacy,
       sickNpcCount: this.npcs.filter((n) => n.status === 'sick').length,
+      npcTrusts,
     };
   }
 
@@ -3984,6 +4119,9 @@ export class GameEngine {
       return { ok: false, message: 'Not all Climax requirements are fulfilled yet.' };
     }
 
+    this.syncActGoals();
+    const actCount = (this.world.completedActGoals || []).length;
+
     const def = JOB_CLIMAXES[this.player.professionId];
     this.world.climaxCompletedThisRun = true;
 
@@ -3991,7 +4129,9 @@ export class GameEngine {
       this.world.armySupplies = Math.min(100, this.world.armySupplies + def.worldReward.army);
     }
     if (def.worldReward.morale) {
-      this.world.villageMorale = Math.min(100, this.world.villageMorale + def.worldReward.morale);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + def.worldReward.morale + (actCount >= 2 ? 5 : 0));
+    } else if (actCount >= 2) {
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 5);
     }
     if (def.worldReward.food) {
       this.world.foodReserves = Math.min(100, this.world.foodReserves + def.worldReward.food);
@@ -4025,7 +4165,8 @@ export class GameEngine {
     };
     saveLegacy(this.legacy);
 
-    this.grantQuestXp(80, def.title);
+    this.grantQuestXp(80 + (actCount >= 3 ? 30 : 0), def.title);
+    this.syncActGoals();
     soundEngine.playLevelUp();
     this.spawnParticles(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE + 21, '#fde047', 24);
     this.pushToast(
@@ -4991,6 +5132,7 @@ export class GameEngine {
     if (enemy.kind === 'demon_king') {
       this.world.demonKingDefeated = true;
       this.grantQuestXp(100, 'Demon King Slain');
+      this.syncActGoals();
       if (
         this.player.professionId === 'hero' &&
         !this.world.climaxCompletedThisRun &&
@@ -5002,7 +5144,9 @@ export class GameEngine {
         'VICTORY_SLAYER',
         `On Day ${this.world.day}, you shattered Malakor at the Frontier Gate and saved Walls of Hope!`
       );
+      return;
     }
+    this.syncActGoals();
   }
 
   public performDash() {
@@ -5452,6 +5596,8 @@ export class GameEngine {
       return { ok: false, message: 'The envoy demands 500 gold for the cold sanctuary pact.' };
     }
     this.player.gold -= 500;
+    this.world.nobleBribedThisRun = true;
+    this.syncActGoals();
     const reason =
       'You purchased a cold sanctuary pact with the Demon Envoy, sparing Walls of Hope at a bitter price.';
     this.world.endingTitle = 'The Cold Truce';
@@ -5470,6 +5616,7 @@ export class GameEngine {
         historicalTruth: reason,
         publicMemory: this.getPublicMemoryForRun(reason),
         peakSkillLevel: this.player.level,
+        actGoalsCompleted: this.world.completedActGoals.length,
       },
       updates,
       { countsAsCompleted: false }
@@ -5651,6 +5798,7 @@ export class GameEngine {
         this.pushToast(`${skill.charAt(0).toUpperCase() + skill.slice(1)} reached Level ${prog.level}!`, 'good');
       }
     }
+    this.syncActGoals();
   }
 
   public spawnParticles(x: number, y: number, color: string, count: number) {
@@ -5768,6 +5916,7 @@ export class GameEngine {
       highestProfessionLevels: { ...(this.legacy.highestProfessionLevels || {}) },
       completedJobClimaxes: [...(this.legacy.completedJobClimaxes || [])],
       climaxCompletedThisRun: Boolean(this.world.climaxCompletedThisRun),
+      actProgression: evaluateProfessionActProgression(this.player.professionId, this.getEndingContext()),
       sickNpcCount: this.npcs.filter((n) => n.status === 'sick').length,
       warSynergyCount: (this.legacy.completedJobClimaxes || []).length,
       activeEvent: this.getCurrentTownEvent(),

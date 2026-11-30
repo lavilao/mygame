@@ -1305,11 +1305,12 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   }
   achieved.player.discoveredSpells = ['Fire Spark', 'Thunderbolt Arc', 'Bastion Heal', 'Chrono Seal'];
   achieved.player.qiStage = 8;
-  achieved.player.gold = 900;
+  achieved.player.gold = 1200;
   achieved.player.trauma = 10;
   achieved.world.foodReserves = 100;
   achieved.world.armySupplies = 90;
   achieved.world.villageMorale = 90;
+  achieved.world.discoveredZones = ['plaza', 'forest', 'mine', 'farm', 'tower', 'market', 'smithy', 'tavern'];
   achieved.world.demonsSlainThisRun = 20;
   achieved.world.demonKingDefeated = true;
   achieved.world.secretsFound = ['a', 'b', 'c', 'd'];
@@ -1322,6 +1323,17 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   achieved.world.chronicleWritten = 'raw_truth';
   achieved.world.testimoniesCollected = ['one', 'two', 'three'];
   achieved.world.decreesResolved = 4;
+  achieved.world.songsPerformed = 4;
+  achieved.world.forgedItemsThisRun = ['steel_blade', 'ultima_esperanza'];
+  achieved.world.cropsHarvestedThisRun = 4;
+  achieved.world.goodsShippedThisRun = 2;
+  achieved.world.harvestedDemonRootThisRun = true;
+  achieved.world.marketTradesThisRun = 6;
+  achieved.world.potionsBrewedThisRun = ['herbal_tonic', 'plague_panacea'];
+  achieved.world.outfitsSewnThisRun = ['guard_uniform', 'unbroken_mantle'];
+  achieved.world.fishCaughtThisRun = 10;
+  achieved.world.treesFelledThisRun = 5;
+  achieved.world.oresMinedThisRun = 5;
   achieved.world.demonThreat = 10;
   achieved.legacy.abyssSealed = true;
   achieved.legacy.forgedWeaponId = 'ultima_esperanza';
@@ -1332,6 +1344,7 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
     world: achieved.world,
     legacy: achieved.legacy,
     sickNpcCount: 0,
+    npcTrusts: { bob: 50, kael: 50, orin: 50, cedric: 50, mara: 50, elara: 50 },
   };
 
   resetLegacy();
@@ -1372,7 +1385,7 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
       : `npcs=${npcIds.length}, multi=${arcsMulti}`,
   });
 
-  // 3. Engine wiring: syncActGoals + multi-step quest advancement.
+  // 3. Engine wiring: day/phase alone must NOT complete unmet goals; real Act progression advances step-by-step.
   resetLegacy();
   let engine = makeEngine();
   engine.startNewRun('hero', appearance('ActSync'));
@@ -1380,7 +1393,12 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
   engine.world.phase = 4;
   engine.player.skills.combat.level = 5;
   engine.syncActGoals();
-  const syncOk = (engine.world.completedActGoals || []).length >= 1;
+  const phaseAloneBlocked = (engine.world.completedActGoals || []).length === 0;
+  engine.world.discoveredZones.push('forest');
+  engine.world.demonsSlainThisRun = 3;
+  engine.syncActGoals();
+  const act1Synced = (engine.world.completedActGoals || []).includes('hero_act1');
+  const syncOk = phaseAloneBlocked && act1Synced;
 
   resetLegacy();
   engine = makeEngine();
@@ -1398,8 +1416,8 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
     passed: syncOk && arcOk,
     details:
       syncOk && arcOk
-        ? 'Act goals sync on phase advance and NPC arcs advance step-by-step to completion.'
-        : `syncOk=${syncOk}, arcOk=${arcOk} (midStep=${midStep})`,
+        ? 'Day/phase gates do not bypass unmet act goals, act progression syncs on real milestones, and NPC arcs advance step-by-step.'
+        : `syncOk=${syncOk} (phaseAloneBlocked=${phaseAloneBlocked}, act1Synced=${act1Synced}), arcOk=${arcOk} (midStep=${midStep})`,
   });
 
   // 4. Representative 365-day simulation balance: idle collapses while distinct professions survive & climax.
