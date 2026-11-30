@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BESTIARY_DEFS, pickMonsterPoolForZone } from '../src/game/data/bestiary';
+import { WORLD_MAPS, createInitialAmbientObjects, createInitialDestructibles } from '../src/game/data/maps';
+import { NPCS } from '../src/game/data/npcs';
+import { TASK_BOARD_QUESTS } from '../src/game/data/taskBoard';
+import { GameEngine } from '../src/game/engine/GameEngine';
+import { resetLegacy } from '../src/game/systems/legacy';
+
+const BLOCKED = new Set(['wall_stone', 'wall_wood', 'roof', 'water', 'deep_water', 'mountain']);
+
+function isWalkable(zone: string, x: number, y: number): boolean {
+  const map = WORLD_MAPS[zone as keyof typeof WORLD_MAPS];
+  return !!map && y >= 0 && y < map.height && x >= 0 && x < map.width && !BLOCKED.has(map.tiles[y][x]);
+}
+
+function isReachable(map: typeof WORLD_MAPS.harbor, start: { x: number; y: number }, goal: { x: number; y: number }) {
+  const seen = new Set<string>([`${start.x},${start.y}`]);
+  const queue = [start];
+  for (let head = 0; head < queue.length; head += 1) {
+    const current = queue[head];
+    if (current.x === goal.x && current.y === goal.y) return true;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = current.x + dx;
+      const y = current.y + dy;
+      const key = `${x},${y}`;
+      if (seen.has(key) || !isWalkable('harbor', x, y)) continue;
+      seen.add(key);
+      queue.push({ x, y });
+    }
+  }
+  return false;
+}
+
+test('Harbor has reciprocal walkable portals and every station is reachable from its arrival point', () => {
+  const plaza = WORLD_MAPS.plaza;
+  const harbor = WORLD_MAPS.harbor;
+  const toHarbor = plaza.portals.find((portal) => portal.targetZone === 'harbor');
+  const toPlaza = harbor.portals.find((portal) => portal.targetZone === 'plaza');
+
+  assert.ok(toHarbor, 'Plaza must expose a Harbor portal');
+  assert.ok(toPlaza, 'Harbor must return to Plaza');
+  assert.equal(plaza.tiles[toHarbor!.y][toHarbor!.x], 'portal');
+  assert.equal(harbor.tiles[toPlaza!.y][toPlaza!.x], 'portal');
+  assert.ok(isWalkable('harbor', toHarbor!.targetX, toHarbor!.targetY));
+  assert.ok(isWalkable('plaza', toPlaza!.targetX, toPlaza!.targetY));
+
+  for (const station of harbor.stations) {
+    assert.ok(isWalkable('harbor', station.x, station.y), `${station.id} must be placed on a walkable tile`);
+    assert.ok(isReachable(harbor, { x: toHarbor!.targetX, y: toHarbor!.targetY }, station),
+      `${station.id} must be reachable from the Plaza entrance`);
+  }
+});
+
+test('Harbor supports fishing, shipping, trade, salvage, and an NPC Market Day activity', () => {
+  const harbor = WORLD_MAPS.harbor;
+  const stationKinds = new Set(harbor.stations.map((station) => station.kind));
+  assert.ok(stationKinds.has('fishing_pier'));
+  assert.ok(stationKinds.has('shipping_bin'));
+  assert.ok(stationKinds.has('market_ledger'));
+
+  assert.ok(createInitialDestructibles().some((node) => node.zone === 'harbor' && node.kind === 'crate'));
+  assert.ok(createInitialAmbientObjects().filter((object) => object.zone === 'harbor').length >= 2);
+
+  const saltyPete = NPCS.find((npc) => npc.id === 'salty');
+  assert.ok(saltyPete?.schedule.some((entry) => entry.zone === 'harbor'));
+  assert.ok(saltyPete?.calendarSchedules?.market_day?.some((entry) => entry.zone === 'harbor' && entry.opportunity?.id === 'salty_tide_market'));
+});
+
+test('Harbor has a regular coastal encounter pool and hosts the existing Leviathan encounter', () => {
+  const pool = pickMonsterPoolForZone('harbor', 1, 12, 'clear');
+  assert.ok(pool.some((monster) => monster.id === 'brine_eel'));
+  const leviathan = BESTIARY_DEFS.find((monster) => monster.id === 'abyssal_leviathan');
+  assert.ok(leviathan?.habitats.includes('harbor'));
+  assert.equal(leviathan?.isMiniBoss, true);
+});
+
+test('Fisher Harbor contract requires discovery as well as the requested catch', () => {
+  const store = new Map<string, string>();
+  (globalThis as unknown as { localStorage: Storage }).localStorage = {
+    get length() { return store.size; },
+    clear() { store.clear(); },
+    getItem(key: string) { return store.has(key) ? store.get(key)! : null; },
+    key(index: number) { return Array.from(store.keys())[index] ?? null; },
+    removeItem(key: string) { store.delete(key); },
+    setItem(key: string, value: string) { store.set(key, String(value)); },
+  };
+
+  resetLegacy();
+  const engine = new GameEngine({ onHudUpdate: () => {}, onOpenPanel: () => {}, onRunEnded: () => {} });
+  engine.startNewRun('fisher', {
+    name: 'HarborTest',
+    hairStyle: 'short',
+    hairColor: '#1e293b',
+    cloakColor: '#0ea5e9',
+    skinColor: '#f1c27d',
+  });
+  engine.addItem('river_fish', 3);
+  const contract = TASK_BOARD_QUESTS.find((task) => task.id === 'tb_fisher_1');
+  assert.ok(contract);
+
+  assert.equal(engine.isTaskRequirementMet(contract!), false, 'fish alone must not bypass Harbor discovery');
+  assert.match(engine.getTaskProgressLabel(contract!), /Southern Harbor/);
+  engine.world.discoveredZones.push('harbor');
+  assert.equal(engine.isTaskRequirementMet(contract!), true, 'discovery plus fish should unlock the contract');
+  assert.match(engine.getTaskProgressLabel(contract!), /3\/3/);
+  resetLegacy();
+});

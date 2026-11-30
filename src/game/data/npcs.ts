@@ -919,10 +919,10 @@ export const NPCS: NPCDef[] = [
       {
         startHour: 6,
         endHour: 14,
-        zone: 'plaza',
-        x: 18,
-        y: 22,
-        activity: 'Casting lines off Southern Pier',
+        zone: 'harbor',
+        x: 17,
+        y: 15,
+        activity: 'Casting lines off the Outer Shoals',
         opportunity: {
           id: 'salty_pier_cast',
           title: 'Tide-Reading Lesson',
@@ -937,6 +937,30 @@ export const NPCS: NPCDef[] = [
       { startHour: 14, endHour: 19, zone: 'market', x: 10, y: 10, activity: 'Weighing fish baskets at Market' },
       { startHour: 19, endHour: 24, zone: 'tavern', x: 11, y: 12, activity: 'Spinning sea yarns at The Cracked Cup' },
     ],
+    calendarSchedules: {
+      market_day: [
+        { startHour: 0, endHour: 7, zone: 'harbor', x: 17, y: 15, activity: 'Checking the outer shoals before the tide turns' },
+        {
+          startHour: 7,
+          endHour: 18,
+          zone: 'harbor',
+          x: 17,
+          y: 15,
+          activity: 'Hosting the Harbor Tide Market',
+          opportunity: {
+            id: 'salty_tide_market',
+            title: 'Harbor Tide Market',
+            description: 'Pete shares the market-day catch with working fishers and cooks.',
+            professions: ['fisher', 'cook', 'merchant', 'alchemist'],
+            actionLabel: 'Collect the Fresh Catch',
+            rewardSummary: '+2 Silver Perch, +25 Fishing XP',
+            rewardItems: [{ id: 'river_fish', qty: 2 }],
+            rewardSkillXp: { skill: 'fishing', amount: 25 },
+          },
+        },
+        { startHour: 18, endHour: 24, zone: 'tavern', x: 11, y: 12, activity: 'Sharing storm stories at The Cracked Cup' },
+      ],
+    },
     dialogsByPhase: {
       1: ['Watch the ripple ring twice—yank too early and all you catch is wet boots!'],
       2: ['Tides taste faintly of brimstone lately. Something huge stirs down in the trench.'],

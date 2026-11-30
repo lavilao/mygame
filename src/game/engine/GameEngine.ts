@@ -3327,7 +3327,8 @@ export class GameEngine {
       case 'fisher': {
         const atWater =
           (this.player.zone === 'plaza' && this.player.y >= 17) ||
-          (this.player.zone === 'forest' && this.player.y >= 14);
+          (this.player.zone === 'forest' && this.player.y >= 14) ||
+          (this.player.zone === 'harbor' && this.player.y >= 17);
         if (atWater) {
           this.addItem('river_fish', 2);
           this.world.fishCaughtThisRun = (this.world.fishCaughtThisRun ?? 0) + 2;
@@ -3873,6 +3874,7 @@ export class GameEngine {
 
   public isTaskRequirementMet(task: TaskBoardQuest): boolean {
     if (this.world.completedTaskIds.includes(task.id)) return false;
+    if (task.requiresZone && !this.world.discoveredZones.includes(task.requiresZone)) return false;
     switch (task.reqType) {
       case 'item':
         return task.reqItemId ? this.getItemCount(task.reqItemId) >= task.reqQty : false;
@@ -3889,6 +3891,9 @@ export class GameEngine {
   }
 
   public getTaskProgressLabel(task: TaskBoardQuest): string {
+    if (task.requiresZone && !this.world.discoveredZones.includes(task.requiresZone)) {
+      return `Discover ${WORLD_MAPS[task.requiresZone].name} to unlock this contract`;
+    }
     switch (task.reqType) {
       case 'item': {
         const item = getItem(task.reqItemId || '');

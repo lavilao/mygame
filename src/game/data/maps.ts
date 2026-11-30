@@ -58,6 +58,7 @@ function buildPlaza(): ZoneMap {
   // Southern Harbor Water & Wooden Pier
   paintRect(tiles, 1, 22, w - 2, 3, 'water');
   paintRect(tiles, 16, 20, 4, 4, 'bridge'); // Pier jutting into water
+  tiles[24][18] = 'portal'; // Southern gate to the new Harbor district
 
   // Gate openings on borders
   paintRect(tiles, 16, 0, 4, 1, 'portal'); // North -> Farmstead
@@ -92,6 +93,7 @@ function buildPlaza(): ZoneMap {
       { x: 28, y: 7, targetZone: 'market', targetX: 15, targetY: 20, label: 'Enter Morning Market' },
       { x: 1, y: 1, targetZone: 'mine', targetX: 16, targetY: 20, label: 'To Abyssal Mine' },
       { x: w - 2, y: 1, targetZone: 'tower', targetX: 15, targetY: 21, label: 'To Wizard Tower & Peaks' },
+      { x: 18, y: 24, targetZone: 'harbor', targetX: 16, targetY: 2, label: 'To Southern Harbor' },
     ],
     stations: [
       { id: 'plaza_notice', x: 15, y: 10, kind: 'notice_board', label: 'Village Task Board & Town Calendar' },
@@ -417,6 +419,47 @@ function buildTower(): ZoneMap {
   };
 }
 
+
+function buildHarbor(): ZoneMap {
+  const w = 34;
+  const h = 26;
+  const tiles = createGrid(w, h, 'grass');
+
+  // A protected northern quay opens onto the southern tidal basin.
+  paintRect(tiles, 0, 0, w, 1, 'wall_wood');
+  paintRect(tiles, 0, h - 1, w, 1, 'wall_wood');
+  paintRect(tiles, 0, 0, 1, h, 'wall_wood');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
+
+  // Main road from Plaza, warehouse apron, and merchants' quay.
+  paintRect(tiles, 15, 1, 4, 13, 'path');
+  paintRect(tiles, 5, 7, 10, 6, 'wood_floor');
+  paintRect(tiles, 20, 7, 9, 6, 'cobble');
+  paintRect(tiles, 10, 12, 14, 4, 'wood_floor');
+
+  // Navigable water is crossed by a broad timber pier.
+  paintRect(tiles, 2, 17, 30, 7, 'water');
+  paintRect(tiles, 14, 15, 6, 9, 'bridge');
+  tiles[0][16] = 'portal';
+
+  return {
+    id: 'harbor',
+    name: 'Southern Harbor',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 16, y: 0, targetZone: 'plaza', targetX: 18, targetY: 23, label: 'Back to Plaza Mayor' },
+    ],
+    stations: [
+      { id: 'harbor_manifest', x: 9, y: 10, kind: 'shipping_bin', label: 'Harbor Cargo Manifest' },
+      { id: 'harbor_ledger', x: 25, y: 10, kind: 'market_ledger', label: 'Dockside Trade Ledger' },
+      { id: 'harbor_fishing', x: 16, y: 20, kind: 'fishing_pier', label: 'Outer Shoals Fishing Pier' },
+    ],
+  };
+}
+
 export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
   plaza: buildPlaza(),
   smithy: buildSmithy(),
@@ -426,6 +469,7 @@ export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
   forest: buildForest(),
   mine: buildMine(),
   tower: buildTower(),
+  harbor: buildHarbor(),
 };
 
 export function createInitialDestructibles(): DestructibleNode[] {
@@ -524,6 +568,12 @@ export function createInitialDestructibles(): DestructibleNode[] {
     { id: `node_${id++}`, zone: 'market', x: 26, y: 9, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 }
   );
 
+  // Harbor salvage: breakable cargo caches support the Rogue and gather-loot loop.
+  nodes.push(
+    { id: `node_${id++}`, zone: 'harbor', x: 7, y: 14, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'harbor', x: 27, y: 14, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 }
+  );
+
   return nodes;
 }
 
@@ -608,6 +658,11 @@ export function createInitialAmbientObjects(): AmbientObject[] {
     { zone: 'mine', kind: 'forge_brazier', x: 12, y: 11, label: 'Deep Seam Lamp', lit: true },
     { zone: 'mine', kind: 'forge_brazier', x: 20, y: 11, label: 'East Drift Brazier', lit: true },
     { zone: 'mine', kind: 'mana_obelisk', x: 16, y: 7, label: 'Resonant Crystal Pillar' },
+
+    // Southern Harbor: working lights and tide signals along the quay.
+    { zone: 'harbor', kind: 'street_lamp', x: 8, y: 9, label: 'Harbor Lantern', lit: true },
+    { zone: 'harbor', kind: 'wind_chime', x: 18, y: 18, label: 'Outer Shoals Tide Chimes' },
+    { zone: 'harbor', kind: 'prayer_banner', x: 26, y: 11, label: 'Sailors’ Safe-Return Banner' },
 
     // Wizard Tower & Peaks
     { zone: 'tower', kind: 'mana_obelisk', x: 16, y: 8, label: 'Arcane Ley Obelisk' },
