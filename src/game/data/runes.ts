@@ -276,7 +276,16 @@ export function getRuneResonance(a: RuneId, b: RuneId): RuneResonance {
 }
 
 export function getRuneResonanceById(id: string): RuneResonance | undefined {
-  return RESONANCE_BY_ID[id];
+  const authored = RESONANCE_BY_ID[id];
+  if (authored) return authored;
+  // Fallback spell IDs encode their order-independent rune pair (e.g. spell_air_spirit).
+  const match = /^spell_([a-z]+)_([a-z]+)$/.exec(id);
+  if (!match) return undefined;
+  const a = match[1] as RuneId;
+  const b = match[2] as RuneId;
+  if (!RUNE_ORDER.includes(a) || !RUNE_ORDER.includes(b)) return undefined;
+  const fallback = getRuneResonance(a, b);
+  return fallback.id === id ? fallback : undefined;
 }
 
 export function getRuneResonanceByName(name: string): RuneResonance | undefined {
