@@ -3,6 +3,7 @@ import test from 'node:test';
 import { BESTIARY_DEFS, pickMonsterPoolForZone } from '../src/game/data/bestiary';
 import { WORLD_MAPS, createInitialAmbientObjects, createInitialDestructibles } from '../src/game/data/maps';
 import { NPCS } from '../src/game/data/npcs';
+import { PROFESSIONS } from '../src/game/data/professions';
 import { TASK_BOARD_QUESTS } from '../src/game/data/taskBoard';
 import { GameEngine } from '../src/game/engine/GameEngine';
 import { resetLegacy } from '../src/game/systems/legacy';
@@ -14,7 +15,7 @@ function isWalkable(zone: string, x: number, y: number): boolean {
   return !!map && y >= 0 && y < map.height && x >= 0 && x < map.width && !BLOCKED.has(map.tiles[y][x]);
 }
 
-function isReachable(start: { x: number; y: number }, goal: { x: number; y: number }) {
+function isReachable(zone: string, start: { x: number; y: number }, goal: { x: number; y: number }) {
   const seen = new Set<string>([`${start.x},${start.y}`]);
   const queue = [start];
   for (let head = 0; head < queue.length; head += 1) {
@@ -24,7 +25,7 @@ function isReachable(start: { x: number; y: number }, goal: { x: number; y: numb
       const x = current.x + dx;
       const y = current.y + dy;
       const key = `${x},${y}`;
-      if (seen.has(key) || !isWalkable('harbor', x, y)) continue;
+      if (seen.has(key) || !isWalkable(zone, x, y)) continue;
       seen.add(key);
       queue.push({ x, y });
     }
@@ -47,7 +48,7 @@ test('Harbor has reciprocal walkable portals and every station is reachable from
 
   for (const station of harbor.stations) {
     assert.ok(isWalkable('harbor', station.x, station.y), `${station.id} must be placed on a walkable tile`);
-    assert.ok(isReachable({ x: toHarbor!.targetX, y: toHarbor!.targetY }, station),
+    assert.ok(isReachable('harbor', { x: toHarbor!.targetX, y: toHarbor!.targetY }, station),
       `${station.id} must be reachable from the Plaza entrance`);
   }
 });
@@ -107,4 +108,73 @@ test('Fisher Harbor contract requires discovery as well as the requested catch',
   assert.equal(engine.isTaskRequirementMet(contract!), true, 'discovery plus fish should unlock the contract');
   assert.match(engine.getTaskProgressLabel(contract!), /3\/3/);
   resetLegacy();
+});
+
+
+test('Walls of Hope regions follow one connected valley route graph', () => {
+  const routes: Array<[keyof typeof WORLD_MAPS, keyof typeof WORLD_MAPS]> = [
+    ['plaza', 'farm'],
+    ['plaza', 'smithy'],
+    ['plaza', 'forest'],
+    ['plaza', 'harbor'],
+    ['plaza', 'palace'],
+    ['plaza', 'barracks'],
+    ['farm', 'mine'],
+    ['farm', 'tower'],
+    ['mine', 'deep_mine'],
+    ['forest', 'battlefield'],
+  ];
+
+  for (const [from, to] of routes) {
+    const forward = WORLD_MAPS[from].portals.find((portal) => portal.targetZone === to);
+    const reverse = WORLD_MAPS[to].portals.find((portal) => portal.targetZone === from);
+    assert.ok(forward, `${from} must have an explicit route to ${to}`);
+    assert.ok(reverse, `${to} must have a return route to ${from}`);
+    assert.equal(WORLD_MAPS[from].tiles[forward!.y][forward!.x], 'portal',
+      `${from} → ${to} portal metadata must match a portal tile`);
+    assert.equal(WORLD_MAPS[to].tiles[reverse!.y][reverse!.x], 'portal',
+      `${to} → ${from} portal metadata must match a portal tile`);
+    assert.ok(isWalkable(to, forward!.targetX, forward!.targetY),
+      `${from} → ${to} must land on a walkable tile`);
+    assert.ok(isWalkable(from, reverse!.targetX, reverse!.targetY),
+      `${to} → ${from} must land on a walkable tile`);
+  }
+
+  assert.equal(WORLD_MAPS.plaza.portals.some((portal) => portal.targetZone === 'mine'), false,
+    'Mine should connect through the Farm, not via a shortcut from Plaza');
+  assert.equal(WORLD_MAPS.plaza.portals.some((portal) => portal.targetZone === 'tower'), false,
+    'Peaks should connect through the Farm, not via a shortcut from Plaza');
+});
+
+test('Every new district entrance reaches its stations and profession starting area', () => {
+  const districts: Array<{
+    zone: keyof typeof WORLD_MAPS;
+    arrival: { x: number; y: number };
+  }> = [
+    { zone: 'harbor', arrival: { x: 16, y: 2 } },
+    { zone: 'palace', arrival: { x: 16, y: 2 } },
+    { zone: 'barracks', arrival: { x: 15, y: 2 } },
+    { zone: 'deep_mine', arrival: { x: 17, y: 23 } },
+    { zone: 'battlefield', arrival: { x: 2, y: 13 } },
+  ];
+
+  for (const { zone, arrival } of districts) {
+    const map = WORLD_MAPS[zone];
+    assert.ok(isWalkable(zone, arrival.x, arrival.y), `${zone} arrival point must be walkable`);
+    for (const station of map.stations) {
+      assert.ok(isWalkable(zone, station.x, station.y), `${zone}:${station.id} must be on a walkable tile`);
+      assert.ok(isReachable(zone, arrival, station),
+        `${zone}:${station.id} must be reachable from its entrance`);
+    }
+  }
+
+  const noble = PROFESSIONS.find((profession) => profession.id === 'noble');
+  const soldier = PROFESSIONS.find((profession) => profession.id === 'soldier');
+  assert.ok(noble && soldier);
+  assert.equal(noble!.startZone, 'palace');
+  assert.equal(soldier!.startZone, 'barracks');
+  assert.ok(isReachable('palace', { x: noble!.startX, y: noble!.startY }, { x: 16, y: 10 }),
+    'Noble start must connect to the Council Hall stations');
+  assert.ok(isReachable('barracks', { x: soldier!.startX, y: soldier!.startY }, { x: 16, y: 11 }),
+    'Soldier start must connect to the drill yard');
 });

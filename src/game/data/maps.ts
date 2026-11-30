@@ -55,23 +55,17 @@ function buildPlaza(): ZoneMap {
   paintBuilding(tiles, 4, 16, 7, 5, 7, 20); // Noble Manor / Town Hall
   paintBuilding(tiles, 25, 16, 7, 5, 28, 20); // Garrison Barracks
 
-  // Southern Harbor Water & Wooden Pier
+  // The river crossing marks the southern valley road; the actual coast lies beyond it.
   paintRect(tiles, 1, 22, w - 2, 3, 'water');
-  paintRect(tiles, 16, 20, 4, 4, 'bridge'); // Pier jutting into the southern tide
+  paintRect(tiles, 16, 20, 4, 5, 'bridge'); // Bridge continues south toward the harbor gate
   tiles[24][18] = 'portal'; // Southern gate to Harbor
   tiles[21][7] = 'portal'; // Town Hall / Palace entrance
   tiles[21][28] = 'portal'; // Garrison / Barracks entrance
 
   // Gate openings on borders
   paintRect(tiles, 16, 0, 4, 1, 'portal'); // North -> Farmstead
-  paintRect(tiles, 0, 12, 1, 3, 'portal'); // West -> Smithy
+  tiles[12][0] = 'portal'; // West -> Smithy
   paintRect(tiles, w - 1, 12, 1, 3, 'portal'); // East -> Old Forest
-  // Northwest corner road -> Mine
-  paintRect(tiles, 1, 2, 2, 2, 'path');
-  tiles[1][1] = 'portal';
-  // Northeast corner road -> Wizard Tower & Peaks
-  paintRect(tiles, w - 3, 2, 2, 2, 'path');
-  tiles[1][w - 2] = 'portal';
 
   return {
     id: 'plaza',
@@ -168,9 +162,13 @@ function buildFarm(): ZoneMap {
   paintRect(tiles, 0, 0, 1, h, 'wall_wood');
   paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
 
-  // Main farm path
+  // The farm is the northern valley crossroads: a north-south road to Plaza
+  // intersects the west-east ridge road linking Mine and Wizard Peaks.
   paintRect(tiles, 13, 12, 5, 11, 'path');
+  paintRect(tiles, 0, 12, w, 3, 'path');
   paintRect(tiles, 13, h - 1, 5, 1, 'portal');
+  tiles[12][0] = 'portal'; // West road to the Mine
+  tiles[12][w - 1] = 'portal'; // East road to the Peaks
 
   // Rich fertile crop soil field
   paintRect(tiles, 4, 3, 24, 8, 'soil');
@@ -200,6 +198,8 @@ function buildFarm(): ZoneMap {
       { x: 15, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
       { x: 16, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
       { x: 17, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+      { x: 0, y: 12, targetZone: 'mine', targetX: 1, targetY: 12, label: 'West Road to Abyssal Mine' },
+      { x: w - 1, y: 12, targetZone: 'tower', targetX: 2, targetY: 12, label: 'East Ascent to Wizard Peaks' },
     ],
     stations: [
       { id: 'farm_well', x: 12, y: 15, kind: 'well', label: 'Farm Well (Refill Water)' },
@@ -312,10 +312,9 @@ function buildForest(): ZoneMap {
   paintRect(tiles, 10, 19, 16, 3, 'water');
   paintRect(tiles, 18, 19, 2, 3, 'bridge');
 
-  // West portal back to Plaza
+  // West portal back to Plaza; east portal leads into the frontier battlefield.
   paintRect(tiles, 0, 11, 1, 3, 'portal');
-  // East road continues beyond the old frontier into the battlefield.
-  paintRect(tiles, w - 1, 11, 1, 3, 'portal');
+  tiles[12][w - 1] = 'portal';
 
   return {
     id: 'forest',
@@ -354,9 +353,8 @@ function buildMine(): ZoneMap {
 
   // Deep Abyssal chasm floor on northern shaft
   paintRect(tiles, 8, 2, 16, 4, 'abyss_rock');
-  tiles[16][6] = 'portal'; // Lower shaft entrance
-
-  paintRect(tiles, 15, h - 1, 3, 1, 'portal');
+  tiles[6][16] = 'portal'; // Lower shaft entrance (tile coordinates are [y][x])
+  tiles[12][w - 1] = 'portal'; // East tunnel to the Family Farmstead
 
   return {
     id: 'mine',
@@ -366,9 +364,7 @@ function buildMine(): ZoneMap {
     isIndoor: true,
     tiles,
     portals: [
-      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
-      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
-      { x: 17, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
+      { x: w - 1, y: 12, targetZone: 'farm', targetX: 30, targetY: 12, label: 'Follow the valley road to Family Farmstead' },
       { x: 16, y: 6, targetZone: 'deep_mine', targetX: 17, targetY: 23, label: 'Descend to the Lower Abyss' },
     ],
     stations: [
@@ -403,7 +399,7 @@ function buildTower(): ZoneMap {
   // Cultivator Meditation Peak (NW)
   paintRect(tiles, 5, 5, 6, 5, 'cobble');
 
-  paintRect(tiles, 14, h - 1, 3, 1, 'portal');
+  tiles[12][w - 1] = 'portal'; // East descent toward the farm crossroads
 
   return {
     id: 'tower',
@@ -413,9 +409,7 @@ function buildTower(): ZoneMap {
     isIndoor: false,
     tiles,
     portals: [
-      { x: 14, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
-      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
-      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
+      { x: w - 1, y: 12, targetZone: 'farm', targetX: 30, targetY: 12, label: 'Descend to the Family Farmstead' },
     ],
     stations: [
       { id: 'tower_rune', x: 22, y: 9, kind: 'rune_altar', label: 'Arcane Grimoire & Rune Altar' },
@@ -474,6 +468,8 @@ function buildPalace(): ZoneMap {
   paintRect(tiles, 4, 4, 24, 2, 'cobble'); paintRect(tiles, 5, 8, 22, 1, 'wall_wood');
   paintRect(tiles, 5, 8, 1, 10, 'wall_wood'); paintRect(tiles, 26, 8, 1, 10, 'wall_wood');
   paintRect(tiles, 5, 17, 22, 1, 'wall_wood');
+  // The south entrance opens into the quarters; a central doorway joins them to the hall.
+  paintRect(tiles, 15, 17, 3, 1, 'stone_floor');
   tiles[12][5] = 'stone_floor'; tiles[12][26] = 'stone_floor'; tiles[0][16] = 'portal';
   return { id: 'palace', name: 'Palace & Council Hall', width: w, height: h, isIndoor: true, tiles,
     portals: [{ x: 16, y: 0, targetZone: 'plaza', targetX: 8, targetY: 21, label: 'Return to Plaza Mayor' }],
@@ -492,6 +488,8 @@ function buildBarracks(): ZoneMap {
   paintRect(tiles, 4, 4, 24, 2, 'cobble'); paintRect(tiles, 4, 8, 24, 1, 'wall_wood');
   paintRect(tiles, 4, 8, 1, 10, 'wall_wood'); paintRect(tiles, 27, 8, 1, 10, 'wall_wood');
   paintRect(tiles, 4, 17, 24, 1, 'wall_wood');
+  // Keep the southern spawn/quarters connected to the drill hall.
+  paintRect(tiles, 15, 17, 3, 1, 'wood_floor');
   tiles[12][4] = 'wood_floor'; tiles[12][27] = 'wood_floor'; tiles[0][15] = 'portal';
   return { id: 'barracks', name: 'Garrison Barracks', width: w, height: h, isIndoor: true, tiles,
     portals: [{ x: 15, y: 0, targetZone: 'plaza', targetX: 27, targetY: 21, label: 'Return to Plaza Mayor' }],
