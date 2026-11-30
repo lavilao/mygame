@@ -188,4 +188,23 @@ test('Every new district entrance reaches its stations and profession starting a
     'Noble start must connect to the Council Hall stations');
   assert.ok(isReachable('barracks', { x: soldier!.startX, y: soldier!.startY }, { x: 16, y: 11 }),
     'Soldier start must connect to the drill yard');
+
+  assert.equal(WORLD_MAPS.plaza.stations.some((station) => station.kind === 'noble_desk'), false,
+    'Council decrees belong inside the Palace, not on the Plaza doorstep');
+  assert.equal(WORLD_MAPS.plaza.stations.some((station) => station.kind === 'army_banner'), false,
+    'Garrison supplies belong inside the Barracks, not on the Plaza doorstep');
+  assert.ok(WORLD_MAPS.palace.stations.some((station) => station.kind === 'noble_desk'));
+  assert.ok(WORLD_MAPS.barracks.stations.some((station) => station.kind === 'army_banner'));
+
+  const visited = new Set<keyof typeof WORLD_MAPS>(['plaza']);
+  const queue: Array<keyof typeof WORLD_MAPS> = ['plaza'];
+  for (let index = 0; index < queue.length; index += 1) {
+    for (const portal of WORLD_MAPS[queue[index]].portals) {
+      if (visited.has(portal.targetZone)) continue;
+      visited.add(portal.targetZone);
+      queue.push(portal.targetZone);
+    }
+  }
+  assert.equal(visited.size, Object.keys(WORLD_MAPS).length,
+    'Every outdoor district and Plaza interior must be reachable from the town center');
 });

@@ -93,10 +93,8 @@ function buildPlaza(): ZoneMap {
     ],
     stations: [
       { id: 'plaza_notice', x: 15, y: 10, kind: 'notice_board', label: 'Village Task Board & Town Calendar' },
-      { id: 'plaza_noble', x: 7, y: 20, kind: 'noble_desk', label: 'Town Hall Decree Ledger' },
-      { id: 'plaza_army', x: 28, y: 20, kind: 'army_banner', label: 'Garrison Supply Banner' },
-      { id: 'plaza_pier', x: 17, y: 23, kind: 'fishing_pier', label: 'Southern Harbor Fishing Pier' },
-      { id: 'plaza_pier2', x: 18, y: 23, kind: 'fishing_pier', label: 'Southern Harbor Fishing Pier' },
+      { id: 'plaza_pier', x: 17, y: 23, kind: 'fishing_pier', label: 'Southern River Fishing Steps' },
+      { id: 'plaza_pier2', x: 18, y: 23, kind: 'fishing_pier', label: 'Southern River Fishing Steps' },
     ],
   };
 }
