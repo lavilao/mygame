@@ -508,12 +508,27 @@ export interface ChronicleMemoryEntry {
   authoredByBard: boolean;
 }
 
-/** Canon NPC fate/relationship carried between lives (Human legacy). */
+/**
+ * Canon NPC fate/relationship carried between lives (Human legacy).
+ *
+ * Persistence rules:
+ * - `status`, `trust`, `respect`, `secretDiscovered`, `testimonyCollected` are canon.
+ * - A completed quest is canon and must never pay its rewards again.
+ * - An in-progress quest keeps its `questStep`/`questArcId` so the next life
+ *   resumes the arc instead of restarting it. Abandoning a run is simply
+ *   leaving an unfinished arc; it stays unfinished until completed.
+ * - Position, schedule, speech bubbles, `talkCount` and banter timers are
+ *   run-local and are rebuilt from the NPC definition on every run.
+ */
 export interface NPCChronicleEntry {
   status: 'alive' | 'enlisted' | 'sick' | 'dead';
   trust: number;
   respect: number;
   questCompleted: boolean;
+  /** Next arc step to complete: 0 = not started, arc length = completed. */
+  questStep: number;
+  /** Arc identifier for the interrupted/completed quest (currently the NPC id). */
+  questArcId: string | null;
   secretDiscovered: boolean;
   testimonyCollected: boolean;
   lastFate: string;
