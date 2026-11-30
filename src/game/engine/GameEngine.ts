@@ -4785,9 +4785,13 @@ export class GameEngine {
   private damagePlayer(rawDmg: number, sourceName: string) {
     const outfitDef = getItem(this.player.equippedOutfitId).defenseBonus || 0;
     const buffDef = this.player.activeBuff ? this.player.activeBuff.defenseBonus : 0;
+    const squadMods = this.getActiveSoldierSquadModifiers();
     let finalDmg = Math.max(
       1,
-      rawDmg - Math.floor((outfitDef + buffDef + this.legacyBonuses.bonusDefense) * 0.6)
+      rawDmg -
+        Math.floor(
+          (outfitDef + buffDef + this.legacyBonuses.bonusDefense + squadMods.defBonus) * 0.6
+        )
     );
 
     if (this.player.spellShield > 0) {
@@ -4802,7 +4806,7 @@ export class GameEngine {
       );
     }
 
-    if (finalDmg > 0) {
+    if (rawDmg > 0) {
       this.player.hp = Math.max(0, this.player.hp - finalDmg);
       this.player.invulnTimer = 0.65;
       this.player.hitFlash = 0.18;
@@ -4812,7 +4816,11 @@ export class GameEngine {
         if (this.comboCount === 0) this.comboTimer = 0;
       }
       if (this.player.professionId === 'soldier') {
-        this.player.trauma = Math.min(100, this.player.trauma + 6);
+        const traumaGain = Math.max(1, Math.round(6 * (1 - squadMods.traumaMitigation)));
+        this.player.trauma = Math.min(100, this.player.trauma + traumaGain);
+        if (this.world.soldierSquad) {
+          this.world.soldierSquad.readiness = Math.max(0, this.world.soldierSquad.readiness - 3);
+        }
       }
 
       soundEngine.playHit(true);
