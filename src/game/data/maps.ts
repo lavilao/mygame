@@ -438,7 +438,7 @@ function buildHarbor(): ZoneMap {
   paintRect(tiles, 10, 12, 14, 4, 'wood_floor');
 
   // Navigable water is crossed by a broad timber pier.
-  paintRect(tiles, 2, 17, 30, 7, 'water');
+  paintRect(tiles, 2, 17, 30, 8, 'water');
   paintRect(tiles, 14, 15, 6, 9, 'bridge');
   tiles[0][16] = 'portal';
 

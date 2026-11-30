@@ -101,7 +101,9 @@ test('Fisher Harbor contract requires discovery as well as the requested catch',
 
   assert.equal(engine.isTaskRequirementMet(contract!), false, 'fish alone must not bypass Harbor discovery');
   assert.match(engine.getTaskProgressLabel(contract!), /Southern Harbor/);
-  engine.world.discoveredZones.push('harbor');
+  engine.teleportToZone('harbor', 16, 2);
+  assert.ok(engine.enemies.some((enemy) => enemy.zone === 'harbor' && enemy.bestiaryId === 'brine_eel'),
+    'first arrival should seed the Harbor encounter pool');
   assert.equal(engine.isTaskRequirementMet(contract!), true, 'discovery plus fish should unlock the contract');
   assert.match(engine.getTaskProgressLabel(contract!), /3\/3/);
   resetLegacy();
