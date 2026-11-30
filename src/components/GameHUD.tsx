@@ -10,6 +10,7 @@ interface GameHUDProps {
   onToggleAscii: () => void;
   onOpenJournal: () => void;
   onOpenTaskBoard: () => void;
+  onOpenSquad?: () => void;
   onPause: () => void;
   onUseSkill: () => void;
   onDash: () => void;
@@ -24,6 +25,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onToggleAscii,
   onOpenJournal,
   onOpenTaskBoard,
+  onOpenSquad,
   onPause,
   onUseSkill,
   onDash,
@@ -235,7 +237,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     <span className="text-purple-300 font-semibold">Qi {hud.qiStage}/10</span>
                   )}
                   {hud.profession.id === 'soldier' && (
-                    <span className="text-rose-400 font-semibold">Trauma {hud.trauma}%</span>
+                    <>
+                      <span className="text-rose-400 font-semibold">Trauma {hud.trauma}%</span>
+                      {hud.soldierSquad && (
+                        <span className="text-sky-300 font-semibold">
+                          Squad {hud.soldierSquad.members.length} · {hud.soldierSquad.formation.toUpperCase()} ({hud.soldierSquad.readiness}%)
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
                 <div
@@ -278,6 +287,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               >
                 [F] {hud.profession.cheatSkillName} ({hud.skillUsesRemaining}/{hud.skillUsesMax}){!hud.cheatReady && hud.cheatCooldownSec > 0 ? ` ${hud.cheatCooldownSec}s` : ''}
               </button>
+
+              {hud.profession.id === 'soldier' && onOpenSquad && (
+                <button
+                  onClick={onOpenSquad}
+                  title="Command Squad Formation, Recruitment & Daily Orders (G)"
+                  className="px-3 py-1.5 rounded text-xs font-medium bg-sky-900/70 hover:bg-sky-800/80 text-sky-100 border border-sky-600/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  [G] Squad ({hud.soldierSquad?.members.length ?? 1})
+                </button>
+              )}
 
               <button
                 onClick={onRest}

@@ -222,3 +222,127 @@ test('arc step, choice history, and outcome persist across save/load and profess
   assert.equal(second.completeNpcQuest('lyra', 'smuggle_to_forest'), false, 'cannot replay finished arc');
   resetLegacy();
 });
+
+test('interrupted 3-step arc resumes at step 2 after save/load without duplicating step 1 rewards', () => {
+  resetLegacy();
+  const initial = makeEngine();
+  initial.startNewRun('cook', appearance('MidArcSave'));
+
+  const startGold = initial.player.gold;
+  const startMorale = initial.world.villageMorale;
+  const startFood = initial.world.foodReserves;
+  const startTrust = npc(initial, 'lyra').trust;
+  const startRespect = npc(initial, 'lyra').respect;
+
+  // 1-2. Start 3-step Lyra arc and complete ONLY step 1 (hearth_stew -> +45g, +4 morale, +3 food)
+  initial.addItem('hearth_stew', 1);
+  assert.equal(initial.completeNpcQuest('lyra'), true, 'step 1 should complete');
+
+  const afterStep1Gold = initial.player.gold;
+  const afterStep1Morale = initial.world.villageMorale;
+  const afterStep1Food = initial.world.foodReserves;
+  const afterStep1Trust = npc(initial, 'lyra').trust;
+  const afterStep1Respect = npc(initial, 'lyra').respect;
+
+  assert.equal(afterStep1Gold, startGold + 45);
+  assert.equal(afterStep1Morale, Math.min(100, startMorale + 4));
+  assert.equal(afterStep1Food, Math.min(100, startFood + 3));
+  assert.equal(afterStep1Trust, Math.min(100, startTrust + 15));
+  assert.equal(afterStep1Respect, Math.min(100, startRespect + 10));
+  assert.equal(npc(initial, 'lyra').questStep, 1);
+  assert.equal(npc(initial, 'lyra').questCompleted, false);
+
+  // 3. Save mid-arc
+  initial.saveActiveRun();
+
+  // 4. Reload into a brand-new engine instance
+  const resumed = makeEngine();
+  assert.equal(resumed.loadSavedRun(), true, 'saved run should load cleanly');
+
+  const lyraResumed = npc(resumed, 'lyra');
+  const step2State = resumed.getNPCStoryState('lyra')!;
+
+  // 5. Confirm state resumed cleanly at step 2 of 3 with step 1 consequences intact
+  assert.equal(lyraResumed.questStep, 1);
+  assert.equal(lyraResumed.questCompleted, false);
+  assert.equal(lyraResumed.questArcId, 'lyra');
+  assert.equal(step2State.currentStepIndex, 1);
+  assert.equal(step2State.totalSteps, 3);
+  assert.equal(step2State.currentStep?.step, 2);
+  assert.equal(step2State.currentStep?.title, 'Footsteps Under the Cellar');
+  assert.equal(lyraResumed.trust, afterStep1Trust);
+  assert.equal(lyraResumed.respect, afterStep1Respect);
+  assert.equal(resumed.world.villageMorale, afterStep1Morale);
+  assert.equal(resumed.world.foodReserves, afterStep1Food);
+  assert.equal(resumed.player.gold, afterStep1Gold);
+  assert.equal(resumed.player.questsCompletedCount, 1);
+
+  // Step 1's item no longer satisfies or pays anything on step 2
+  resumed.addItem('hearth_stew', 1);
+  assert.equal(resumed.completeNpcQuest('lyra'), false, 'step 2 requires Lyra secret, not another stew');
+  assert.equal(resumed.player.gold, afterStep1Gold, 'failed/blocked turn-in must not pay step 1 reward again');
+  assert.equal(resumed.getItemCount('hearth_stew'), 1, 'unconsumed step 1 item stays intact');
+
+  // 6. Complete step 2 (+40g) and step 3 choice (+55g, +11 army) and verify zero duplicate rewards
+  assert.equal(resumed.extractNpcSecret('lyra'), true);
+  assert.equal(resumed.completeNpcQuest('lyra'), true, 'step 2 completes once secret is uncovered');
+  assert.equal(npc(resumed, 'lyra').questStep, 2);
+  assert.equal(resumed.player.gold, afterStep1Gold + 40, 'should pay only step 2 reward (+40g)');
+
+  const armyBeforeChoice = resumed.world.armySupplies;
+  assert.equal(resumed.completeNpcQuest('lyra', 'reconcile_garrison'), true, 'step 3 choice completes arc');
+  assert.equal(npc(resumed, 'lyra').questStep, 3);
+  assert.equal(npc(resumed, 'lyra').questCompleted, true);
+  assert.equal(npc(resumed, 'lyra').questChoices['3'], 'reconcile_garrison');
+  assert.equal(resumed.player.gold, afterStep1Gold + 40 + 55, 'total gold matches steps 1+2+3 with zero duplication');
+  assert.equal(resumed.world.armySupplies, Math.min(100, armyBeforeChoice + 11));
+  assert.equal(resumed.player.questsCompletedCount, 3);
+
+  // Attempting to claim again or reload finished arc never pays again
+  assert.equal(resumed.completeNpcQuest('lyra', 'smuggle_to_forest'), false);
+  assert.equal(resumed.player.gold, afterStep1Gold + 40 + 55);
+  resetLegacy();
+});
+
+test('interrupted 3-step arc keeps step progress and consequences across profession change', () => {
+  resetLegacy();
+  const life1 = makeEngine();
+  life1.startNewRun('soldier', appearance('KaelStep1'));
+
+  // Complete only step 1 of Kael's 3-step arc (+50g, +5 armySupplies, +15 trust, +10 respect)
+  life1.addItem('iron_ore', 2);
+  const armyStart = life1.world.armySupplies;
+  assert.equal(life1.completeNpcQuest('kael'), true);
+  assert.equal(npc(life1, 'kael').questStep, 1);
+  assert.equal(npc(life1, 'kael').questCompleted, false);
+  assert.equal(life1.world.armySupplies, Math.min(100, armyStart + 5));
+
+  const savedTrust = npc(life1, 'kael').trust;
+  const savedRespect = npc(life1, 'kael').respect;
+  life1.commitVictoryLegacy('VICTORY_SURVIVOR', 'Left Kael investigating the ambush.');
+
+  // Next profession resumes at step 2 without resetting to step 1 or re-paying step 1
+  const life2 = makeEngine();
+  life2.startNewRun('farmer', appearance('KaelStep2'));
+  const kaelLife2 = npc(life2, 'kael');
+  assert.equal(kaelLife2.questStep, 1);
+  assert.equal(kaelLife2.questCompleted, false);
+  assert.equal(kaelLife2.trust, savedTrust);
+  assert.equal(kaelLife2.respect, savedRespect);
+  assert.equal(life2.getNPCStoryState('kael')?.currentStep?.step, 2);
+
+  const goldBeforeStep2 = life2.player.gold;
+  life2.addItem('iron_ore', 2);
+  assert.equal(life2.completeNpcQuest('kael'), false, 'cannot redo step 1 or skip step 2 secret');
+  assert.equal(life2.player.gold, goldBeforeStep2);
+
+  assert.equal(life2.extractNpcSecret('kael'), true);
+  assert.equal(life2.completeNpcQuest('kael'), true, 'step 2 completes (+40g)');
+  assert.equal(life2.completeNpcQuest('kael', 'expose_vance'), true, 'step 3 choice completes (+65g)');
+  assert.equal(life2.player.gold, goldBeforeStep2 + 40 + 65, 'only steps 2 and 3 paid in second life');
+  assert.equal(npc(life2, 'kael').questChoices['3'], 'expose_vance');
+  assert.equal(npc(life2, 'kael').questCompleted, true);
+  assert.equal(life2.completeNpcQuest('kael', 'shield_recruits'), false);
+  resetLegacy();
+});
+

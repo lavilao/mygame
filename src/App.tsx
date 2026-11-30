@@ -195,6 +195,10 @@ export default function App() {
                 engine.setPaused(true);
                 setActivePanel('TASK_BOARD');
               }}
+              onOpenSquad={() => {
+                engine.setPaused(true);
+                setActivePanel('SOLDIER_SQUAD');
+              }}
               onPause={() => {
                 engine.setPaused(true);
                 setScreen('PAUSED');

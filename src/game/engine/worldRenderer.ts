@@ -477,6 +477,10 @@ export function renderGameWorld(
       timeSec,
     });
 
+    if (player.professionId === 'soldier' && data.world.soldierSquad && data.world.soldierSquad.members.length > 0) {
+      drawSoldierSquadEscorts(ctx, ppx, ppy, player.facing, player.walkFrame, data.world.soldierSquad, timeSec);
+    }
+
     if (player.attackSwingTimer > 0) {
       drawClassAttackArc(ctx, player.professionId, prof.accentColor, ppx, ppy, player.attackAngle, swingProgress);
     }
@@ -1603,6 +1607,17 @@ function drawProjectile(
     ctx.beginPath();
     ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
     ctx.fill();
+  } else if (proj.kind === 'squad_bolt') {
+    ctx.rotate(ang);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-7, -1.5, 13, 3);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(9, 0);
+    ctx.lineTo(4, -3.5);
+    ctx.lineTo(4, 3.5);
+    ctx.closePath();
+    ctx.fill();
   } else {
     ctx.fillStyle = '#f472b6';
     ctx.beginPath();
@@ -1612,6 +1627,113 @@ function drawProjectile(
     ctx.fillRect(1, -8, 6, 3);
   }
 
+  ctx.restore();
+}
+
+function drawSoldierSquadEscorts(
+  ctx: CanvasRenderingContext2D,
+  ppx: number,
+  ppy: number,
+  facing: PlayerRuntimeState['facing'],
+  walkFrame: number,
+  squad: NonNullable<WorldRuntimeState['soldierSquad']>,
+  timeSec: number
+) {
+  const dirAngle =
+    facing === 'right' ? 0 :
+    facing === 'down' ? Math.PI / 2 :
+    facing === 'left' ? Math.PI : -Math.PI / 2;
+  const fx = Math.cos(dirAngle);
+  const fy = Math.sin(dirAngle);
+  const rx = -fy;
+  const ry = fx;
+
+  const ringColor =
+    squad.formation === 'phalanx' ? 'rgba(56, 189, 248, 0.34)' :
+    squad.formation === 'wedge' ? 'rgba(244, 63, 94, 0.34)' :
+    'rgba(251, 191, 36, 0.34)';
+
+  ctx.save();
+  ctx.strokeStyle = ringColor;
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.ellipse(ppx, ppy + 12, 26, 11, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  squad.members.forEach((member, idx) => {
+    const side = idx % 2 === 0 ? -1 : 1;
+    const rank = Math.floor(idx / 2);
+    let forwardOff = -16;
+    let lateralOff = side * (17 + rank * 9);
+
+    if (squad.formation === 'phalanx') {
+      forwardOff = -5 - rank * 12;
+      lateralOff = side * (20 + rank * 8);
+    } else if (squad.formation === 'wedge') {
+      forwardOff = -14 - rank * 12;
+      lateralOff = side * (16 + rank * 12);
+    } else if (squad.formation === 'skirmish') {
+      forwardOff = 4 - rank * 16;
+      lateralOff = side * (26 + rank * 10);
+    }
+
+    const bob = Math.sin(walkFrame * 0.45 + idx * 1.7 + timeSec * 2) * 1.5;
+    const mx = ppx + fx * forwardOff + rx * lateralOff;
+    const my = ppy + fy * forwardOff + ry * lateralOff + bob;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(mx, my + 10, 6.5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tunic / role color
+    const bodyCol =
+      member.role === 'pikeman' ? '#dc2626' :
+      member.role === 'shieldbearer' ? '#0284c7' :
+      member.role === 'scout' ? '#d97706' : '#059669';
+
+    ctx.fillStyle = bodyCol;
+    ctx.beginPath();
+    ctx.roundRect(mx - 5, my - 4, 10, 11, 3);
+    ctx.fill();
+
+    // Helmet
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(mx, my - 7, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(mx - 4, my - 7, 8, 2);
+
+    // Role emblem (spear / shield / crossbow / satchel)
+    if (member.role === 'pikeman') {
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mx + 6, my + 6);
+      ctx.lineTo(mx + 6, my - 13);
+      ctx.stroke();
+    } else if (member.role === 'shieldbearer') {
+      ctx.fillStyle = '#94a3b8';
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.fillRect(mx - 8, my - 3, 4.5, 8);
+      ctx.strokeRect(mx - 8, my - 3, 4.5, 8);
+    } else if (member.role === 'scout') {
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(mx + 4, my - 2);
+      ctx.lineTo(mx + 9, my - 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#34d399';
+      ctx.fillRect(mx + 4, my - 2, 4, 4);
+    }
+  });
   ctx.restore();
 }
 

@@ -3,9 +3,10 @@ import { WORLD_MAPS } from '../data/maps';
 import { getNPCDef } from '../data/npcs';
 import { evaluateNPCStoryStep } from '../data/npcStoryArcs';
 import { PROFESSIONS } from '../data/professions';
+import { getMaxSquadSize, SQUAD_ROLE_DEFS } from '../data/soldierSquad';
 import { GameEngine } from '../engine/GameEngine';
 import { loadLegacy, resetLegacy } from '../systems/legacy';
-import { InvasionPhase, NPCRuntimeState, ProfessionId, WorldRuntimeState, ZoneId } from '../types';
+import { InvasionPhase, NPCRuntimeState, ProfessionId, SquadRole, WorldRuntimeState, ZoneId } from '../types';
 
 export interface DailyWorldMetric {
   day: number;
@@ -669,6 +670,38 @@ function simulateSingleDayForProfession(
     }
 
     case 'soldier': {
+      const squad = e.world.soldierSquad;
+      if (squad) {
+        const maxSlots = getMaxSquadSize(e.player.skills.combat.level);
+        if (squad.members.length < maxSlots) {
+          const desiredRoles: SquadRole[] = ['shieldbearer', 'scout', 'medic'];
+          const nextRole = desiredRoles[Math.max(0, squad.members.length - 1)] || 'pikeman';
+          if (e.player.gold >= SQUAD_ROLE_DEFS[nextRole].costGold + 20) {
+            e.recruitSquadMember(nextRole);
+          }
+        }
+        const targetFormation =
+          e.world.phase >= 3 || e.player.trauma >= 20 ? 'phalanx' : 'wedge';
+        if (squad.formation !== targetFormation) {
+          e.setSoldierFormation(targetFormation);
+        }
+        if (squad.lastOrderDay !== day) {
+          if ((e.player.trauma >= 25 || squad.readiness < 45) && e.world.armySupplies >= 20) {
+            e.issueSoldierOrder('rest_rotate');
+          } else if (e.world.armySupplies < 78 && e.world.foodReserves >= 14 && e.player.stamina >= 12) {
+            e.issueSoldierOrder('hold_perimeter');
+          } else if (
+            e.world.demonThreat >= 35 &&
+            e.world.armySupplies >= 38 &&
+            squad.members.length >= 2 &&
+            e.player.stamina >= 16
+          ) {
+            e.issueSoldierOrder('sortie_sweep');
+          } else if (e.world.foodReserves < 55 && e.player.gold >= 30 && e.player.stamina >= 14) {
+            e.issueSoldierOrder('supply_convoy');
+          }
+        }
+      }
       if (e.world.incursionEnemiesRemaining > 0) bot.fightRealEnemies('plaza', 2);
       else if (day % 2 === 0) bot.fightRealEnemies('forest', 1);
       if (e.player.trauma >= 25 || e.player.hp < e.player.maxHp * 0.55) {

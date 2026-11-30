@@ -53,6 +53,7 @@ export type ActivePanelType =
   | 'MERCHANT_LEDGER'
   | 'CULTIVATOR_SHRINE'
   | 'ARMY_SUPPLY'
+  | 'SOLDIER_SQUAD'
   | 'TASK_BOARD'
   | 'JOURNAL_MAP';
 
@@ -443,6 +444,7 @@ export interface ProjectileEntity {
     | 'alchemy_flask'
     | 'throwing_knife'
     | 'sonic_note'
+    | 'squad_bolt'
     | 'enemy_fireball'
     | 'enemy_spore'
     | 'enemy_voidbolt'
@@ -684,11 +686,33 @@ export interface WorldRuntimeState {
   treesFelledThisRun?: number;
   oresMinedThisRun?: number;
   nobleBribedThisRun?: boolean;
+  soldierSquad?: SoldierSquadState;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
   /** Profession-specific ending headline chosen when the life resolved. */
   endingTitle?: string;
+}
+
+export type SquadRole = 'pikeman' | 'shieldbearer' | 'scout' | 'medic';
+export type SquadFormation = 'phalanx' | 'wedge' | 'skirmish';
+export type SquadOrderId = 'hold_perimeter' | 'sortie_sweep' | 'supply_convoy' | 'rest_rotate';
+
+export interface SoldierSquadMember {
+  id: string;
+  name: string;
+  role: SquadRole;
+  recruitedDay: number;
+  sourceNpcId?: string;
+}
+
+export interface SoldierSquadState {
+  formation: SquadFormation;
+  members: SoldierSquadMember[];
+  readiness: number; // 0..100
+  lastOrderId: SquadOrderId | null;
+  lastOrderDay: number;
+  ordersIssuedCount: number;
 }
 
 export interface ActGoalRequirement {
@@ -824,5 +848,6 @@ export interface HUDSnapshot {
   acceptedTaskCount: number;
   demonsSlainThisRun: number;
   runsCompleted: number;
+  soldierSquad?: SoldierSquadState;
   npcSummaries: NPCHudSummary[];
 }

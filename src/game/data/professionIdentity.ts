@@ -34,9 +34,9 @@ export const PROFESSION_IDENTITIES: Record<ProfessionId, ProfessionIdentityDef> 
   },
   soldier: {
     professionId: 'soldier',
-    coreLoop: 'Drill the garrison, hold defensive ground and absorb Trauma without breaking.',
-    signatureDecision: 'Trade personal glory for squad readiness and compassionate recovery.',
-    signatureEdge: 'Hold the Line defense, Trauma economy and the East Breach climax.',
+    coreLoop: 'Recruit a garrison squad, switch Phalanx/Wedge/Skirmish formations, and issue daily tactical orders.',
+    signatureDecision: 'Trade supplies, gold, or personal Trauma for squad readiness, sortie sweeps, and perimeter defense.',
+    signatureEdge: 'Tactical squad escorts, autonomous support fire, Hold the Line, and the East Breach climax.',
     primarySkill: 'combat',
   },
   blacksmith: {

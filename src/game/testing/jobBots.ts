@@ -488,6 +488,17 @@ function runSingleJobBot(profId: ProfessionId): JobBotReport {
   switch (profId) {
     case 'hero':
     case 'soldier': {
+      if (profId === 'soldier') {
+        e.player.gold += 80;
+        const rec = e.recruitSquadMember('shieldbearer');
+        const form = e.setSoldierFormation('wedge');
+        const ord = e.issueSoldierOrder('hold_perimeter');
+        if (!rec.ok || !form.ok || !ord.ok) {
+          failures.push(`Soldier tactical squad actions failed: rec=${rec.ok}, form=${form.ok}, ord=${ord.ok}`);
+        } else {
+          driver.actions.push('soldierSquadCommand');
+        }
+      }
       driver.travelToZone('forest');
       driver.attackNearestEnemy(2);
       e.activateCheatSkill();
@@ -1450,6 +1461,37 @@ function runCampaignProgressionChecks(): BotAssertionResult[] {
     details: balanceOk
       ? 'Idle baseline collapsed while Hero, Farmer, Tailor, and Cook completed Day 365 with Climaxes.'
       : `idle=${idle365.endingType}, activeWins=${activeSlice.filter((r) => r.victory).length}/4`,
+  });
+
+  // 5. Soldier Tactical Squad: recruitment, formations, daily orders, and Hero separation.
+  resetLegacy();
+  const heroCheck = makeEngine();
+  heroCheck.startNewRun('hero', appearance('HeroNoSquad'));
+  const heroExcluded =
+    heroCheck.world.soldierSquad === undefined && !heroCheck.recruitSquadMember('pikeman').ok;
+
+  const soldierCheck = makeEngine();
+  soldierCheck.startNewRun('soldier', appearance('SquadLeader'));
+  soldierCheck.player.gold = 120;
+  const recruited = soldierCheck.recruitSquadMember('scout');
+  const formed = soldierCheck.setSoldierFormation('skirmish');
+  const ordered = soldierCheck.issueSoldierOrder('hold_perimeter');
+  const blockedRepeat = !soldierCheck.issueSoldierOrder('supply_convoy').ok;
+  const squadOk =
+    heroExcluded &&
+    recruited.ok &&
+    formed.ok &&
+    ordered.ok &&
+    blockedRepeat &&
+    (soldierCheck.world.soldierSquad?.members.length || 0) === 2 &&
+    soldierCheck.world.soldierSquad?.formation === 'skirmish';
+
+  results.push({
+    name: 'Soldier Tactical Squad',
+    passed: squadOk,
+    details: squadOk
+      ? 'Soldier recruited Scout, formed Skirmish, issued Hold Perimeter (1/day), while Hero stayed solo.'
+      : `heroExcluded=${heroExcluded}, rec=${recruited.ok}, form=${formed.ok}, ord=${ordered.ok}, repeatBlocked=${blockedRepeat}`,
   });
 
   resetLegacy();

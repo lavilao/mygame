@@ -27,6 +27,14 @@ import {
 } from '../data/npcStoryArcs';
 import { getSpecializationXpMultiplier } from '../data/professionIdentity';
 import {
+  computeSquadCombatModifiers,
+  createInitialSoldierSquad,
+  getMaxSquadSize,
+  SQUAD_FORMATIONS,
+  SQUAD_ORDERS,
+  SQUAD_ROLE_DEFS,
+} from '../data/soldierSquad';
+import {
   BestiaryDef,
   getBestiaryDef,
   isWeaknessHit,
@@ -71,6 +79,9 @@ import {
   ProjectileEntity,
   SkillKey,
   SkillProgress,
+  SquadFormation,
+  SquadOrderId,
+  SquadRole,
   TaskBoardQuest,
   TileKind,
   TownEventDef,
@@ -157,6 +168,7 @@ export class GameEngine {
   private legacyBonuses = computeAggregateLegacyBonuses(loadLegacy());
   private npcPathCache = new Map<string, { sig: string; steps: Array<{ x: number; y: number }> }>();
   private syncingActGoals = false;
+  private squadSupportTimer = 0;
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
@@ -446,6 +458,7 @@ export class GameEngine {
       treesFelledThisRun: 0,
       oresMinedThisRun: 0,
       nobleBribedThisRun: false,
+      soldierSquad: professionId === 'soldier' ? createInitialSoldierSquad() : undefined,
       runEnded: false,
       endingType: null,
       endingReason: '',
@@ -471,6 +484,7 @@ export class GameEngine {
     this.comboTimer = 0;
     this.dashTimer = 0;
     this.dashCooldown = 0;
+    this.squadSupportTimer = 0;
     this.encounteredInSession.clear();
 
     this.camX = this.player.x * TILE_SIZE;
@@ -549,6 +563,20 @@ export class GameEngine {
       if (typeof this.world.treesFelledThisRun !== 'number') this.world.treesFelledThisRun = 0;
       if (typeof this.world.oresMinedThisRun !== 'number') this.world.oresMinedThisRun = 0;
       if (typeof this.world.nobleBribedThisRun !== 'boolean') this.world.nobleBribedThisRun = false;
+      if (this.player.professionId === 'soldier') {
+        if (!this.world.soldierSquad || !Array.isArray(this.world.soldierSquad.members)) {
+          this.world.soldierSquad = createInitialSoldierSquad();
+        } else {
+          const sq = this.world.soldierSquad;
+          sq.formation = sq.formation === 'wedge' || sq.formation === 'skirmish' ? sq.formation : 'phalanx';
+          sq.readiness = typeof sq.readiness === 'number' ? Math.max(0, Math.min(100, sq.readiness)) : 100;
+          sq.lastOrderDay = typeof sq.lastOrderDay === 'number' ? sq.lastOrderDay : 0;
+          sq.lastOrderId = sq.lastOrderId ?? null;
+          sq.ordersIssuedCount = typeof sq.ordersIssuedCount === 'number' ? sq.ordersIssuedCount : 0;
+        }
+      } else {
+        this.world.soldierSquad = undefined;
+      }
       if (typeof this.world.endingTitle !== 'string') this.world.endingTitle = '';
       if (typeof this.player.cheatCooldownSec !== 'number') this.player.cheatCooldownSec = 0;
       if (typeof this.player.level !== 'number') {
@@ -596,6 +624,7 @@ export class GameEngine {
       this.comboTimer = 0;
       this.dashTimer = 0;
       this.dashCooldown = 0;
+      this.squadSupportTimer = 0;
       this.encounteredInSession.clear();
       this.camX = this.player.x * TILE_SIZE;
       this.camY = this.player.y * TILE_SIZE;
@@ -692,6 +721,8 @@ export class GameEngine {
         this.callbacks.onOpenPanel('JOURNAL_MAP');
       } else if (k === 'b') {
         this.callbacks.onOpenPanel('TASK_BOARD');
+      } else if (k === 'g' && this.player.professionId === 'soldier') {
+        this.callbacks.onOpenPanel('SOLDIER_SQUAD');
       } else if (k === '1' || k === '2' || k === '3' || k === '4') {
         this.useConsumableHotkey(parseInt(k, 10) - 1);
       }
@@ -793,11 +824,13 @@ export class GameEngine {
         const comboBonus = this.getComboBonuses();
         const fatigueSpeedMult = this.player.fatigue >= 70 ? 0.85 : 1.0;
         const baseSpeed = (this.player.isStealthed ? 7.8 : 5.1) * (1 + rankBonus * 0.015);
+        const squadSpeedMult = this.getActiveSoldierSquadModifiers().speedMult;
         const speed =
           baseSpeed *
           this.getWeatherSpeedMultiplier() *
           comboBonus.speedMult *
           fatigueSpeedMult *
+          squadSpeedMult *
           this.legacyBonuses.bonusSpeedMult;
         const nextX = this.player.x + moveX * speed * dt;
         const nextY = this.player.y + moveY * speed * dt;
@@ -907,6 +940,9 @@ export class GameEngine {
 
     // 5. Enemies (in current zone)
     this.updateEnemies(dt);
+
+    // 5a. Soldier Squad autonomous tactical fire
+    this.updateSoldierSquadSupport(dt);
 
     // 5b. Projectiles
     this.updateProjectiles(dt);
@@ -1449,6 +1485,7 @@ export class GameEngine {
 
     const warSynergyMult =
       1 + Math.min(0.35, (this.legacy.completedJobClimaxes || []).length * 0.05);
+    const squadMods = this.getActiveSoldierSquadModifiers();
 
     for (const enemy of this.enemies) {
       if (enemy.zone !== this.player.zone || enemy.hp <= 0) continue;
@@ -1458,9 +1495,22 @@ export class GameEngine {
         this.player.isStealthed = false;
         const crit = profId === 'rogue' && wasStealthed ? 2 : 1;
         const weak = isWeaknessHit(enemy.bestiaryId || enemy.kind, profId, this.player.equippedWeaponId);
-        const profBonus = profId === 'hero' ? 3 : profId === 'blacksmith' ? 2 : 0;
+        const profBonus =
+          profId === 'hero' ? 3 :
+          profId === 'blacksmith' ? 2 :
+          profId === 'soldier' ? squadMods.atkBonus : 0;
         const bossBoost = enemy.kind === 'demon_king' || enemy.isMiniBoss ? warSynergyMult : 1;
-        let rawDmg = (baseDmg + profBonus) * crit * comboBonuses.dmgMult * (weak ? 1.55 : 1) * bossBoost;
+        const squadBossBoost =
+          profId === 'soldier' && (enemy.kind === 'demon_king' || enemy.isMiniBoss || enemy.shielded)
+            ? squadMods.bossDmgMult
+            : 1;
+        let rawDmg =
+          (baseDmg + profBonus) *
+          crit *
+          comboBonuses.dmgMult *
+          (weak ? 1.55 : 1) *
+          bossBoost *
+          squadBossBoost;
 
         if (enemy.shielded) {
           const shieldBreakPower = weak || crit > 1 ? 2 : 1;
@@ -2094,6 +2144,219 @@ export class GameEngine {
       };
     }
     return { ok: false, message: 'Unsupported supply action.' };
+  }
+
+  private getActiveSoldierSquadModifiers() {
+    if (!this.player || this.player.professionId !== 'soldier') {
+      return computeSquadCombatModifiers(undefined, 1);
+    }
+    return computeSquadCombatModifiers(
+      this.world?.soldierSquad,
+      this.player.skills.combat.level
+    );
+  }
+
+  private updateSoldierSquadSupport(dt: number) {
+    if (
+      this.player.professionId !== 'soldier' ||
+      !this.world.soldierSquad ||
+      this.world.soldierSquad.members.length === 0 ||
+      this.world.soldierSquad.readiness < 15
+    ) {
+      return;
+    }
+
+    const mods = this.getActiveSoldierSquadModifiers();
+    if (mods.supportBoltDmg <= 0 || mods.supportIntervalSec <= 0) return;
+
+    this.squadSupportTimer = Math.max(0, this.squadSupportTimer - dt);
+    if (this.squadSupportTimer > 0) return;
+
+    let nearest: EnemyEntity | null = null;
+    let bestDist = 6.5;
+    for (const e of this.enemies) {
+      if (e.zone !== this.player.zone || e.hp <= 0) continue;
+      const d = Math.hypot(e.x - this.player.x, e.y - this.player.y);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = e;
+      }
+    }
+    if (!nearest) return;
+
+    const ang = Math.atan2(nearest.y - this.player.y, nearest.x - this.player.x);
+    const muzzleX = this.player.x + Math.cos(ang) * 0.45;
+    const muzzleY = this.player.y + Math.sin(ang) * 0.45;
+    this.projectiles.push({
+      id: this.nextId++,
+      zone: this.player.zone,
+      kind: 'squad_bolt',
+      x: muzzleX,
+      y: muzzleY,
+      vx: Math.cos(ang) * 11.2,
+      vy: Math.sin(ang) * 11.2,
+      damage: mods.supportBoltDmg,
+      color: '#fbbf24',
+      life: 0.72,
+      maxLife: 0.72,
+    });
+    this.spawnParticles(muzzleX * TILE_SIZE + 21, muzzleY * TILE_SIZE + 21, '#fbbf24', 4);
+    soundEngine.playSlash();
+    this.world.soldierSquad.readiness = Math.max(15, this.world.soldierSquad.readiness - 1);
+    this.squadSupportTimer = mods.supportIntervalSec;
+  }
+
+  public recruitSquadMember(
+    role: SquadRole,
+    sourceNpcId?: string
+  ): { ok: boolean; message: string } {
+    if (this.player.professionId !== 'soldier') {
+      return { ok: false, message: 'Only Soldiers command a tactical garrison squad.' };
+    }
+    if (!this.world.soldierSquad) {
+      this.world.soldierSquad = createInitialSoldierSquad();
+    }
+    const squad = this.world.soldierSquad;
+    const maxSlots = getMaxSquadSize(this.player.skills.combat.level);
+    if (squad.members.length >= maxSlots) {
+      return {
+        ok: false,
+        message: `Squad full (${squad.members.length}/${maxSlots}). Reach Combat Lv.${this.player.skills.combat.level + 1} for more slots.`,
+      };
+    }
+
+    const def = SQUAD_ROLE_DEFS[role];
+    let costGold = def.costGold;
+    let memberName = def.rosterNames.find((n) => !squad.members.some((m) => m.name === n)) || `${def.label} #${squad.members.length + 1}`;
+
+    if (sourceNpcId) {
+      const npcState = this.npcs.find((n) => n.id === sourceNpcId);
+      if (!npcState || npcState.status === 'dead') {
+        return { ok: false, message: 'That villager is unavailable for militia draft.' };
+      }
+      if (squad.members.some((m) => m.sourceNpcId === sourceNpcId)) {
+        return { ok: false, message: `${getNPCDef(sourceNpcId).name} is already serving in your squad.` };
+      }
+      if (npcState.status !== 'enlisted' && npcState.trust < 50) {
+        return { ok: false, message: `Build at least 50 trust with ${getNPCDef(sourceNpcId).name} first.` };
+      }
+      costGold = Math.max(18, def.costGold - 18);
+      memberName = getNPCDef(sourceNpcId).name;
+    }
+
+    if (this.player.gold < costGold) {
+      return { ok: false, message: `Need ${costGold}g to outfit a ${def.label}.` };
+    }
+
+    this.player.gold -= costGold;
+    squad.members.push({
+      id: `sq_${this.nextId++}`,
+      name: memberName,
+      role,
+      recruitedDay: this.world.day,
+      sourceNpcId,
+    });
+    squad.readiness = Math.min(100, squad.readiness + 5);
+    this.world.armySupplies = Math.min(100, this.world.armySupplies + 3);
+    this.grantSkillXp('combat', 10);
+    soundEngine.playCoin();
+    this.pushToast(`Recruited ${memberName} (${def.label}) into squad!`, 'good');
+    this.saveActiveRun();
+    this.emitHud();
+    return {
+      ok: true,
+      message: `Recruited ${memberName} as ${def.label} (-${costGold}g, +3% Army Supplies).`,
+    };
+  }
+
+  public setSoldierFormation(formation: SquadFormation): { ok: boolean; message: string } {
+    if (this.player.professionId !== 'soldier' || !this.world.soldierSquad) {
+      return { ok: false, message: 'Only Soldiers command squad formations.' };
+    }
+    this.world.soldierSquad.formation = formation;
+    const def = SQUAD_FORMATIONS[formation];
+    soundEngine.playUiClick();
+    this.pushToast(`Formation set to ${def.label} (${def.stance}).`, 'info');
+    this.saveActiveRun();
+    this.emitHud();
+    return { ok: true, message: `Squad formed ${def.label}: ${def.summary}` };
+  }
+
+  public issueSoldierOrder(orderId: SquadOrderId): { ok: boolean; message: string } {
+    if (this.player.professionId !== 'soldier' || !this.world.soldierSquad) {
+      return { ok: false, message: 'Only Soldiers can issue tactical squad orders.' };
+    }
+    const squad = this.world.soldierSquad;
+    if (squad.lastOrderDay === this.world.day) {
+      return { ok: false, message: 'Already issued today’s tactical squad order.' };
+    }
+    const order = SQUAD_ORDERS.find((o) => o.id === orderId);
+    if (!order) return { ok: false, message: 'Unknown tactical order.' };
+
+    if (order.minMembers && squad.members.length < order.minMembers) {
+      return { ok: false, message: `Need at least ${order.minMembers} squad members for ${order.label}.` };
+    }
+    if (order.minArmy && this.world.armySupplies < order.minArmy) {
+      return { ok: false, message: `Need ${order.minArmy}% Army Supplies for ${order.label}.` };
+    }
+    if (this.player.stamina < order.staminaCost) {
+      return { ok: false, message: `Need ${order.staminaCost} Stamina to lead ${order.label}.` };
+    }
+    if (order.goldCost && this.player.gold < order.goldCost) {
+      return { ok: false, message: `Need ${order.goldCost}g to fund ${order.label}.` };
+    }
+    if (order.foodCost && this.world.foodReserves < order.foodCost) {
+      return { ok: false, message: `Need ${order.foodCost}% Food Reserves for ${order.label}.` };
+    }
+
+    this.player.stamina = Math.max(0, this.player.stamina - order.staminaCost);
+    if (order.goldCost) this.player.gold -= order.goldCost;
+    if (order.foodCost) this.world.foodReserves = Math.max(0, this.world.foodReserves - order.foodCost);
+    if (order.armyCost) this.world.armySupplies = Math.max(0, this.world.armySupplies - order.armyCost);
+
+    let msg = `${order.label} executed.`;
+    if (orderId === 'hold_perimeter') {
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 5);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 3);
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 2).toFixed(1)));
+      this.player.trauma = Math.max(0, this.player.trauma - 6);
+      squad.readiness = Math.min(100, squad.readiness + 15);
+      this.grantSkillXp('combat', 12);
+      msg = 'Hold Perimeter: +5% Army, +3% Morale, -2% Threat, -6 Trauma, +15 Readiness.';
+    } else if (orderId === 'sortie_sweep') {
+      this.world.demonThreat = Math.max(0, Number((this.world.demonThreat - 6).toFixed(1)));
+      this.player.gold += 18;
+      this.player.trauma = Math.min(100, this.player.trauma + 5);
+      this.grantSkillXp('combat', 18);
+      if (this.world.incursionEnemiesRemaining > 0) {
+        this.world.incursionEnemiesRemaining = Math.max(0, this.world.incursionEnemiesRemaining - 1);
+        const idx = this.enemies.findIndex((e) => e.id.startsWith('incursion_') && e.hp > 0);
+        if (idx >= 0) this.enemies.splice(idx, 1);
+      }
+      msg = 'Frontier Sortie: -6% Threat, +18g, +18 Combat XP, +5 Trauma.';
+    } else if (orderId === 'supply_convoy') {
+      this.world.foodReserves = Math.min(100, this.world.foodReserves + 7);
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + 4);
+      this.grantSkillXp('combat', 18);
+      msg = 'Escort Convoy: +7% Food Reserves, +4% Army Supplies, +18 Combat XP.';
+    } else if (orderId === 'rest_rotate') {
+      this.player.trauma = Math.max(0, this.player.trauma - 14);
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 18);
+      this.player.stamina = Math.min(this.player.maxStamina, this.player.stamina + 25);
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + 5);
+      squad.readiness = 100;
+      msg = 'Drill & Stand-Down: -14 Trauma, +18 HP, +25 STA, +5% Morale, 100% Readiness.';
+    }
+
+    squad.lastOrderId = orderId;
+    squad.lastOrderDay = this.world.day;
+    squad.ordersIssuedCount += 1;
+    soundEngine.playLevelUp();
+    this.pushToast(msg, 'good');
+    this.syncActGoals();
+    this.saveActiveRun();
+    this.emitHud();
+    return { ok: true, message: msg };
   }
 
   public burnCharcoal(): { ok: boolean; message: string } {
@@ -2915,17 +3178,29 @@ export class GameEngine {
         break;
       }
       case 'soldier': {
-        this.player.activeBuff = { name: 'Hold the Line', attackBonus: 4, defenseBonus: 10, hoursLeft: 6 };
+        const sqMods = this.getActiveSoldierSquadModifiers();
+        const squadCount = this.world.soldierSquad?.members.length ?? 0;
+        const atkHold = 4 + Math.min(6, Math.floor(sqMods.atkBonus / 2));
+        const defHold = 10 + Math.min(8, sqMods.defBonus);
+        this.player.activeBuff = {
+          name: 'Hold the Line',
+          attackBonus: atkHold,
+          defenseBonus: defHold,
+          hoursLeft: 6,
+        };
         this.player.trauma = Math.max(0, this.player.trauma - 14);
+        if (this.world.soldierSquad) {
+          this.world.soldierSquad.readiness = Math.min(100, this.world.soldierSquad.readiness + 20);
+        }
         for (const e of this.enemies) {
           if (e.zone === this.player.zone && e.hp > 0 && Math.hypot(e.x - this.player.x, e.y - this.player.y) < 4.0) {
-            e.hp -= 26 + Math.round(this.player.skills.combat.level * 1.4);
+            e.hp -= 26 + squadCount * 4 + Math.round(this.player.skills.combat.level * 1.4);
             e.hitFlash = 0.2;
             if (e.hp <= 0) this.onEnemyDefeated(e);
           }
         }
         this.grantSkillXp('combat', 12);
-        this.pushToast('Hold the Line (+10 DEF for 6h, -14 Trauma, counter-thrust)!', 'good');
+        this.pushToast(`Hold the Line (+${defHold} DEF for 6h, -14 Trauma, +20 Readiness)!`, 'good');
         break;
       }
       case 'farmer': {
@@ -3295,13 +3570,24 @@ export class GameEngine {
       this.pushToast(phaseTitle, 'danger');
     }
 
-    // Phase 3+: War attrition on Garrison Supplies (mitigated by Soldier veteran squads)
+    const squadMods = this.getActiveSoldierSquadModifiers();
+    if (this.player.professionId === 'soldier' && this.world.soldierSquad) {
+      this.world.soldierSquad.readiness = Math.min(
+        100,
+        this.world.soldierSquad.readiness + squadMods.overnightReadinessGain
+      );
+    }
+
+    // Phase 3+: War attrition on Garrison Supplies (mitigated by Soldier veteran squads & Phalanx)
     if (this.world.phase >= 3 && !this.world.demonKingDefeated) {
       const trained = Boolean(this.legacy.soldierTrainedRecruits);
-      const armyAttrition =
+      let armyAttrition =
         this.world.phase === 3
           ? (this.world.day % (trained ? 3 : 2) === 0 ? 1 : 0)
           : (trained && this.world.day % 3 === 0 ? 0 : 1);
+      if (this.player.professionId === 'soldier') {
+        armyAttrition = Math.max(0, armyAttrition - squadMods.overnightAttritionSave);
+      }
       if (armyAttrition > 0) {
         this.world.armySupplies = Math.max(0, this.world.armySupplies - armyAttrition);
         if (this.world.armySupplies === 0) {
@@ -3377,13 +3663,20 @@ export class GameEngine {
 
     // Resolve lingering yesterday incursion if ignored, then trigger today's Town Calendar Event
     if (this.world.incursionEnemiesRemaining > 0) {
-      this.world.demonThreat = Math.min(100, this.world.demonThreat + 6);
-      this.world.villageMorale = Math.max(0, this.world.villageMorale - 4);
-      this.world.armySupplies = Math.max(0, this.world.armySupplies - 3);
+      const lossScale = this.player.professionId === 'soldier' ? squadMods.incursionLossScale : 1;
+      const threatGain = Math.max(1, Math.round(6 * lossScale));
+      const moraleLoss = Math.max(1, Math.round(4 * lossScale));
+      const armyLoss = Math.max(1, Math.round(3 * lossScale));
+      this.world.demonThreat = Math.min(100, this.world.demonThreat + threatGain);
+      this.world.villageMorale = Math.max(0, this.world.villageMorale - moraleLoss);
+      this.world.armySupplies = Math.max(0, this.world.armySupplies - armyLoss);
       this.world.foodReserves = Math.max(0, this.world.foodReserves - 1);
       this.enemies = this.enemies.filter((e) => !e.id.startsWith('incursion_'));
       this.world.incursionEnemiesRemaining = 0;
-      this.pushToast('Yesterday’s unrepelled demon raiders withdrew (+6% Threat, -4 Morale, -3 Army).', 'warn');
+      this.pushToast(
+        `Yesterday’s unrepelled demon raiders withdrew (+${threatGain}% Threat, -${moraleLoss} Morale, -${armyLoss} Army).`,
+        'warn'
+      );
     }
 
     const todayEvent = getTownEventForDay(this.world.day, this.world.phase);
@@ -4565,7 +4858,7 @@ export class GameEngine {
     }
   }
 
-  private spawnMonsterFromDef(
+  public spawnMonsterFromDef(
     def: BestiaryDef,
     zone: ZoneId,
     x: number,
@@ -5177,9 +5470,10 @@ export class GameEngine {
   private damagePlayer(rawDmg: number, sourceName: string) {
     const outfitDef = getItem(this.player.equippedOutfitId).defenseBonus || 0;
     const buffDef = this.player.activeBuff ? this.player.activeBuff.defenseBonus : 0;
+    const squadMods = this.getActiveSoldierSquadModifiers();
     const finalDmg = Math.max(
       1,
-      rawDmg - Math.floor((outfitDef + buffDef + this.legacyBonuses.bonusDefense) * 0.6)
+      rawDmg - Math.floor((outfitDef + buffDef + this.legacyBonuses.bonusDefense + squadMods.defBonus) * 0.6)
     );
 
     this.player.hp = Math.max(0, this.player.hp - finalDmg);
@@ -5191,7 +5485,11 @@ export class GameEngine {
       if (this.comboCount === 0) this.comboTimer = 0;
     }
     if (this.player.professionId === 'soldier') {
-      this.player.trauma = Math.min(100, this.player.trauma + 6);
+      const traumaGain = Math.max(1, Math.round(6 * (1 - squadMods.traumaMitigation)));
+      this.player.trauma = Math.min(100, this.player.trauma + traumaGain);
+      if (this.world.soldierSquad) {
+        this.world.soldierSquad.readiness = Math.max(0, this.world.soldierSquad.readiness - 3);
+      }
     }
 
     soundEngine.playHit(true);
@@ -5209,7 +5507,18 @@ export class GameEngine {
     this.legacy = res.next;
 
     this.world.demonsSlainThisRun += 1;
-    this.world.demonThreat = Math.max(0, this.world.demonThreat - (enemy.isMiniBoss ? 8 : 4));
+    const squadMods = this.getActiveSoldierSquadModifiers();
+    const wedgeBonusTrim =
+      this.player.professionId === 'soldier' && this.world.soldierSquad?.formation === 'wedge'
+        ? (enemy.isMiniBoss ? 1 : 0.5)
+        : 0;
+    this.world.demonThreat = Math.max(
+      0,
+      Number((this.world.demonThreat - ((enemy.isMiniBoss ? 8 : 4) + wedgeBonusTrim)).toFixed(1))
+    );
+    if (this.player.professionId === 'soldier' && squadMods.killTraumaHeal > 0) {
+      this.player.trauma = Math.max(0, this.player.trauma - squadMods.killTraumaHeal);
+    }
     const killXp =
       enemy.kind === 'demon_king' ? 120 :
       enemy.isMiniBoss ? 55 :
@@ -6077,6 +6386,7 @@ export class GameEngine {
       acceptedTaskCount: this.world.acceptedTaskIds.length,
       demonsSlainThisRun: this.world.demonsSlainThisRun,
       runsCompleted: this.legacy.runsCompleted,
+      soldierSquad: this.player.professionId === 'soldier' ? this.world.soldierSquad : undefined,
       npcSummaries: this.getNPCSummaries(),
     });
   }
