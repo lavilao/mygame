@@ -389,12 +389,13 @@ React + TypeScript + Vite + Canvas + LocalStorage is a valid current architectur
 3. **Phase 3–4 Garrison Attrition & Raider Softlock for Pacifists (Fixed)**: Garrison Supplies drain slowly in Phases 3–4 (mitigated when `soldierTrainedRecruits` is active), while Town Board **Garrison Volley** (`triggerTownEventAction`) scales artillery damage with `armySupplies` (`65 + Math.round(armySupplies * 0.75)`) so civic/artisan professions can defend the walls without inflated personal combat kills or infinite gold farming.
 4. **Premature Miner Abyssal Seal Softlock / Chronicle Bypass (Fixed)**: `interactAbyssSeal()` previously ended runs on `mining >= 4` even in Phase 1 and bypassed `commitVictoryLegacy()`. It now wards threat (`-6%`) before Phase 3/Mining Lv.4 and routes the Phase 3+ collapse through `commitVictoryLegacy()`.
 5. **Hero 365-Day Climax Exclusion (Fixed)**: `JOB_CLIMAXES.hero` previously required `demonKingDefeated`, which immediately ends the run. It now allows either `demonKingDefeated` (Slayer route) OR `demonsSlainThisRun >= 20 && armySupplies >= 75` (365-day Guardian route), and `onEnemyDefeated` auto-anchors Hero Climax on Malakor defeat.
-6. **Negative Carried Legacy Recovery (`0/5/10`)**: Tested to ensure a life starting with depleted `0` Food, `5` Army, and `10` Morale can still recover through active guild, market, and civic play by Day 365.
+6. **Negative Carried Legacy Recovery (`0/5/10`)**: Tested to ensure a life starting from genuinely inherited `0` Food, `5` Army, and `10` Morale (persisted via a prior fallen run's `endRunInDefeat()`) still recovers through active guild, market, and civic play by Day 365.
 7. **Dead NPC Quest Safety**: Dead NPCs are excluded from plague outbreaks, quest completion, secret extraction, and testimony collection so no quest hook hangs on a deceased NPC.
 
 ### Verification Commands
 
+- `npm ci` — Cleanly installs locked runtime and dev dependencies (`tsx` declared in `devDependencies`, tracked in `package-lock.json`).
 - `npm run test:bots` — Runs world integrity checks, NPC schedules, all 16 headless profession bots, cross-run legacy continuity, and the representative 365-day balance slice.
-- `npm run test:balance` — Runs the full reproducible 365-day simulation suite across all 16 professions (`tests/worldBalance.test.ts`), idle collapse, Slayer/Pact/Abyss-Seal endings, and `0/5/10` negative legacy recovery.
+- `npm run test:balance` — Runs the multi-seed 365-day simulation suite across all 16 professions (`20261129`, `133742`, `900107`), idle collapse, Slayer/Pact/Abyss-Seal endings, plague/resource/threat assertions, and genuine `0/5/10` inherited negative legacy recovery (`tests/worldBalance.test.ts`).
 - `npm test` — Runs all automated `node:test` suites (`tests/*.test.ts`).
 
