@@ -870,6 +870,43 @@ function runLegacyContinuityChecks(): BotAssertionResult[] {
       : `NPC state reset (status=${bobNext.status}, trust=${bobNext.trust}, testimony=${bobNext.testimonyCollected})`,
   });
 
+  // 1b. An interrupted multi-step NPC quest resumes in the next life and a
+  // completed quest never pays its rewards again.
+  resetLegacy();
+  engine = makeEngine();
+  engine.startNewRun('hero', appearance('QuestInterrupted'));
+  engine.addItem('coal', 1);
+  const questStarted = engine.completeNpcQuest('bob');
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Bob asked for one more delivery.');
+
+  engine = makeEngine();
+  engine.startNewRun('farmer', appearance('QuestResumed'));
+  const bobResumed = engine.npcs.find((n) => n.id === 'bob')!;
+  const questRestored =
+    questStarted && bobResumed.questStep === 1 && !bobResumed.questCompleted;
+  engine.addItem('herbal_tonic', 1);
+  const questFinished = engine.completeNpcQuest('bob');
+  const questCompleted = bobResumed.questCompleted && bobResumed.questStep === 2;
+  engine.commitVictoryLegacy('VICTORY_SURVIVOR', 'Bob arc finished in the second life.');
+
+  engine = makeEngine();
+  engine.startNewRun('cook', appearance('QuestNoDouble'));
+  const bobDone = engine.npcs.find((n) => n.id === 'bob')!;
+  const goldBefore = engine.player.gold;
+  const noReplay =
+    engine.completeNpcQuest('bob') === false &&
+    engine.player.gold === goldBefore &&
+    bobDone.questCompleted &&
+    bobDone.questStep === 2;
+  const questPassed = questRestored && questFinished && questCompleted && noReplay;
+  results.push({
+    name: 'NPC Quest Progress Continuity',
+    passed: questPassed,
+    details: questPassed
+      ? 'Bob resumed at step 2 after the profession change, completed once, and paid no duplicate reward.'
+      : `restored=${questRestored}, finished=${questFinished}, completed=${questCompleted}, noReplay=${noReplay}`,
+  });
+
   // 2. Negative world outcomes carry forward; best-ever peaks stay separate.
   resetLegacy();
   engine = makeEngine();

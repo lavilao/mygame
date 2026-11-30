@@ -2959,6 +2959,8 @@ export class GameEngine {
 
     const arc = getNPCStoryArc(npcId);
     if (arc.length > 0) {
+      npc.questArcId = npc.questArcId || npc.id;
+      npc.questStep = Math.max(0, Math.min(arc.length, npc.questStep));
       if (npc.questStep >= arc.length) {
         npc.questCompleted = true;
         return false;
@@ -4533,6 +4535,11 @@ export class GameEngine {
   private buildNpcChronicleUpdates(): Record<string, NPCChronicleEntry> {
     const entries: Record<string, NPCChronicleEntry> = { ...(this.legacy.npcChronicle || {}) };
     for (const npc of this.npcs) {
+      const arcLength = getNPCStoryArc(npc.id).length;
+      const maxStep = arcLength > 0 ? arcLength : Math.max(0, npc.questStep);
+      const questStep = Math.max(0, Math.min(maxStep, npc.questStep));
+      const questCompleted =
+        npc.questCompleted || (arcLength > 0 && questStep >= arcLength);
       const fate =
         npc.status === 'dead'
           ? 'Died during'
@@ -4545,7 +4552,9 @@ export class GameEngine {
         status: npc.status,
         trust: npc.trust,
         respect: npc.respect,
-        questCompleted: npc.questCompleted,
+        questCompleted,
+        questStep: questCompleted && arcLength > 0 ? arcLength : questStep,
+        questArcId: npc.questArcId || (questCompleted || questStep > 0 ? npc.id : null),
         secretDiscovered: npc.secretDiscovered,
         testimonyCollected: npc.testimonyCollected,
         lastFate: `${fate} the ${this.player.professionId} life of ${this.player.appearance.name} (Day ${this.world.day}).`,
@@ -4565,7 +4574,21 @@ export class GameEngine {
       npc.status = entry.status;
       npc.trust = Math.min(100, Math.max(0, entry.trust));
       npc.respect = Math.min(100, Math.max(0, entry.respect));
-      npc.questCompleted = entry.questCompleted;
+      const arcLength = getNPCStoryArc(npc.id).length;
+      const rawStep =
+        typeof entry.questStep === 'number'
+          ? entry.questStep
+          : entry.questCompleted && arcLength > 0
+            ? arcLength
+            : 0;
+      const maxStep = arcLength > 0 ? arcLength : Math.max(0, rawStep);
+      const questStep = Math.max(0, Math.min(maxStep, rawStep));
+      const questCompleted =
+        entry.questCompleted || (arcLength > 0 && questStep >= arcLength);
+      npc.questCompleted = questCompleted;
+      npc.questStep = questCompleted && arcLength > 0 ? arcLength : questStep;
+      npc.questArcId =
+        entry.questArcId || (questCompleted || npc.questStep > 0 ? npc.id : null);
       npc.secretDiscovered = entry.secretDiscovered;
       npc.testimonyCollected = entry.testimonyCollected;
       if (entry.status === 'dead') {

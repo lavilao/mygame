@@ -1,3 +1,4 @@
+import { getNPCStoryArc } from '../data/npcStoryArcs';
 import {
   BestiaryRecord,
   LegacyData,
@@ -7,6 +8,52 @@ import {
 } from '../types';
 
 const LEGACY_KEY = 'walls_of_hope_legacy_v1';
+
+function clampNpcSocial(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+/**
+ * Normalize stored NPC chronicle entries, including saves written before
+ * multi-step quests existed. Missing quest state is inferred safely:
+ * completed quests imply the full arc length; untouched quests start at 0.
+ */
+function normalizeNpcChronicle(
+  entries: Record<string, NPCChronicleEntry> | undefined
+): Record<string, NPCChronicleEntry> {
+  const normalized: Record<string, NPCChronicleEntry> = {};
+  if (!entries || typeof entries !== 'object') return normalized;
+
+  for (const [id, raw] of Object.entries(entries)) {
+    if (!raw || typeof raw !== 'object') continue;
+    const arcLength = getNPCStoryArc(id).length;
+    const rawStep =
+      typeof raw.questStep === 'number' && Number.isFinite(raw.questStep)
+        ? Math.trunc(raw.questStep)
+        : raw.questCompleted
+          ? arcLength
+          : 0;
+    const questStep = Math.max(0, Math.min(arcLength, rawStep));
+    const questCompleted = Boolean(raw.questCompleted) || (arcLength > 0 && questStep >= arcLength);
+
+    normalized[id] = {
+      status: raw.status || 'alive',
+      trust: clampNpcSocial(raw.trust, 0),
+      respect: clampNpcSocial(raw.respect, 0),
+      questCompleted,
+      questStep: questCompleted && arcLength > 0 ? arcLength : questStep,
+      questArcId:
+        raw.questArcId || (questCompleted || questStep > 0 ? id : null),
+      secretDiscovered: Boolean(raw.secretDiscovered),
+      testimonyCollected: Boolean(raw.testimonyCollected),
+      lastFate: raw.lastFate || '',
+      lastSeenDay: typeof raw.lastSeenDay === 'number' ? raw.lastSeenDay : 0,
+      professionId: raw.professionId,
+    };
+  }
+  return normalized;
+}
 
 export function getDefaultLegacy(): LegacyData {
   return {
@@ -61,7 +108,7 @@ export function loadLegacy(): LegacyData {
       completedJobClimaxes: parsed.completedJobClimaxes || [],
       highestProfessionLevels: parsed.highestProfessionLevels || {},
       bestiary: parsed.bestiary || {},
-      npcChronicle: parsed.npcChronicle || {},
+      npcChronicle: normalizeNpcChronicle(parsed.npcChronicle),
       discoveredSpells: parsed.discoveredSpells || [],
       cookTraditions: parsed.cookTraditions || [],
       merchantCapital: parsed.merchantCapital || 0,
