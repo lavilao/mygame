@@ -111,6 +111,17 @@ test('Fisher Harbor contract requires discovery as well as the requested catch',
 });
 
 
+test('All portal metadata points to portal tiles and walkable landing points', () => {
+  for (const [zone, map] of Object.entries(WORLD_MAPS)) {
+    for (const portal of map.portals) {
+      assert.equal(map.tiles[portal.y]?.[portal.x], 'portal',
+        `${zone} portal to ${portal.targetZone} must match its portal tile`);
+      assert.ok(isWalkable(portal.targetZone, portal.targetX, portal.targetY),
+        `${zone} portal to ${portal.targetZone} must land on a walkable tile`);
+    }
+  }
+});
+
 test('Walls of Hope regions follow one connected valley route graph', () => {
   const routes: Array<[keyof typeof WORLD_MAPS, keyof typeof WORLD_MAPS]> = [
     ['plaza', 'farm'],

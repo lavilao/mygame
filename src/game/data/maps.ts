@@ -64,7 +64,7 @@ function buildPlaza(): ZoneMap {
 
   // Gate openings on borders
   paintRect(tiles, 16, 0, 4, 1, 'portal'); // North -> Farmstead
-  tiles[12][0] = 'portal'; // West -> Smithy
+  paintRect(tiles, 0, 12, 1, 3, 'portal'); // West -> Smithy
   paintRect(tiles, w - 1, 12, 1, 3, 'portal'); // East -> Old Forest
 
   return {
@@ -87,8 +87,6 @@ function buildPlaza(): ZoneMap {
       { x: w - 1, y: 14, targetZone: 'forest', targetX: 2, targetY: 12, label: 'To Old Forest' },
       { x: 7, y: 7, targetZone: 'tavern', targetX: 15, targetY: 19, label: 'Enter Cracked Cup Tavern' },
       { x: 28, y: 7, targetZone: 'market', targetX: 15, targetY: 20, label: 'Enter Morning Market' },
-      { x: 1, y: 1, targetZone: 'mine', targetX: 16, targetY: 20, label: 'To Abyssal Mine' },
-      { x: w - 2, y: 1, targetZone: 'tower', targetX: 15, targetY: 21, label: 'To Wizard Tower & Peaks' },
       { x: 18, y: 24, targetZone: 'harbor', targetX: 16, targetY: 2, label: 'To Southern Harbor' },
       { x: 7, y: 21, targetZone: 'palace', targetX: 16, targetY: 2, label: 'Enter Palace & Town Hall' },
       { x: 28, y: 21, targetZone: 'barracks', targetX: 15, targetY: 2, label: 'Enter Garrison Barracks' },
@@ -165,7 +163,7 @@ function buildFarm(): ZoneMap {
   // The farm is the northern valley crossroads: a north-south road to Plaza
   // intersects the west-east ridge road linking Mine and Wizard Peaks.
   paintRect(tiles, 13, 12, 5, 11, 'path');
-  paintRect(tiles, 0, 12, w, 3, 'path');
+  paintRect(tiles, 1, 12, w - 2, 3, 'path');
   paintRect(tiles, 13, h - 1, 5, 1, 'portal');
   tiles[12][0] = 'portal'; // West road to the Mine
   tiles[12][w - 1] = 'portal'; // East road to the Peaks
@@ -399,6 +397,7 @@ function buildTower(): ZoneMap {
   // Cultivator Meditation Peak (NW)
   paintRect(tiles, 5, 5, 6, 5, 'cobble');
 
+  tiles[12][w - 2] = 'path'; // Open the last mountain tile onto the east gate
   tiles[12][w - 1] = 'portal'; // East descent toward the farm crossroads
 
   return {
@@ -525,7 +524,7 @@ function buildBattlefield(): ZoneMap {
   paintRect(tiles, w - 1, 0, 1, h, 'wall_wood'); paintRect(tiles, 0, 0, 1, h, 'wall_wood');
   paintRect(tiles, 1, 12, 12, 3, 'path'); paintRect(tiles, 12, 9, 5, 9, 'abyss_rock');
   paintRect(tiles, 17, 12, 11, 3, 'path'); paintRect(tiles, 28, 5, 3, 18, 'abyss_rock');
-  paintRect(tiles, 31, 12, 8, 3, 'path'); paintRect(tiles, 0, 12, 1, 3, 'portal');
+  paintRect(tiles, 31, 12, 8, 3, 'path'); tiles[12][0] = 'portal';
   return { id: 'battlefield', name: 'Frontier Battlefield', width: w, height: h, isIndoor: false, tiles,
     portals: [{ x: 0, y: 12, targetZone: 'forest', targetX: 32, targetY: 12, label: 'Fall Back to Old Forest' }],
     stations: [
