@@ -80,11 +80,20 @@ export const JOB_CLIMAXES: Record<ProfessionId, JobClimaxDef> = {
     warImpact: 'Dampens Phase 4 eclipse rifts (-18 Demon Threat) and boosts all run spell clarity.',
     legacyFlagUpdates: { villageMorale: 85 },
     worldReward: { army: 10, morale: 12, threatDelta: -18, gold: 100 },
-    evaluate: ({ player }) => [
-      { label: 'Arcana Skill Lv. 4+', met: player.skills.arcana.level >= 4 },
-      { label: 'Discover 3+ Grimoire Spells', met: player.discoveredSpells.length >= 3 },
-      { label: 'Attune 3+ Mana Shards', met: hasItem(player, 'mana_crystal', 3) },
-    ],
+    evaluate: ({ player }) => {
+      const documented = Object.values(player.runeKnowledge?.pairs || {}).filter(
+        (p) => Boolean(p.spellId)
+      ).length;
+      const mastered = Object.values(player.runeKnowledge?.pairs || {}).filter(
+        (p) => p.state === 'mastered' && Boolean(p.spellId)
+      ).length;
+      return [
+        { label: 'Arcana Skill Lv. 4+', met: player.skills.arcana.level >= 4 },
+        { label: 'Document 6+ rune resonances', met: documented >= 6 },
+        { label: 'Master 2+ rune resonances', met: mastered >= 2 },
+        { label: 'Attune 3+ Mana Shards', met: hasItem(player, 'mana_crystal', 3) },
+      ];
+    },
   },
   cultivator: {
     professionId: 'cultivator',

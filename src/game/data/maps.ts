@@ -691,6 +691,7 @@ export function createInitialAmbientObjects(): AmbientObject[] {
     y: number;
     label: string;
     lit?: boolean;
+    hidden?: boolean;
   }> = [
     // Plaza Mayor
     { zone: 'plaza', kind: 'street_lamp', x: 12, y: 9, label: 'Plaza Lantern', lit: true },
@@ -735,12 +736,14 @@ export function createInitialAmbientObjects(): AmbientObject[] {
     { zone: 'forest', kind: 'swaying_tree', x: 27, y: 15, label: 'Frontier Oak' },
     { zone: 'forest', kind: 'prayer_banner', x: 26, y: 10, label: 'Frontier Ward Pennant' },
     { zone: 'forest', kind: 'wind_chime', x: 17, y: 17, label: 'Riverside Reed Chimes' },
+    { zone: 'forest', kind: 'ley_fissure', x: 12, y: 10, label: 'Fractured Ley Fissure', hidden: true },
 
     // Abyssal Mine
     { zone: 'mine', kind: 'forge_brazier', x: 14, y: 19, label: 'Shaft Torch Brazier', lit: true },
     { zone: 'mine', kind: 'forge_brazier', x: 12, y: 11, label: 'Deep Seam Lamp', lit: true },
     { zone: 'mine', kind: 'forge_brazier', x: 20, y: 11, label: 'East Drift Brazier', lit: true },
     { zone: 'mine', kind: 'mana_obelisk', x: 16, y: 7, label: 'Resonant Crystal Pillar' },
+    { zone: 'mine', kind: 'rune_ward', x: 22, y: 7, label: 'Sealed Rune Ward' },
 
     // Southern Harbor: working lights and tide signals along the open coast.
     { zone: 'harbor', kind: 'street_lamp', x: 8, y: 9, label: 'Harbor Lantern', lit: true },
@@ -776,6 +779,7 @@ export function createInitialAmbientObjects(): AmbientObject[] {
     resonanceTimer: 0,
     resonanceTone: '#fbbf24',
     cooldownHours: 0,
+    hidden: s.hidden,
   }));
 }
 

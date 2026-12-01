@@ -4,9 +4,18 @@ import { getNPCDef } from '../data/npcs';
 import { evaluateNPCStoryStep } from '../data/npcStoryArcs';
 import { PROFESSIONS } from '../data/professions';
 import { getMaxSquadSize, SQUAD_ROLE_DEFS } from '../data/soldierSquad';
+import { getRunePairKey } from '../data/runes';
 import { GameEngine } from '../engine/GameEngine';
 import { loadLegacy, resetLegacy } from '../systems/legacy';
-import { InvasionPhase, NPCRuntimeState, ProfessionId, SquadRole, WorldRuntimeState, ZoneId } from '../types';
+import {
+  InvasionPhase,
+  NPCRuntimeState,
+  ProfessionId,
+  RuneId,
+  SquadRole,
+  WorldRuntimeState,
+  ZoneId,
+} from '../types';
 
 export interface DailyWorldMetric {
   day: number;
@@ -88,6 +97,11 @@ const ZONE_SAFE_ARRIVAL: Record<ZoneId, { x: number; y: number }> = {
   forest: { x: 2, y: 12 },
   mine: { x: 16, y: 20 },
   tower: { x: 15, y: 21 },
+  harbor: { x: 16, y: 2 },
+  palace: { x: 16, y: 2 },
+  barracks: { x: 15, y: 2 },
+  battlefield: { x: 2, y: 13 },
+  deep_mine: { x: 17, y: 23 },
 };
 
 function installMemoryStorageIfMissing() {
@@ -306,7 +320,7 @@ class SimBotAgent {
       const matches = WORLD_MAPS[from].portals.filter((p) => p.targetZone === to);
       if (matches.length === 0) return false;
       const portal = matches[Math.floor(matches.length / 2)];
-      this.walkToPoint(portal.x, portal.y, 10, 0.35);
+      this.walkToPoint(portal.x, portal.y, 16, 0.35);
       if (
         this.engine.player.zone === from &&
         Math.hypot(portal.x - this.engine.player.x, portal.y - this.engine.player.y) < 1.5
@@ -324,11 +338,37 @@ class SimBotAgent {
       return this.engine.player.zone === to;
     };
 
-    if (this.engine.player.zone !== 'plaza' && targetZone !== 'plaza') {
-      if (!hop(this.engine.player.zone, 'plaza')) return false;
-    }
-    if (this.engine.player.zone !== targetZone) {
-      if (!hop(this.engine.player.zone, targetZone)) return false;
+    // Follow the real portal graph (supports nested routes such as
+    // Plaza → Forest → Battlefield and Mine → Lower Depths).
+    const route = (from: ZoneId, to: ZoneId): ZoneId[] => {
+      const queue: ZoneId[] = [from];
+      const prev = new Map<ZoneId, ZoneId>();
+      const seen = new Set<ZoneId>([from]);
+      while (queue.length > 0) {
+        const zone = queue.shift()!;
+        if (zone === to) {
+          const path: ZoneId[] = [zone];
+          let cur = zone;
+          while (cur !== from) {
+            cur = prev.get(cur)!;
+            path.unshift(cur);
+          }
+          return path;
+        }
+        for (const portal of WORLD_MAPS[zone].portals) {
+          if (seen.has(portal.targetZone)) continue;
+          seen.add(portal.targetZone);
+          prev.set(portal.targetZone, zone);
+          queue.push(portal.targetZone);
+        }
+      }
+      return [];
+    };
+
+    const path = route(this.engine.player.zone, targetZone);
+    if (path.length < 2) return false;
+    for (let i = 1; i < path.length; i++) {
+      if (!hop(path[i - 1], path[i])) return false;
     }
     return this.engine.player.zone === targetZone;
   }
@@ -502,6 +542,7 @@ function performRealisticCommunityActions(bot: SimBotAgent, profId: ProfessionId
   const oppCandidates = e.npcs
     .filter((npc) => {
       if (npc.status === 'dead') return false;
+      if (!e.world.discoveredZones.includes(npc.zone)) return false;
       const opp = e.getNPCOpportunity(npc.id);
       return Boolean(opp.opportunity && opp.isMatch && !opp.claimed);
     })
@@ -546,7 +587,7 @@ function performRealisticCommunityActions(bot: SimBotAgent, profId: ProfessionId
 
   // Advance at most 1 ready NPC story step per day by physically walking to that NPC (< 1.85 tiles)
   const readyQuestNpcs = e.npcs
-    .filter((npc) => canProgressNpcQuest(e, npc))
+    .filter((npc) => e.world.discoveredZones.includes(npc.zone) && canProgressNpcQuest(e, npc))
     .sort((a, b) => {
       const rank = (n: NPCRuntimeState) => (n.zone === e.player.zone ? 0 : n.zone === 'plaza' ? 1 : 2);
       return rank(a) - rank(b);
@@ -557,7 +598,12 @@ function performRealisticCommunityActions(bot: SimBotAgent, profId: ProfessionId
     }
   }
 
-  // Crisis triage at the Garrison Supply Banner (plaza_army): only walk & donate when reserves dip
+}
+
+function tryCrisisSupply(bot: SimBotAgent, profId: ProfessionId) {
+  const e = bot.engine;
+  if (e.world.runEnded) return;
+  // Crisis triage at the Garrison Supply Banner: only walk & donate when reserves dip.
   const goldReserve = profId === 'merchant' && !e.world.climaxCompletedThisRun ? 350 : 45;
   const needFoodSupply =
     (e.world.foodReserves < 55 && e.player.gold >= goldReserve + 35) ||
@@ -569,7 +615,10 @@ function performRealisticCommunityActions(bot: SimBotAgent, profId: ProfessionId
     (e.world.villageMorale < 55 && e.player.gold >= goldReserve + 35) ||
     (profId === 'noble' && e.world.villageMorale < 75 && e.player.gold >= 50);
 
-  if ((needFoodSupply || needArmySupply || needMoraleSupply) && bot.walkToStation('plaza', 'plaza_army')) {
+  if (
+    (needFoodSupply || needArmySupply || needMoraleSupply) &&
+    bot.walkToStation('barracks', 'barracks_supply', 30)
+  ) {
     if (e.world.foodReserves < 55 && e.player.gold >= goldReserve + 35) {
       e.contributeArmySupply('gold_food');
     }
@@ -591,6 +640,8 @@ function performRealisticCommunityActions(bot: SimBotAgent, profId: ProfessionId
   }
 }
 
+
+
 function simulateSingleDayForProfession(
   bot: SimBotAgent,
   profId: ProfessionId,
@@ -602,15 +653,31 @@ function simulateSingleDayForProfession(
   const e = bot.engine;
   const day = e.world.day;
 
+  tryCrisisSupply(bot, profId);
+
   if (policy === 'pact_route' && profId === 'noble' && e.player.gold >= 500 && day >= 90) {
-    if (bot.walkToStation('plaza', 'plaza_noble')) {
+    if (bot.walkToStation('palace', 'palace_decrees')) {
       e.payDemonTribute();
       return;
     }
   }
 
-  // Discover all 8 districts organically through real portal travel in the first 16 days
-  const zoneOrder: ZoneId[] = ['plaza', 'farm', 'market', 'tavern', 'smithy', 'forest', 'mine', 'tower'];
+  // Discover all districts organically through real portal travel in the first 16 days
+  const zoneOrder: ZoneId[] = [
+    'plaza',
+    'farm',
+    'market',
+    'tavern',
+    'smithy',
+    'forest',
+    'mine',
+    'tower',
+    'palace',
+    'barracks',
+    'harbor',
+    'deep_mine',
+    'battlefield',
+  ];
   if (day <= 16 && day % 2 === 0) {
     const nextZ = zoneOrder[Math.min(zoneOrder.length - 1, Math.floor(day / 2))];
     if (!e.world.discoveredZones.includes(nextZ)) {
@@ -635,13 +702,13 @@ function simulateSingleDayForProfession(
         }
         bot.recoverAtTavernOrWell();
         bot.ensureRestored(35);
-        if (bot.travelToZone('forest')) {
-          bot.walkToPoint(32.2, 12, 16, 0.75);
-          bot.faceTowards(33, 12);
+        if (bot.travelToZone('battlefield')) {
+          bot.walkToStation('battlefield', 'battlefield_gate', 20);
+          bot.faceTowards(35, 13);
           e.performPrimaryAction();
-          const boss = e.enemies.find((x) => x.zone === 'forest' && x.kind === 'demon_king' && x.hp > 0);
-          if (!boss && bot.isNearStation('forest', 'forest_gate')) e.confrontDemonGate();
-          const malakor = e.enemies.find((x) => x.zone === 'forest' && x.kind === 'demon_king' && x.hp > 0);
+          const boss = e.enemies.find((x) => x.zone === 'battlefield' && x.kind === 'demon_king' && x.hp > 0);
+          if (!boss) e.confrontDemonGate();
+          const malakor = e.enemies.find((x) => x.zone === 'battlefield' && x.kind === 'demon_king' && x.hp > 0);
           if (malakor) {
             bot.walkToPoint(malakor.x, malakor.y, 6, 1.15);
             for (let swing = 0; swing < 50 && malakor.hp > 0 && !e.world.runEnded; swing++) {
@@ -775,15 +842,46 @@ function simulateSingleDayForProfession(
 
     case 'mage': {
       bot.harvestRealNodes('tower', ['crystal_mana'], 2);
-      if (e.getItemCount('mana_crystal') >= 2 && e.player.focus >= 12 && e.player.discoveredSpells.length < 4) {
-        const pairs: Array<[string, string]> = [
-          ['Air', 'Fire'],
-          ['Earth', 'Life'],
-          ['Death', 'Time'],
-          ['Fire', 'Water'],
+      if (
+        e.getItemCount('mana_crystal') >= 1 &&
+        e.player.focus >= 12 &&
+        e.player.stamina >= 4 &&
+        e.player.fatigue < 92
+      ) {
+        // Cycle through the base resonance pairs so knowledge is documented and
+        // eventually mastered, which is what the rune-era Mage climax requires.
+        const pairs: Array<[RuneId, RuneId]> = [
+          ['fire', 'water'],
+          ['earth', 'air'],
+          ['life', 'death'],
+          ['fire', 'earth'],
+          ['water', 'air'],
+          ['life', 'time'],
+          ['death', 'time'],
+          ['fire', 'air'],
+          ['water', 'earth'],
+          ['fire', 'life'],
+          ['water', 'life'],
+          ['earth', 'life'],
+          ['air', 'death'],
+          ['fire', 'death'],
+          ['water', 'death'],
+          ['earth', 'death'],
+          ['air', 'life'],
+          ['fire', 'time'],
+          ['water', 'time'],
+          ['earth', 'time'],
+          ['air', 'time'],
         ];
+        const knowledge = e.player.runeKnowledge;
+        const masteryOf = (pr: [RuneId, RuneId]) =>
+          knowledge.pairs[getRunePairKey(pr[0], pr[1])]?.mastery ?? 0;
+        const unknownPair = pairs.find((pr) => masteryOf(pr) === 0 && !knowledge.pairs[getRunePairKey(pr[0], pr[1])]);
+        const pair =
+          unknownPair ||
+          [...pairs].sort((a, b) => masteryOf(a) - masteryOf(b))[0];
         if (bot.walkToStation('tower', 'tower_rune')) {
-          e.synthesizeRuneSpell(pairs[e.player.discoveredSpells.length] || pairs[0]);
+          e.experimentRunes(pair, 'careful');
         }
       } else if (e.getItemCount('mana_crystal') >= 5 && bot.walkToStation('market', 'market_ledger')) {
         e.sellMarketItem('mana_crystal', true);
@@ -1012,7 +1110,7 @@ function simulateSingleDayForProfession(
         if (e.world.foodReserves < 50 && e.player.gold >= 50) kind = 'relief';
         else if (e.world.armySupplies < 68 && e.world.foodReserves >= 40) kind = 'conscript';
         else if (e.world.villageMorale < 75 && e.player.gold >= 50) kind = 'relief';
-        if (bot.walkToStation('plaza', 'plaza_noble')) {
+        if (bot.walkToStation('palace', 'palace_decrees')) {
           e.issueNobleDecree(kind, false);
         }
       }

@@ -92,11 +92,11 @@ export const PROFESSIONS: ProfessionDef[] = [
     cheatSkillName: 'Arcane Clarity',
     cheatSkillDesc: 'Restore 30 Sanity/Mana and fire an arcane nova at nearby hostiles.',
     intention: 'Knowledge as a burden. Knowing too much isolates you from the village.',
-    summary: 'Harvest mana crystals, synthesize elemental runes at the Tower Grimoire, and unlock forbidden war spells.',
+    summary: 'Harvest mana crystals, experiment with unknown rune pairs, and turn dangerous discoveries into a working grimoire.',
     actGoals: [
-      'Act I (Days 1-90): Study with Archmage Orin and synthesize Fire, Water, and Storm runes.',
-      'Act II (Days 91-270): Balance Mana and Sanity while testing spells on demonic scouts.',
-      'Act III (Days 271-365): Unlock the Time + Death seal at the Rune Altar.'
+      'Act I (Days 1-90): Study with Archmage Orin and document your first unknown rune resonances.',
+      'Act II (Days 91-270): Balance Mana and Sanity while stabilizing imperfect spells for combat.',
+      'Act III (Days 271-365): Master Life + Death or seal the ley rift before the eclipse.'
     ],
     legacyEffectDesc: 'Discovered enchantments grant permanent spell buffs to future Heroes.',
     baseStats: { maxHp: 65, maxStamina: 85, maxFocus: 100, focusLabel: 'Sanity', str: 6, int: 18, mastery: 20 },

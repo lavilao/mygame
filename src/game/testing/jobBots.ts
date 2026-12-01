@@ -181,7 +181,7 @@ class HeadlessBotDriver {
       const matches = WORLD_MAPS[from].portals.filter((p) => p.targetZone === to);
       if (matches.length === 0) return false;
       const portal = matches[Math.floor(matches.length / 2)];
-      this.walkToPoint(portal.x, portal.y, 11, 0.35);
+      this.walkToPoint(portal.x, portal.y, 16, 0.35);
       // Step directly onto portal tile if slightly short
       if (this.engine.player.zone === from && Math.hypot(portal.x - this.engine.player.x, portal.y - this.engine.player.y) < 1.3) {
         const dx = portal.x - this.engine.player.x;
@@ -195,11 +195,37 @@ class HeadlessBotDriver {
       return this.engine.player.zone === to;
     };
 
-    if (this.engine.player.zone !== 'plaza' && targetZone !== 'plaza') {
-      if (!hop(this.engine.player.zone, 'plaza')) return false;
-    }
-    if (this.engine.player.zone !== targetZone) {
-      if (!hop(this.engine.player.zone, targetZone)) return false;
+    // Follow the real portal graph so nested districts (Plaza → Forest →
+    // Battlefield, Mine → Lower Depths) are reachable.
+    const route = (from: ZoneId, to: ZoneId): ZoneId[] => {
+      const queue: ZoneId[] = [from];
+      const prev = new Map<ZoneId, ZoneId>();
+      const seen = new Set<ZoneId>([from]);
+      while (queue.length > 0) {
+        const zone = queue.shift()!;
+        if (zone === to) {
+          const path: ZoneId[] = [zone];
+          let cur = zone;
+          while (cur !== from) {
+            cur = prev.get(cur)!;
+            path.unshift(cur);
+          }
+          return path;
+        }
+        for (const portal of WORLD_MAPS[zone].portals) {
+          if (seen.has(portal.targetZone)) continue;
+          seen.add(portal.targetZone);
+          prev.set(portal.targetZone, zone);
+          queue.push(portal.targetZone);
+        }
+      }
+      return [];
+    };
+
+    const path = route(this.engine.player.zone, targetZone);
+    if (path.length < 2) return false;
+    for (let i = 1; i < path.length; i++) {
+      if (!hop(path[i - 1], path[i])) return false;
     }
     this.visitedZones.add(this.engine.player.zone);
     return this.engine.player.zone === targetZone;
@@ -328,8 +354,8 @@ function runWorldAndScheduleAssertions(): BotAssertionResult[] {
     }
   }
   results.push({
-    name: 'Maps & Portals Integrity (8 Zones)',
-    passed: zoneIds.length === 8 && brokenPortals === 0,
+    name: `Maps & Portals Integrity (${zoneIds.length} Zones)`,
+    passed: zoneIds.length >= 8 && brokenPortals === 0,
     details: `${zoneIds.length} zones verified, ${brokenPortals} invalid portal targets`,
   });
 
@@ -453,7 +479,7 @@ function runWorldAndScheduleAssertions(): BotAssertionResult[] {
       legacy: engine.legacy,
       sickNpcCount: 0,
     });
-    if (def && evalRes.requirements.length === 3) climaxEvalOk++;
+    if (def && evalRes.requirements.length >= 3) climaxEvalOk++;
   }
   // Satisfy Hero Climax conditions and verify persistent United 16 Voices anchoring
   engine.player.skills.combat.level = 5;
@@ -506,8 +532,8 @@ function runSingleJobBot(profId: ProfessionId): JobBotReport {
       driver.travelToZone('plaza');
       driver.walkToPoint(15, 10, 6, 1.5);
       // The Frontier Gate must stay sealed before the final act (Day 271+).
-      driver.travelToZone('forest');
-      driver.walkToPoint(32.2, 12, 14, 0.55);
+      driver.travelToZone('battlefield');
+      driver.walkToPoint(34.2, 13, 16, 0.55);
       e.performPrimaryAction();
       if (e.enemies.some((x) => x.kind === 'demon_king')) {
         failures.push('Malakor spawned before the Crimson Eclipse (early Demon Gate access)');

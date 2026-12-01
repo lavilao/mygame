@@ -42,6 +42,28 @@ import {
 } from '../data/bestiary';
 import { getTownEventForDay } from '../data/calendarEvents';
 import { TASK_BOARD_QUESTS } from '../data/taskBoard';
+import {
+  getRuneDef,
+  getRuneFamily,
+  getPairFamilyLabel,
+  getRunePairKey,
+  getRuneResonance,
+  getRuneResonanceById,
+  RUNES,
+} from '../data/runes';
+import {
+  applyExperimentToKnowledge,
+  estimateExperimentStability,
+  getExperimentCost,
+  getKnownSpellIds,
+  getPairKnowledge,
+  getSpellQuality,
+  resolveRuneExperiment,
+  seedRuneKnowledgeFromLegacy,
+  spendRuneInsight as spendInsightOnRunes,
+  normalizeRuneKnowledge,
+  type RuneInsightSpend,
+} from '../systems/runeExperimentation';
 import { computeAggregateLegacyBonuses } from '../data/legacyPerks';
 import {
   EvaluatedJobClimax,
@@ -65,6 +87,7 @@ import {
   DestructibleNode,
   EnemyEntity,
   EnemyKind,
+  ExperimentMode,
   FloatingText,
   HUDSnapshot,
   InvasionPhase,
@@ -77,6 +100,10 @@ import {
   PlayerRuntimeState,
   ProfessionId,
   ProjectileEntity,
+  RuneExperimentResult,
+  RuneId,
+  RuneKnowledge,
+  RuneResonance,
   SkillKey,
   SkillProgress,
   SquadFormation,
@@ -379,6 +406,14 @@ export class GameEngine {
           : professionId === 'hero'
             ? [...legacySpells]
             : [],
+      runeKnowledge:
+        professionId === 'mage' || professionId === 'hero'
+          ? seedRuneKnowledgeFromLegacy(this.legacy.runeKnowledge)
+          : normalizeRuneKnowledge(undefined),
+      spellLoadout: [],
+      spellCooldowns: {},
+      spellShield: 0,
+      revealTimer: 0,
       activeBuff: starterBuff,
       cheatCooldownHours: 0,
       cheatCooldownSec: 0,
@@ -592,6 +627,15 @@ export class GameEngine {
       }
       if (typeof this.player.fatigue !== 'number') this.player.fatigue = 0;
       if (typeof this.player.maxFatigue !== 'number') this.player.maxFatigue = 100;
+      this.player.runeKnowledge = this.player.runeKnowledge
+        ? normalizeRuneKnowledge(this.player.runeKnowledge)
+        : seedRuneKnowledgeFromLegacy(this.legacy.runeKnowledge);
+      if (!Array.isArray(this.player.spellLoadout)) this.player.spellLoadout = [];
+      if (!this.player.spellCooldowns || typeof this.player.spellCooldowns !== 'object') {
+        this.player.spellCooldowns = {};
+      }
+      if (typeof this.player.spellShield !== 'number') this.player.spellShield = 0;
+      if (typeof this.player.revealTimer !== 'number') this.player.revealTimer = 0;
       this.npcPathCache.clear();
       const defaultsNpcs = createInitialNPCRuntimeStates();
       const savedById = new Map<string, NPCRuntimeState>(
@@ -725,6 +769,8 @@ export class GameEngine {
         this.callbacks.onOpenPanel('SOLDIER_SQUAD');
       } else if (k === '1' || k === '2' || k === '3' || k === '4') {
         this.useConsumableHotkey(parseInt(k, 10) - 1);
+      } else if (k === '5' || k === '6' || k === '7') {
+        this.castSpellSlot(parseInt(k, 10) - 5);
       }
     }
   }
@@ -767,6 +813,14 @@ export class GameEngine {
     if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     if ((this.player.cheatCooldownSec ?? 0) > 0) {
       this.player.cheatCooldownSec = Math.max(0, (this.player.cheatCooldownSec ?? 0) - dt);
+    }
+    for (const [spellId, remaining] of Object.entries(this.player.spellCooldowns || {})) {
+      if (remaining > 0) {
+        this.player.spellCooldowns[spellId] = Math.max(0, remaining - dt);
+      }
+    }
+    if (this.player.revealTimer > 0) {
+      this.player.revealTimer = Math.max(0, this.player.revealTimer - dt);
     }
 
     if (this.comboCount > 0) {
@@ -1393,6 +1447,9 @@ export class GameEngine {
     }
 
     for (const obj of this.ambientObjects) {
+      if (obj.hidden && this.player.revealTimer <= 0 && this.player.skills.arcana.level < 2) {
+        continue;
+      }
       if (obj.zone === this.player.zone && Math.hypot(obj.x - px, obj.y - py) < 1.65) {
         return `[Space/E] ${this.getAmbientActionLabel(obj)}`;
       }
@@ -1437,6 +1494,9 @@ export class GameEngine {
 
     // 4. Direct Ambient Interaction (no combat stamina needed)
     for (const obj of this.ambientObjects) {
+      if (obj.hidden && this.player.revealTimer <= 0 && this.player.skills.arcana.level < 2) {
+        continue;
+      }
       if (obj.zone === this.player.zone && Math.hypot(obj.x - px, obj.y - py) < 1.65) {
         this.reactAmbientObject(obj, 'direct');
         return;
@@ -1504,13 +1564,15 @@ export class GameEngine {
           profId === 'soldier' && (enemy.kind === 'demon_king' || enemy.isMiniBoss || enemy.shielded)
             ? squadMods.bossDmgMult
             : 1;
+        const vulnerableBoost = enemy.vulnerableTimer && enemy.vulnerableTimer > 0 ? 1.25 : 1;
         let rawDmg =
           (baseDmg + profBonus) *
           crit *
           comboBonuses.dmgMult *
           (weak ? 1.55 : 1) *
           bossBoost *
-          squadBossBoost;
+          squadBossBoost *
+          vulnerableBoost;
 
         if (enemy.shielded) {
           const shieldBreakPower = weak || crit > 1 ? 2 : 1;
@@ -1844,7 +1906,7 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private triggerStation(kind: string, _id: string) {
+  private triggerStation(kind: string, id: string) {
     soundEngine.playUiClick();
     switch (kind) {
       case 'anvil':
@@ -1957,7 +2019,9 @@ export class GameEngine {
         this.confrontDemonGate();
         break;
       case 'abyss_seal':
-        this.interactAbyssSeal();
+        // The upper-shaft warning seal only wards the rift; the Primordial Rift
+        // Seal in the Lower Depths is the one that ends the run.
+        this.interactAbyssSeal(id);
         break;
       case 'forest_shrine':
         this.interactForestShrine();
@@ -2920,8 +2984,9 @@ export class GameEngine {
     return true;
   }
 
-  public interactAbyssSeal() {
+  public interactAbyssSeal(stationId?: string) {
     if (
+      stationId !== 'mine_shrine' &&
       this.player.professionId === 'miner' &&
       this.world.phase >= 3 &&
       this.player.skills.mining.level >= 4
@@ -5050,6 +5115,29 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (e.zone !== this.player.zone || e.hp <= 0) continue;
       if (e.hitFlash > 0) e.hitFlash -= dt;
+      if (e.slowTimer && e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+      if (e.vulnerableTimer && e.vulnerableTimer > 0) {
+        e.vulnerableTimer = Math.max(0, e.vulnerableTimer - dt);
+      }
+      if (e.burnTimer && e.burnTimer > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        e.burnTickTimer = (e.burnTickTimer ?? 1) - dt;
+        if (e.burnTickTimer <= 0) {
+          e.burnTickTimer = 1;
+          const burnDmg = Math.max(2, 3 + this.player.skills.arcana.level);
+          e.hp -= burnDmg;
+          this.spawnFloatingText(
+            e.x * TILE_SIZE + 21,
+            e.y * TILE_SIZE - 6,
+            `BURN -${burnDmg}`,
+            '#fb923c'
+          );
+          if (e.hp <= 0) {
+            this.onEnemyDefeated(e);
+            continue;
+          }
+        }
+      }
 
       const dx = this.player.x - e.x;
       const dy = this.player.y - e.y;
@@ -5162,8 +5250,9 @@ export class GameEngine {
           e.attackAngle = baseAngle;
         } else {
           const rushBoost = e.abilityKind === 'dash' ? 1.15 : 1.0;
-          const nx = e.x + (dx / dist) * e.speed * rushBoost * dt;
-          const ny = e.y + (dy / dist) * e.speed * rushBoost * dt;
+          const slowFactor = e.slowTimer && e.slowTimer > 0 ? 0.55 : 1;
+          const nx = e.x + (dx / dist) * e.speed * rushBoost * slowFactor * dt;
+          const ny = e.y + (dy / dist) * e.speed * rushBoost * slowFactor * dt;
           if (this.isPositionWalkable(e.zone, nx, e.y)) e.x = nx;
           if (this.isPositionWalkable(e.zone, e.x, ny)) e.y = ny;
         }
@@ -5256,7 +5345,12 @@ export class GameEngine {
             this.recordEnemyEncounter(target);
             const weak = isWeaknessHit(target.bestiaryId || target.kind, this.player.professionId, this.player.equippedWeaponId);
             if (weak) anyWeak = true;
-            let raw = p.damage * comboMult * (weak ? 1.55 : 1) * mult;
+            let raw =
+              p.damage *
+              comboMult *
+              (weak ? 1.55 : 1) *
+              mult *
+              (target.vulnerableTimer && target.vulnerableTimer > 0 ? 1.25 : 1);
             if (target.shielded) {
               target.shieldHitsRemaining = Math.max(0, (target.shieldHitsRemaining ?? 3) - (weak ? 2 : 1));
               if (target.shieldHitsRemaining <= 0) {
@@ -5269,6 +5363,14 @@ export class GameEngine {
             const finalDmg = Math.max(2, Math.round(raw));
             target.hp -= finalDmg;
             target.hitFlash = 0.16;
+            if (p.status === 'burn') {
+              target.burnTimer = Math.max(target.burnTimer || 0, p.statusDuration || 3);
+              target.burnTickTimer = Math.min(target.burnTickTimer ?? 1, 0.5);
+            } else if (p.status === 'slow') {
+              target.slowTimer = Math.max(target.slowTimer || 0, p.statusDuration || 3);
+            } else if (p.status === 'vulnerable') {
+              target.vulnerableTimer = Math.max(target.vulnerableTimer || 0, p.statusDuration || 3);
+            }
             this.spawnFloatingText(target.x * TILE_SIZE + 21, target.y * TILE_SIZE, weak ? `WEAKNESS -${finalDmg}!` : `-${finalDmg}`, weak ? '#fde047' : p.color);
             if (target.hp <= 0) this.onEnemyDefeated(target);
           };
@@ -5333,6 +5435,12 @@ export class GameEngine {
       return prof === 'hero' || prof === 'soldier' || prof === 'noble'
         ? `Rally ${obj.label}`
         : `Touch ${obj.label}`;
+    }
+    if (obj.kind === 'ley_fissure') {
+      return obj.cooldownHours >= 999 ? `Inspect ${obj.label}` : `Study ${obj.label}`;
+    }
+    if (obj.kind === 'rune_ward') {
+      return obj.cooldownHours >= 999 ? `Inspect ${obj.label}` : `Probe ${obj.label}`;
     }
     return prof === 'mage' || prof === 'cultivator'
       ? `Attune ${obj.label}`
@@ -5521,13 +5629,45 @@ export class GameEngine {
       obj.resonanceTone = pColor;
       soundEngine.playSpell();
       if (profId === 'mage' || profId === 'cultivator') {
-        msg = profId === 'cultivator' ? 'Qi Surge (+Focus)' : 'Ley Resonance (+Focus)';
+        const knownResonances = getKnownSpellIds(this.player.runeKnowledge)
+          .map((id) => getRuneResonanceById(id))
+          .filter((r): r is RuneResonance => Boolean(r));
+        const attuned = knownResonances.some(
+          (r) => r.runes.includes('time') || r.runes.includes('air')
+        );
+        msg =
+          profId === 'cultivator'
+            ? 'Qi Surge (+Focus)'
+            : attuned
+              ? 'Attuned Ley Resonance (+Focus, +Insight)'
+              : 'Ley Resonance (+Focus)';
         if (obj.cooldownHours <= 0) {
           this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 10);
+          if (attuned) this.player.runeKnowledge.insight += 1;
           xpReward = 10;
         }
       } else {
         msg = 'Runes Hum';
+      }
+    } else if (obj.kind === 'ley_fissure') {
+      pColor = '#eab308';
+      if (obj.cooldownHours >= 999) {
+        msg = 'Sealed Ley Fissure';
+      } else if (profId === 'mage') {
+        msg = 'The fissure hums. Cast a Time or slowing spell nearby to seal it.';
+        this.pushToast(msg, 'info');
+      } else {
+        msg = 'A cold seam in the world';
+      }
+    } else if (obj.kind === 'rune_ward') {
+      pColor = '#a855f7';
+      if (obj.cooldownHours >= 999) {
+        msg = 'Broken Rune Ward';
+      } else if (profId === 'mage') {
+        msg = 'The ward resists. Cast a force or shielding spell nearby to break it.';
+        this.pushToast(msg, 'info');
+      } else {
+        msg = 'A sealed rune ward';
       }
     }
 
@@ -5541,33 +5681,490 @@ export class GameEngine {
     this.spawnFloatingText(cx, cy - 18, msg, pColor);
   }
 
+  public getRuneKnowledge(): RuneKnowledge {
+    return this.player.runeKnowledge;
+  }
+
+  public getRunePairPreview(a: RuneId, b: RuneId) {
+    const resonance = getRuneResonance(a, b);
+    const pair = getPairKnowledge(this.player.runeKnowledge, a, b);
+    return {
+      resonance,
+      pair,
+      family: getPairFamilyLabel(getRuneFamily(a, b)),
+      stability: estimateExperimentStability(
+        this.player.runeKnowledge,
+        a,
+        b,
+        this.player.skills.arcana.level,
+        this.player.focus / Math.max(1, this.player.maxFocus),
+        'standard'
+      ),
+    };
+  }
+
+  public experimentRunes(
+    runes: [RuneId, RuneId],
+    mode: ExperimentMode,
+    anchor?: RuneId
+  ): RuneExperimentResult | null {
+    if (this.player.professionId !== 'mage') {
+      this.pushToast('Only a Mage can conduct rune experiments.', 'warn');
+      return null;
+    }
+    const [a, b] = runes;
+    const knowledge = this.player.runeKnowledge;
+    if (!knowledge.unlockedRunes.includes(a) || !knowledge.unlockedRunes.includes(b)) {
+      this.pushToast('That rune is not part of your known grammar yet.', 'warn');
+      return null;
+    }
+    if (anchor && (!knowledge.thirdRuneUnlocked || !knowledge.unlockedRunes.includes(anchor))) {
+      this.pushToast('That anchor rune is not available.', 'warn');
+      return null;
+    }
+    const cost = getExperimentCost(mode);
+    if (anchor) cost.focus += 2;
+    if (this.getItemCount('mana_crystal') < cost.shards) {
+      this.pushToast('A rune experiment needs 1 Mana Shard.', 'warn');
+      return null;
+    }
+    if (this.player.focus < cost.focus) {
+      this.pushToast(`Need ${cost.focus} Focus to conduct that experiment.`, 'warn');
+      return null;
+    }
+    if (!this.consumeActionEffort(cost.stamina, cost.fatigue, 'experiment with runes')) {
+      return null;
+    }
+
+    this.removeItem('mana_crystal', cost.shards);
+    this.player.focus = Math.max(0, this.player.focus - cost.focus);
+
+    const result = resolveRuneExperiment({
+      runes,
+      knowledge,
+      arcanaLevel: this.player.skills.arcana.level,
+      focusRatio: this.player.focus / Math.max(1, this.player.maxFocus),
+      mode,
+      day: this.world.day,
+      rng: Math.random,
+      anchor,
+    });
+
+    this.player.runeKnowledge = applyExperimentToKnowledge(knowledge, result, runes, this.world.day);
+
+    if (result.consequences.hp) {
+      this.player.hp = Math.max(1, this.player.hp - result.consequences.hp);
+    }
+    if (result.consequences.focus) {
+      this.player.focus = Math.max(0, this.player.focus - result.consequences.focus);
+    }
+    if (result.consequences.fatigue) {
+      this.player.fatigue = Math.min(100, this.player.fatigue + result.consequences.fatigue);
+    }
+    if (result.consequences.demonThreat) {
+      this.world.demonThreat = Math.min(100, this.world.demonThreat + result.consequences.demonThreat);
+    }
+    if (result.consequences.armySupplies) {
+      this.world.armySupplies = Math.min(100, this.world.armySupplies + result.consequences.armySupplies);
+    }
+    if (result.consequences.morale) {
+      this.world.villageMorale = Math.min(100, this.world.villageMorale + result.consequences.morale);
+    }
+    if (result.consequences.spawnAnomaly) {
+      this.spawnEnemyNear(
+        'shadow_stalker',
+        this.player.zone,
+        this.player.x + 2,
+        this.player.y
+      );
+      this.pushToast('A rune anomaly tears free nearby!', 'danger');
+    }
+
+    if (result.outcome !== 'backfire' && !this.player.discoveredSpells.includes(result.spellName)) {
+      this.player.discoveredSpells.push(result.spellName);
+    }
+
+    this.grantSkillXp('arcana', result.arcanaXp);
+
+    if (result.outcome === 'backfire') {
+      soundEngine.playHit(true);
+    } else if (result.outcome === 'breakthrough') {
+      soundEngine.playLevelUp();
+    } else {
+      soundEngine.playSpell();
+    }
+
+    const px = this.player.x * TILE_SIZE + 21;
+    const py = this.player.y * TILE_SIZE + 21;
+    const color =
+      result.outcome === 'backfire'
+        ? '#fb7185'
+        : result.outcome === 'breakthrough'
+          ? '#fde047'
+          : result.resonance.runes[0] === 'fire'
+            ? '#fb923c'
+            : '#60a5fa';
+    this.spawnParticles(px, py, color, result.outcome === 'backfire' ? 18 : 12);
+    this.pushToast(result.message, result.outcome === 'backfire' ? 'danger' : 'good');
+    if (result.unlockedRune) {
+      this.pushToast(`New rune unlocked: ${getRuneDef(result.unlockedRune).name}!`, 'good');
+    }
+    this.saveActiveRun();
+    this.emitHud();
+    return result;
+  }
+
+  public equipSpell(slot: number, spellId: string | null): boolean {
+    if (this.player.professionId !== 'mage') return false;
+    const knowledge = this.player.runeKnowledge;
+    if (slot < 0 || slot >= knowledge.loadoutSlots) {
+      this.pushToast('That spell slot is still sealed. Spend insight to open it.', 'warn');
+      return false;
+    }
+    if (spellId && !getKnownSpellIds(knowledge).includes(spellId)) {
+      this.pushToast('You have not discovered that spell yet.', 'warn');
+      return false;
+    }
+    const loadout = [...this.player.spellLoadout];
+    while (loadout.length < 3) loadout.push('');
+    if (spellId) {
+      for (let i = 0; i < loadout.length; i++) {
+        if (loadout[i] === spellId) loadout[i] = '';
+      }
+    }
+    loadout[slot] = spellId || '';
+    this.player.spellLoadout = loadout.filter((_, i) => i < 3);
+    this.saveActiveRun();
+    this.emitHud();
+    return true;
+  }
+
+  public castSpellSlot(slot: number): boolean {
+    if (this.player.professionId !== 'mage') return false;
+    const spellId = this.player.spellLoadout[slot];
+    if (!spellId) return false;
+    const resonance = getRuneResonanceById(spellId);
+    if (!resonance) return false;
+    if ((this.player.spellCooldowns[spellId] || 0) > 0) {
+      this.pushToast(`${resonance.name} is recharging.`, 'warn');
+      return false;
+    }
+    const quality = getSpellQuality(this.player.runeKnowledge, spellId);
+    const focusCost = resonance.focusCost + (quality === 'imperfect' ? 4 : 0);
+    if (this.player.focus < focusCost) {
+      this.pushToast(`Need ${focusCost} Focus to cast ${resonance.name}.`, 'warn');
+      return false;
+    }
+
+    this.player.focus -= focusCost;
+    this.player.spellCooldowns[spellId] =
+      resonance.cooldownSec + (quality === 'imperfect' ? 2 : 0);
+    this.applySpellEffect(resonance, quality);
+    this.tryRuneSpellOnNearbyObject(resonance);
+    this.grantSkillXp('arcana', 8);
+    soundEngine.playSpell();
+    this.spawnParticles(
+      this.player.x * TILE_SIZE + 21,
+      this.player.y * TILE_SIZE + 21,
+      RUNES[resonance.runes[0]].color,
+      10
+    );
+    this.emitHud();
+    return true;
+  }
+
+  public spendRuneInsight(
+    kind: RuneInsightSpend,
+    pairKey?: string
+  ): { ok: boolean; message: string } {
+    const result = spendInsightOnRunes(
+      this.player.runeKnowledge,
+      kind,
+      this.player.skills.arcana.level,
+      pairKey
+    );
+    if (result.ok) {
+      this.player.runeKnowledge = result.knowledge;
+      this.saveActiveRun();
+      this.emitHud();
+    }
+    this.pushToast(result.message, result.ok ? 'good' : 'warn');
+    return { ok: result.ok, message: result.message };
+  }
+
+  private damageEnemyWithSpell(
+    enemy: EnemyEntity,
+    amount: number,
+    status?: 'burn' | 'slow' | 'vulnerable',
+    duration?: number
+  ) {
+    if (enemy.hp <= 0) return;
+    let damage = Math.max(2, Math.round(amount));
+    if (enemy.shielded) {
+      enemy.shieldHitsRemaining = Math.max(0, (enemy.shieldHitsRemaining ?? 3) - 1);
+      if (enemy.shieldHitsRemaining <= 0) {
+        enemy.shielded = false;
+        this.spawnFloatingText(enemy.x * TILE_SIZE + 21, enemy.y * TILE_SIZE - 16, 'BARRIER SHATTERED!', '#fde047');
+      } else {
+        damage = Math.max(1, Math.round(damage * 0.3));
+      }
+    }
+    enemy.hp -= damage;
+    enemy.hitFlash = 0.18;
+    if (status === 'burn') {
+      enemy.burnTimer = Math.max(enemy.burnTimer || 0, duration || 3);
+      enemy.burnTickTimer = Math.min(enemy.burnTickTimer ?? 1, 0.5);
+    } else if (status === 'slow') {
+      enemy.slowTimer = Math.max(enemy.slowTimer || 0, duration || 3);
+    } else if (status === 'vulnerable') {
+      enemy.vulnerableTimer = Math.max(enemy.vulnerableTimer || 0, duration || 3);
+    }
+    this.spawnFloatingText(
+      enemy.x * TILE_SIZE + 21,
+      enemy.y * TILE_SIZE,
+      `-${damage}`,
+      status === 'burn' ? '#fb923c' : '#93c5fd'
+    );
+    this.spawnParticles(enemy.x * TILE_SIZE + 21, enemy.y * TILE_SIZE + 21, '#93c5fd', 8);
+    if (enemy.hp <= 0) this.onEnemyDefeated(enemy);
+  }
+
+  private applySpellEffect(
+    resonance: RuneResonance,
+    quality: 'clean' | 'imperfect' | 'mastered'
+  ) {
+    const effect = resonance.effect;
+    const qualityMult = quality === 'imperfect' ? 0.75 : quality === 'mastered' ? 1.1 : 1;
+    const power = Math.max(1, Math.round(effect.power * qualityMult));
+    const radius = effect.radius ?? 2.4;
+    const duration = effect.duration ?? 3;
+    const enemies = this.enemies.filter((e) => e.zone === this.player.zone && e.hp > 0);
+
+    if (effect.kind === 'bolt') {
+      const angle =
+        this.player.facing === 'left' ? Math.PI :
+        this.player.facing === 'up' ? -Math.PI / 2 :
+        this.player.facing === 'down' ? Math.PI / 2 : 0;
+      this.projectiles.push({
+        id: this.nextId++,
+        zone: this.player.zone,
+        kind: 'arcane_bolt',
+        x: this.player.x + Math.cos(angle) * 0.55,
+        y: this.player.y + Math.sin(angle) * 0.55,
+        vx: Math.cos(angle) * 11,
+        vy: Math.sin(angle) * 11,
+        damage: power,
+        color: RUNES[resonance.runes[0]].color,
+        life: 1.1,
+        maxLife: 1.1,
+        spellId: resonance.id,
+        status: effect.status,
+        statusDuration: duration,
+      });
+      return;
+    }
+
+    if (effect.kind === 'burst') {
+      for (const enemy of enemies) {
+        if (Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y) <= radius) {
+          this.damageEnemyWithSpell(enemy, power, effect.status, duration);
+        }
+      }
+      this.spawnParticles(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE + 21,
+        RUNES[resonance.runes[0]].color,
+        22
+      );
+      return;
+    }
+
+    if (effect.kind === 'chain') {
+      const targets = enemies
+        .map((e) => ({ e, d: Math.hypot(e.x - this.player.x, e.y - this.player.y) }))
+        .filter((t) => t.d <= radius)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 3);
+      for (const target of targets) {
+        this.damageEnemyWithSpell(target.e, power, effect.status, duration);
+      }
+      return;
+    }
+
+    if (effect.kind === 'heal') {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + power);
+      this.spawnFloatingText(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE - 10,
+        `+${power} HP`,
+        '#4ade80'
+      );
+      return;
+    }
+
+    if (effect.kind === 'shield') {
+      this.player.spellShield = Math.max(this.player.spellShield, power);
+      this.spawnFloatingText(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE - 10,
+        `WARD ${power}`,
+        '#38bdf8'
+      );
+      return;
+    }
+
+    if (effect.kind === 'drain') {
+      const nearest = enemies
+        .map((e) => ({ e, d: Math.hypot(e.x - this.player.x, e.y - this.player.y) }))
+        .filter((t) => t.d <= (effect.radius ?? 5))
+        .sort((a, b) => a.d - b.d)[0];
+      if (nearest) {
+        this.damageEnemyWithSpell(nearest.e, power, effect.status, duration);
+        const heal = Math.round(power * 0.5);
+        this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        this.spawnFloatingText(
+          this.player.x * TILE_SIZE + 21,
+          this.player.y * TILE_SIZE - 10,
+          `+${heal} HP`,
+          '#4ade80'
+        );
+      }
+      return;
+    }
+
+    if (effect.kind === 'burn' || effect.kind === 'slow') {
+      for (const enemy of enemies) {
+        if (Math.hypot(enemy.x - this.player.x, enemy.y - this.player.y) <= radius) {
+          this.damageEnemyWithSpell(
+            enemy,
+            effect.kind === 'burn' ? power : 0,
+            effect.kind === 'burn' ? 'burn' : 'slow',
+            duration
+          );
+        }
+      }
+      return;
+    }
+
+    if (effect.kind === 'blink') {
+      const dir =
+        this.player.facing === 'left' ? { x: -1, y: 0 } :
+        this.player.facing === 'right' ? { x: 1, y: 0 } :
+        this.player.facing === 'up' ? { x: 0, y: -1 } : { x: 0, y: 1 };
+      for (let step = 1; step <= effect.power; step++) {
+        const nx = this.player.x + dir.x;
+        const ny = this.player.y + dir.y;
+        if (!this.isPositionWalkable(this.player.zone, nx, ny)) break;
+        this.player.x = nx;
+        this.player.y = ny;
+      }
+      this.spawnParticles(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE + 21,
+        '#e2e8f0',
+        12
+      );
+      return;
+    }
+
+    if (effect.kind === 'reveal') {
+      this.player.revealTimer = Math.max(this.player.revealTimer, duration);
+      for (const obj of this.ambientObjects) {
+        if (obj.zone === this.player.zone && obj.hidden) obj.hidden = false;
+      }
+      this.pushToast('Rune Sight reveals hidden ley marks nearby.', 'info');
+    }
+  }
+
+  private tryRuneSpellOnNearbyObject(resonance: RuneResonance) {
+    const nearby = this.ambientObjects.filter(
+      (obj) =>
+        obj.zone === this.player.zone &&
+        Math.hypot(obj.x - this.player.x, obj.y - this.player.y) <= 3.2
+    );
+    for (const obj of nearby) {
+      if (obj.kind === 'ley_fissure' && obj.cooldownHours < 999) {
+        const canSeal = resonance.runes.includes('time') || resonance.effect.kind === 'slow';
+        if (canSeal) {
+          obj.cooldownHours = 999;
+          obj.energy = 0;
+          this.world.demonThreat = Math.max(0, this.world.demonThreat - 6);
+          this.player.runeKnowledge.insight += 3;
+          this.pushToast('Ley fissure sealed! (-6 Demon Threat, +3 Insight)', 'good');
+          this.spawnParticles(obj.x * TILE_SIZE + 21, obj.y * TILE_SIZE + 21, '#eab308', 18);
+          return;
+        }
+        this.pushToast('The fissure answers only to Time or a slowing weave.', 'info');
+      } else if (obj.kind === 'rune_ward' && obj.cooldownHours < 999) {
+        const canBreak =
+          resonance.effect.kind === 'burst' ||
+          resonance.effect.kind === 'shield' ||
+          resonance.runes.includes('earth');
+        if (canBreak) {
+          obj.cooldownHours = 999;
+          obj.energy = 0;
+          this.addItem('mana_crystal', 2);
+          this.addItem('abyssal_ore', 1);
+          this.player.runeKnowledge.insight += 2;
+          this.pushToast('Rune ward shattered! (+2 Mana Shards, +1 Abyssal Ore, +2 Insight)', 'good');
+          this.spawnParticles(obj.x * TILE_SIZE + 21, obj.y * TILE_SIZE + 21, '#a855f7', 18);
+          return;
+        }
+        this.pushToast('The ward needs force or a shielding weave to break.', 'info');
+      } else if (obj.kind === 'mana_obelisk' && obj.cooldownHours <= 0) {
+        const matches = resonance.runes.some((r) => r === 'time' || r === 'air');
+        if (matches) {
+          obj.cooldownHours = 6;
+          obj.resonanceTimer = 4;
+          this.player.focus = Math.min(this.player.maxFocus, this.player.focus + 8);
+          this.player.runeKnowledge.insight += 1;
+          this.pushToast('Obelisk resonance! (+8 Focus, +1 Insight)', 'good');
+          return;
+        }
+      }
+    }
+  }
+
   private damagePlayer(rawDmg: number, sourceName: string) {
     const outfitDef = getItem(this.player.equippedOutfitId).defenseBonus || 0;
     const buffDef = this.player.activeBuff ? this.player.activeBuff.defenseBonus : 0;
     const squadMods = this.getActiveSoldierSquadModifiers();
-    const finalDmg = Math.max(
+    let finalDmg = Math.max(
       1,
       rawDmg - Math.floor((outfitDef + buffDef + this.legacyBonuses.bonusDefense + squadMods.defBonus) * 0.6)
     );
 
-    this.player.hp = Math.max(0, this.player.hp - finalDmg);
-    this.player.invulnTimer = 0.65;
-    this.player.hitFlash = 0.18;
-    this.shakeMag = 8;
-    if (this.comboCount > 0) {
-      this.comboCount = Math.floor(this.comboCount / 2);
-      if (this.comboCount === 0) this.comboTimer = 0;
+    if (this.player.spellShield > 0) {
+      const absorbed = Math.min(this.player.spellShield, finalDmg);
+      this.player.spellShield -= absorbed;
+      finalDmg -= absorbed;
+      this.spawnFloatingText(
+        this.player.x * TILE_SIZE + 21,
+        this.player.y * TILE_SIZE - 18,
+        `WARD -${absorbed}`,
+        '#38bdf8'
+      );
     }
-    if (this.player.professionId === 'soldier') {
-      const traumaGain = Math.max(1, Math.round(6 * (1 - squadMods.traumaMitigation)));
-      this.player.trauma = Math.min(100, this.player.trauma + traumaGain);
-      if (this.world.soldierSquad) {
-        this.world.soldierSquad.readiness = Math.max(0, this.world.soldierSquad.readiness - 3);
+    if (rawDmg > 0) {
+      this.player.hp = Math.max(0, this.player.hp - finalDmg);
+      this.player.invulnTimer = 0.65;
+      this.player.hitFlash = 0.18;
+      this.shakeMag = 8;
+      if (this.comboCount > 0) {
+        this.comboCount = Math.floor(this.comboCount / 2);
+        if (this.comboCount === 0) this.comboTimer = 0;
       }
-    }
+      if (this.player.professionId === 'soldier') {
+        const traumaGain = Math.max(1, Math.round(6 * (1 - squadMods.traumaMitigation)));
+        this.player.trauma = Math.min(100, this.player.trauma + traumaGain);
+        if (this.world.soldierSquad) {
+          this.world.soldierSquad.readiness = Math.max(0, this.world.soldierSquad.readiness - 3);
+        }
+      }
 
-    soundEngine.playHit(true);
-    this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 8, `-${finalDmg}`, '#fb7185');
+      soundEngine.playHit(true);
+      this.spawnFloatingText(this.player.x * TILE_SIZE + 21, this.player.y * TILE_SIZE - 8, `-${finalDmg}`, '#fb7185');
+    }
 
     if (this.player.hp <= 0) {
       this.commitFallenLegacy('FALLEN', `Defeated by ${sourceName} on Day ${this.world.day}.`);
@@ -6045,6 +6642,9 @@ export class GameEngine {
         new Set([...(this.legacy.discoveredSpells || []), ...this.player.discoveredSpells])
       );
     }
+    if (this.player.professionId === 'mage' && this.player.runeKnowledge) {
+      updates.runeKnowledge = this.player.runeKnowledge;
+    }
     if ((this.world.cookedDishes || []).length > 0) {
       updates.cookTraditions = Array.from(
         new Set([...(this.legacy.cookTraditions || []), ...this.world.cookedDishes])
@@ -6447,6 +7047,22 @@ export class GameEngine {
       isStealthed: this.player.isStealthed,
       qiStage: this.player.qiStage,
       trauma: this.player.trauma,
+      runeInsight: this.player.runeKnowledge?.insight ?? 0,
+      runeAnomalies: this.player.runeKnowledge?.anomalies.length ?? 0,
+      spellSlots: (this.player.spellLoadout || []).slice(0, 3).map((id) => {
+        const resonance = id ? getRuneResonanceById(id) : undefined;
+        const cooldown = id ? this.player.spellCooldowns[id] || 0 : 0;
+        return {
+          id: id || '',
+          name: resonance?.name || '',
+          focusCost: resonance?.focusCost || 0,
+          cooldownRemaining: Math.ceil(cooldown),
+          ready: Boolean(resonance) && cooldown <= 0,
+          quality: id
+            ? getSpellQuality(this.player.runeKnowledge, id)
+            : ('clean' as const),
+        };
+      }),
       playerLevel: this.player.level,
       questXp: this.player.questXp,
       questNextXp: this.player.questNextXp,

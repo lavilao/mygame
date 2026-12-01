@@ -158,7 +158,9 @@ export type AmbientObjectKind =
   | 'forge_brazier'
   | 'prayer_banner'
   | 'mana_obelisk'
-  | 'flower_patch';
+  | 'flower_patch'
+  | 'ley_fissure'
+  | 'rune_ward';
 
 export interface AmbientObject {
   id: string;
@@ -172,6 +174,7 @@ export interface AmbientObject {
   resonanceTimer: number;
   resonanceTone: string;
   cooldownHours: number;
+  hidden?: boolean;
 }
 
 export interface ZoneMap {
@@ -236,6 +239,125 @@ export interface SkillProgress {
   level: number;
   xp: number;
   nextXp: number;
+}
+
+export type RuneId =
+  | 'fire'
+  | 'water'
+  | 'earth'
+  | 'air'
+  | 'life'
+  | 'death'
+  | 'time'
+  | 'spirit';
+
+export type RuneAspect =
+  | 'heat'
+  | 'force'
+  | 'flow'
+  | 'cold'
+  | 'mass'
+  | 'stability'
+  | 'motion'
+  | 'storm'
+  | 'growth'
+  | 'mending'
+  | 'decay'
+  | 'soul'
+  | 'order'
+  | 'echo'
+  | 'memory'
+  | 'will';
+
+export type RuneFamily =
+  | 'attunement'
+  | 'elemental'
+  | 'existential'
+  | 'catalyst'
+  | 'discordant'
+  | 'harmonic';
+
+export type SpellEffectKind =
+  | 'bolt'
+  | 'burst'
+  | 'chain'
+  | 'heal'
+  | 'shield'
+  | 'drain'
+  | 'burn'
+  | 'slow'
+  | 'blink'
+  | 'reveal';
+
+export interface SpellEffect {
+  kind: SpellEffectKind;
+  power: number;
+  radius?: number;
+  duration?: number;
+  status?: 'burn' | 'slow' | 'vulnerable';
+}
+
+export interface RuneDef {
+  id: RuneId;
+  name: string;
+  aspects: [RuneAspect, RuneAspect];
+  color: string;
+  description: string;
+}
+
+export interface RuneResonance {
+  id: string;
+  name: string;
+  runes: [RuneId, RuneId];
+  effect: SpellEffect;
+  focusCost: number;
+  cooldownSec: number;
+  stability: number;
+  description: string;
+  drawback?: string;
+  breakthroughRune?: RuneId;
+}
+
+export type ExperimentMode = 'careful' | 'standard' | 'push';
+export type ExperimentOutcome = 'clean' | 'imperfect' | 'backfire' | 'breakthrough';
+
+export interface RuneExperimentResult {
+  outcome: ExperimentOutcome;
+  resonance: RuneResonance;
+  spellName: string;
+  insightGained: number;
+  arcanaXp: number;
+  consequences: {
+    hp?: number;
+    focus?: number;
+    fatigue?: number;
+    demonThreat?: number;
+    armySupplies?: number;
+    morale?: number;
+    spawnAnomaly?: boolean;
+  };
+  unlockedRune?: RuneId;
+  message: string;
+}
+
+export interface RunePairKnowledge {
+  pairKey: string;
+  state: 'unknown' | 'tested' | 'mastered';
+  bestOutcome: ExperimentOutcome | null;
+  mastery: number; // 0..3
+  lastTestedDay: number;
+  notes: string[];
+  spellId: string | null;
+  stabilized?: boolean;
+}
+
+export interface RuneKnowledge {
+  pairs: Record<string, RunePairKnowledge>;
+  unlockedRunes: RuneId[];
+  insight: number;
+  anomalies: string[];
+  thirdRuneUnlocked: boolean;
+  loadoutSlots: number; // 1..3
 }
 
 export interface CharacterAppearance {
@@ -419,6 +541,10 @@ export interface EnemyEntity {
   shieldHitsRemaining?: number;
   isMiniBoss?: boolean;
   abilityKind?: EnemyAbilityKind;
+  burnTimer?: number;
+  burnTickTimer?: number;
+  slowTimer?: number;
+  vulnerableTimer?: number;
 }
 
 export interface FloatingText {
@@ -466,6 +592,9 @@ export interface ProjectileEntity {
   color: string;
   life: number;
   maxLife: number;
+  spellId?: string;
+  status?: 'burn' | 'slow' | 'vulnerable';
+  statusDuration?: number;
 }
 
 export interface WorldLootDrop {
@@ -588,6 +717,8 @@ export interface LegacyData {
   peakVillageMorale: number;
   /** Knowledge legacy: spells discovered in past lives. */
   discoveredSpells: string[];
+  /** Mage legacy: rune pairs, mastery, insight and persistent anomalies. */
+  runeKnowledge: RuneKnowledge;
   /** Cook legacy: feast/stew traditions remembered by the village. */
   cookTraditions: string[];
   /** Tailor legacy: signature Unbroken Mantles woven in past lives. */
@@ -625,6 +756,11 @@ export interface PlayerRuntimeState {
   inventory: ItemStack[];
   skills: Record<SkillKey, SkillProgress>;
   discoveredSpells: string[];
+  runeKnowledge: RuneKnowledge;
+  spellLoadout: string[];
+  spellCooldowns: Record<string, number>;
+  spellShield: number;
+  revealTimer: number;
   activeBuff: { name: string; attackBonus: number; defenseBonus: number; hoursLeft: number } | null;
   cheatCooldownHours: number;
   cheatCooldownSec?: number;
@@ -822,6 +958,16 @@ export interface HUDSnapshot {
   isStealthed: boolean;
   qiStage: number;
   trauma: number;
+  runeInsight: number;
+  runeAnomalies: number;
+  spellSlots: Array<{
+    id: string;
+    name: string;
+    focusCost: number;
+    cooldownRemaining: number;
+    ready: boolean;
+    quality: 'clean' | 'imperfect' | 'mastered';
+  }>;
   playerLevel: number;
   questXp: number;
   questNextXp: number;

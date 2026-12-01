@@ -1,5 +1,9 @@
 import { getNPCStoryArc } from '../data/npcStoryArcs';
 import {
+  createEmptyRuneKnowledge,
+  normalizeRuneKnowledge,
+} from './runeExperimentation';
+import {
   BestiaryRecord,
   LegacyData,
   LegacyProfessionRecord,
@@ -98,6 +102,7 @@ export function getDefaultLegacy(): LegacyData {
     peakArmyReadiness: 0,
     peakVillageMorale: 0,
     discoveredSpells: [],
+    runeKnowledge: createEmptyRuneKnowledge(),
     cookTraditions: [],
     tailorMantles: 0,
     merchantCapital: 0,
@@ -121,6 +126,7 @@ export function loadLegacy(): LegacyData {
       bestiary: parsed.bestiary || {},
       npcChronicle: normalizeNpcChronicle(parsed.npcChronicle),
       discoveredSpells: parsed.discoveredSpells || [],
+      runeKnowledge: normalizeRuneKnowledge(parsed.runeKnowledge),
       cookTraditions: parsed.cookTraditions || [],
       merchantCapital: parsed.merchantCapital || 0,
       merchantContacts: parsed.merchantContacts || 0,
@@ -297,6 +303,23 @@ export function describeActiveLegacyModifiers(legacy: LegacyData): string[] {
     notes.push(
       `Mage Legacy: ${legacy.discoveredSpells.join(', ')} are remembered, widening every future Hero's focus.`
     );
+  }
+
+  const runeKnowledge = legacy.runeKnowledge;
+  if (runeKnowledge) {
+    const tested = Object.values(runeKnowledge.pairs || {}).filter(
+      (p) => p.state !== 'unknown'
+    ).length;
+    if (tested > 0) {
+      notes.push(
+        `Rune Legacy: ${tested} resonance${tested === 1 ? '' : 's'} documented, ${runeKnowledge.unlockedRunes.length} rune${runeKnowledge.unlockedRunes.length === 1 ? '' : 's'} known.`
+      );
+    }
+    if ((runeKnowledge.anomalies || []).length > 0) {
+      notes.push(
+        `Rune Scars: ${runeKnowledge.anomalies.length} unstable anomaly${runeKnowledge.anomalies.length === 1 ? '' : 'ies'} still trouble the ley lines.`
+      );
+    }
   }
 
   if ((legacy.cookTraditions || []).length > 0) {

@@ -168,6 +168,10 @@ test('Squad fires autonomous support bolts in combat and persists across save/lo
   engine.issueSoldierOrder('hold_perimeter');
 
   engine.player.zone = 'forest';
+  // Use a walkable forest tile: the Soldier now starts in the Garrison Barracks,
+  // whose starting coordinates are not valid Old Forest terrain.
+  engine.player.x = 10;
+  engine.player.y = 12;
   engine.enemies = [];
   engine.spawnMonsterFromDef(getBestiaryDef('imp'), 'forest', engine.player.x + 3.5, engine.player.y);
   const imp = engine.enemies[0];
