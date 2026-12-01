@@ -19,15 +19,38 @@ interface JournalAndMapModalProps {
 }
 
 const ZONE_FAST_TRAVEL: Record<ZoneId, { x: number; y: number; gridArea: string }> = {
-  mine: { x: 16, y: 18, gridArea: 'NW' },
-  farm: { x: 15, y: 18, gridArea: 'N' },
-  tower: { x: 15, y: 18, gridArea: 'NE' },
-  smithy: { x: 15, y: 13, gridArea: 'W' },
-  plaza: { x: 17, y: 15, gridArea: 'Hub' },
-  forest: { x: 8, y: 12, gridArea: 'E' },
-  tavern: { x: 15, y: 14, gridArea: 'South' },
-  market: { x: 15, y: 14, gridArea: 'East' },
+  mine: { x: 16, y: 18, gridArea: 'West Ridge' },
+  farm: { x: 15, y: 18, gridArea: 'Valley Crossroads' },
+  tower: { x: 15, y: 18, gridArea: 'Eastern Peaks' },
+  deep_mine: { x: 17, y: 23, gridArea: 'Lower Mine' },
+  smithy: { x: 15, y: 13, gridArea: 'West Road' },
+  plaza: { x: 17, y: 15, gridArea: 'Village Center' },
+  forest: { x: 8, y: 12, gridArea: 'Old Forest' },
+  battlefield: { x: 20, y: 13, gridArea: 'Frontier' },
+  palace: { x: 16, y: 20, gridArea: 'Civic Hall' },
+  harbor: { x: 16, y: 12, gridArea: 'Southern Coast' },
+  barracks: { x: 16, y: 20, gridArea: 'Garrison' },
+  tavern: { x: 15, y: 14, gridArea: 'Plaza Interior' },
+  market: { x: 15, y: 14, gridArea: 'Plaza Interior' },
 };
+
+const WORLD_REGION_NODES: Array<{
+  zone: Exclude<ZoneId, 'tavern' | 'market'>;
+  column: number;
+  row: number;
+}> = [
+  { zone: 'mine', column: 2, row: 1 },
+  { zone: 'farm', column: 4, row: 1 },
+  { zone: 'tower', column: 6, row: 1 },
+  { zone: 'deep_mine', column: 2, row: 2 },
+  { zone: 'smithy', column: 1, row: 3 },
+  { zone: 'plaza', column: 4, row: 3 },
+  { zone: 'forest', column: 6, row: 3 },
+  { zone: 'battlefield', column: 7, row: 3 },
+  { zone: 'palace', column: 3, row: 4 },
+  { zone: 'harbor', column: 4, row: 4 },
+  { zone: 'barracks', column: 5, row: 4 },
+];
 
 const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ def, discovered }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -91,7 +114,9 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'map' | 'villagers' | 'bestiary' | 'skills' | 'bag' | 'legacy'>('map');
   const [selectedMonsterId, setSelectedMonsterId] = useState<string>(BESTIARY_DEFS[0].id);
-  const [bestiaryFilter, setBestiaryFilter] = useState<'all' | 'forest' | 'mine' | 'tower' | 'harbor' | 'bosses'>('all');
+  const [bestiaryFilter, setBestiaryFilter] = useState<
+    'all' | 'forest' | 'mine' | 'tower' | 'deep_mine' | 'harbor' | 'battlefield' | 'bosses'
+  >('all');
   const [selectedNpcId, setSelectedNpcId] = useState<string>(hud.npcSummaries[0]?.id || 'bob');
   const [npcFilter, setNpcFilter] = useState<'all' | 'here' | 'sick'>('all');
 
@@ -105,6 +130,9 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
     if (bestiaryFilter === 'forest') return b.habitats.includes('forest') && !b.isMiniBoss && b.threatRank !== 'Boss';
     if (bestiaryFilter === 'mine') return b.habitats.includes('mine') && !b.isMiniBoss && b.threatRank !== 'Boss';
     if (bestiaryFilter === 'tower') return b.habitats.includes('tower') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    if (bestiaryFilter === 'deep_mine') return b.habitats.includes('deep_mine') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    if (bestiaryFilter === 'harbor') return b.habitats.includes('harbor') && !b.isMiniBoss && b.threatRank !== 'Boss';
+    if (bestiaryFilter === 'battlefield') return b.habitats.includes('battlefield') && !b.isMiniBoss && b.threatRank !== 'Boss';
     return (
       (b.habitats.includes('plaza') ||
         b.habitats.includes('farm') ||
@@ -184,52 +212,102 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
           {tab === 'map' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono tabular-nums">
-                <span>Charted {hud.discoveredZones.length}/8 Districts</span>
+                <span>Charted {hud.discoveredZones.length}/{Object.keys(WORLD_MAPS).length} Locations</span>
                 <span className="text-slate-400">Fast Travel: 1h · 10 STA · +6% FAT · Out of Danger</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                {(['mine', 'farm', 'tower', 'smithy', 'plaza', 'forest', 'tavern', 'market'] as ZoneId[]).map(
-                  (z) => {
-                    const map = WORLD_MAPS[z];
-                    const discovered = hud.discoveredZones.includes(z);
-                    const current = hud.zone === z;
-                    const zoneNpcs = discovered ? (hud.npcSummaries || []).filter((n) => n.zone === z) : [];
-                    const hasZoneOpportunity = zoneNpcs.some((n) => n.hasOpportunityForPlayer || n.readyTaskCount > 0);
-                    return (
-                      <button
-                        key={z}
-                        disabled={!discovered || current}
-                        onClick={() => discovered && !current && handleTravel(z)}
-                        className={`p-3.5 rounded-lg border text-left transition-colors ${
-                          !discovered
-                            ? 'bg-slate-950/75 border-slate-800/80 text-slate-500 cursor-not-allowed'
-                            : current
-                              ? 'bg-amber-950/35 border-amber-500 cursor-default'
-                              : hasZoneOpportunity
-                                ? 'bg-[#101c19] hover:bg-slate-800 border-emerald-700/50 cursor-pointer'
-                                : 'bg-slate-900 hover:bg-slate-800 border-slate-800 cursor-pointer'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
-                          <span>{ZONE_FAST_TRAVEL[z].gridArea}</span>
-                          {!discovered && <Lock className="w-3 h-3 text-slate-500" />}
-                        </div>
-                        <div className={`font-semibold text-sm mt-1 ${discovered ? 'text-white' : 'text-slate-500'}`}>
-                          {discovered ? `${map.name}${current ? ' (Here)' : ''}` : 'Uncharted'}
-                        </div>
-                        {!discovered ? (
-                          <div className="text-[11px] text-slate-600 mt-1.5">Explore gates on foot</div>
-                        ) : zoneNpcs.length > 0 ? (
-                          <div className="text-[11px] text-amber-200/90 mt-1.5 truncate">
-                            {zoneNpcs.map((n) => n.name).join(' · ')}
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-slate-500 mt-1.5">Charted</div>
-                        )}
-                      </button>
-                    );
-                  }
-                )}
+              <div className="space-y-3">
+                <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/50">
+                  <div className="relative min-w-[700px] h-[420px]">
+                    <svg
+                      aria-hidden="true"
+                      className="absolute inset-0 w-full h-full pointer-events-none"
+                      viewBox="0 0 700 420"
+                      preserveAspectRatio="none"
+                    >
+                      <g stroke="#64748b" strokeWidth="4" strokeLinecap="round" opacity="0.72">
+                        <line x1="150" y1="52" x2="350" y2="52" />
+                        <line x1="350" y1="52" x2="550" y2="52" />
+                        <line x1="150" y1="52" x2="150" y2="157" />
+                        <line x1="350" y1="52" x2="350" y2="262" />
+                        <line x1="50" y1="262" x2="350" y2="262" />
+                        <line x1="350" y1="262" x2="550" y2="262" />
+                        <line x1="550" y1="262" x2="650" y2="262" />
+                        <line x1="350" y1="262" x2="250" y2="367" />
+                        <line x1="350" y1="262" x2="350" y2="367" />
+                        <line x1="350" y1="262" x2="450" y2="367" />
+                      </g>
+                    </svg>
+                    <div className="absolute inset-0 grid grid-cols-7 grid-rows-4">
+                      {WORLD_REGION_NODES.map(({ zone, column, row }) => {
+                        const map = WORLD_MAPS[zone];
+                        const discovered = hud.discoveredZones.includes(zone);
+                        const current = hud.zone === zone;
+                        const zoneNpcs = discovered ? (hud.npcSummaries || []).filter((n) => n.zone === zone) : [];
+                        const hasZoneOpportunity = zoneNpcs.some((n) => n.hasOpportunityForPlayer || n.readyTaskCount > 0);
+                        return (
+                          <button
+                            key={zone}
+                            style={{ gridColumn: column, gridRow: row }}
+                            disabled={!discovered || current}
+                            onClick={() => discovered && !current && handleTravel(zone)}
+                            title={map.name}
+                            className={`z-10 m-1 min-w-0 rounded-lg border p-2 text-left shadow-lg transition-colors ${
+                              !discovered
+                                ? 'bg-slate-950 border-slate-700 text-slate-500 cursor-not-allowed'
+                                : current
+                                  ? 'bg-amber-950/90 border-amber-400 text-amber-100 cursor-default'
+                                  : hasZoneOpportunity
+                                    ? 'bg-[#123027] hover:bg-emerald-950 border-emerald-600/70 text-white cursor-pointer'
+                                    : 'bg-slate-900 hover:bg-slate-800 border-slate-600 text-white cursor-pointer'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[9px] leading-tight text-slate-400 font-mono">
+                              <span className="truncate">{ZONE_FAST_TRAVEL[zone].gridArea}</span>
+                              {!discovered && <Lock className="w-3 h-3 shrink-0" />}
+                            </div>
+                            <div className="font-semibold text-[11px] leading-tight mt-1 line-clamp-2">{map.name}</div>
+                            <div className={`text-[9px] mt-1 truncate ${
+                              !discovered ? 'text-slate-500' : current ? 'text-amber-200' : 'text-slate-400'
+                            }`}>
+                              {!discovered ? 'Uncharted' : current ? 'Here now' : zoneNpcs.length ? zoneNpcs.map((n) => n.name).join(' · ') : 'Charted'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                  <span className="inline-block w-5 h-0.5 bg-slate-500" />
+                  <span>Roads show the regional routes: the northern valley forks between Mine and Peaks; the south road follows the river to the coast.</span>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+                  <div className="text-xs font-semibold text-amber-200">Plaza interiors · not separate regions</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['tavern', 'market'] as const).map((z) => {
+                      const map = WORLD_MAPS[z];
+                      const discovered = hud.discoveredZones.includes(z);
+                      const current = hud.zone === z;
+                      return (
+                        <button
+                          key={z}
+                          disabled={!discovered || current}
+                          onClick={() => discovered && !current && handleTravel(z)}
+                          className={`rounded-md border p-2.5 text-left transition-colors ${
+                            !discovered
+                              ? 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
+                              : current
+                                ? 'bg-amber-950/40 border-amber-500 text-amber-100 cursor-default'
+                                : 'bg-slate-800 border-slate-700 text-white hover:bg-slate-700 cursor-pointer'
+                          }`}
+                        >
+                          <div className="text-[11px] font-semibold">{map.name}{current ? ' · Here' : ''}</div>
+                          <div className="text-[10px] text-slate-400 mt-1">{!discovered ? 'Enter from Plaza on foot' : current ? 'Current interior' : 'Fast travel'}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800 space-y-3">
@@ -576,7 +654,9 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
                       { id: 'forest', label: 'Forest' },
                       { id: 'mine', label: 'Mine' },
                       { id: 'tower', label: 'Peaks' },
+                      { id: 'deep_mine', label: 'Lower Mine' },
                       { id: 'harbor', label: 'Harbor' },
+                      { id: 'battlefield', label: 'Battlefield' },
                       { id: 'bosses', label: 'Bosses' },
                     ] as const).map((f) => (
                       <button

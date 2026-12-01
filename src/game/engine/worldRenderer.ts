@@ -1190,6 +1190,21 @@ function drawStation(
   const cy = py + TILE_SIZE / 2;
 
   switch (kind) {
+    case 'training_yard':
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(px + 4, py + 30, 34, 7);
+      ctx.fillStyle = '#a16207';
+      ctx.fillRect(px + 9, py + 8, 24, 5);
+      ctx.fillRect(px + 18, py + 13, 6, 20);
+      ctx.fillStyle = '#d6d3d1';
+      ctx.fillRect(px + 14, py + 15, 14, 7);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px + 10, py + 23);
+      ctx.lineTo(px + 33, py + 4);
+      ctx.stroke();
+      break;
     case 'anvil':
       ctx.fillStyle = '#3f3f46';
       ctx.fillRect(px + 12, py + 23, 18, 10);
@@ -1795,7 +1810,7 @@ function computeDayNightCycle(
   };
 
   if (isIndoor) {
-    if (zoneId === 'mine') {
+    if (zoneId === 'mine' || zoneId === 'deep_mine') {
       return {
         r: 10,
         g: 12,

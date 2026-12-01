@@ -55,20 +55,17 @@ function buildPlaza(): ZoneMap {
   paintBuilding(tiles, 4, 16, 7, 5, 7, 20); // Noble Manor / Town Hall
   paintBuilding(tiles, 25, 16, 7, 5, 28, 20); // Garrison Barracks
 
-  // Southern Harbor Water & Wooden Pier
+  // The river crossing marks the southern valley road; the actual coast lies beyond it.
   paintRect(tiles, 1, 22, w - 2, 3, 'water');
-  paintRect(tiles, 16, 20, 4, 4, 'bridge'); // Pier jutting into water
+  paintRect(tiles, 16, 20, 4, 5, 'bridge'); // Bridge continues south toward the harbor gate
+  tiles[24][18] = 'portal'; // Southern gate to Harbor
+  tiles[21][7] = 'portal'; // Town Hall / Palace entrance
+  tiles[21][28] = 'portal'; // Garrison / Barracks entrance
 
   // Gate openings on borders
   paintRect(tiles, 16, 0, 4, 1, 'portal'); // North -> Farmstead
   paintRect(tiles, 0, 12, 1, 3, 'portal'); // West -> Smithy
   paintRect(tiles, w - 1, 12, 1, 3, 'portal'); // East -> Old Forest
-  // Northwest corner road -> Mine
-  paintRect(tiles, 1, 2, 2, 2, 'path');
-  tiles[1][1] = 'portal';
-  // Northeast corner road -> Wizard Tower & Peaks
-  paintRect(tiles, w - 3, 2, 2, 2, 'path');
-  tiles[1][w - 2] = 'portal';
 
   return {
     id: 'plaza',
@@ -90,15 +87,14 @@ function buildPlaza(): ZoneMap {
       { x: w - 1, y: 14, targetZone: 'forest', targetX: 2, targetY: 12, label: 'To Old Forest' },
       { x: 7, y: 7, targetZone: 'tavern', targetX: 15, targetY: 19, label: 'Enter Cracked Cup Tavern' },
       { x: 28, y: 7, targetZone: 'market', targetX: 15, targetY: 20, label: 'Enter Morning Market' },
-      { x: 1, y: 1, targetZone: 'mine', targetX: 16, targetY: 20, label: 'To Abyssal Mine' },
-      { x: w - 2, y: 1, targetZone: 'tower', targetX: 15, targetY: 21, label: 'To Wizard Tower & Peaks' },
+      { x: 18, y: 24, targetZone: 'harbor', targetX: 16, targetY: 2, label: 'To Southern Harbor' },
+      { x: 7, y: 21, targetZone: 'palace', targetX: 16, targetY: 2, label: 'Enter Palace & Town Hall' },
+      { x: 28, y: 21, targetZone: 'barracks', targetX: 15, targetY: 2, label: 'Enter Garrison Barracks' },
     ],
     stations: [
       { id: 'plaza_notice', x: 15, y: 10, kind: 'notice_board', label: 'Village Task Board & Town Calendar' },
-      { id: 'plaza_noble', x: 7, y: 20, kind: 'noble_desk', label: 'Town Hall Decree Ledger' },
-      { id: 'plaza_army', x: 28, y: 20, kind: 'army_banner', label: 'Garrison Supply Banner' },
-      { id: 'plaza_pier', x: 17, y: 23, kind: 'fishing_pier', label: 'Southern Harbor Fishing Pier' },
-      { id: 'plaza_pier2', x: 18, y: 23, kind: 'fishing_pier', label: 'Southern Harbor Fishing Pier' },
+      { id: 'plaza_pier', x: 17, y: 23, kind: 'fishing_pier', label: 'Southern River Fishing Steps' },
+      { id: 'plaza_pier2', x: 18, y: 23, kind: 'fishing_pier', label: 'Southern River Fishing Steps' },
     ],
   };
 }
@@ -162,9 +158,13 @@ function buildFarm(): ZoneMap {
   paintRect(tiles, 0, 0, 1, h, 'wall_wood');
   paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
 
-  // Main farm path
+  // The farm is the northern valley crossroads: a north-south road to Plaza
+  // intersects the west-east ridge road linking Mine and Wizard Peaks.
   paintRect(tiles, 13, 12, 5, 11, 'path');
+  paintRect(tiles, 1, 12, w - 2, 3, 'path');
   paintRect(tiles, 13, h - 1, 5, 1, 'portal');
+  tiles[12][0] = 'portal'; // West road to the Mine
+  tiles[12][w - 1] = 'portal'; // East road to the Peaks
 
   // Rich fertile crop soil field
   paintRect(tiles, 4, 3, 24, 8, 'soil');
@@ -194,6 +194,8 @@ function buildFarm(): ZoneMap {
       { x: 15, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
       { x: 16, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
       { x: 17, y: h - 1, targetZone: 'plaza', targetX: 17, targetY: 2, label: 'Back to Plaza' },
+      { x: 0, y: 12, targetZone: 'mine', targetX: 1, targetY: 12, label: 'West Road to Abyssal Mine' },
+      { x: w - 1, y: 12, targetZone: 'tower', targetX: 2, targetY: 12, label: 'East Ascent to Wizard Peaks' },
     ],
     stations: [
       { id: 'farm_well', x: 12, y: 15, kind: 'well', label: 'Farm Well (Refill Water)' },
@@ -306,10 +308,9 @@ function buildForest(): ZoneMap {
   paintRect(tiles, 10, 19, 16, 3, 'water');
   paintRect(tiles, 18, 19, 2, 3, 'bridge');
 
-  // West portal back to Plaza
+  // West portal back to Plaza; east portal leads into the frontier battlefield.
   paintRect(tiles, 0, 11, 1, 3, 'portal');
-  // East Demon Frontier Gate
-  paintRect(tiles, w - 1, 11, 1, 3, 'abyss_rock');
+  tiles[12][w - 1] = 'portal';
 
   return {
     id: 'forest',
@@ -322,11 +323,11 @@ function buildForest(): ZoneMap {
       { x: 0, y: 11, targetZone: 'plaza', targetX: 33, targetY: 13, label: 'Back to Plaza' },
       { x: 0, y: 12, targetZone: 'plaza', targetX: 33, targetY: 13, label: 'Back to Plaza' },
       { x: 0, y: 13, targetZone: 'plaza', targetX: 33, targetY: 13, label: 'Back to Plaza' },
+      { x: w - 1, y: 12, targetZone: 'battlefield', targetX: 2, targetY: 13, label: 'Advance to the Frontier Battlefield' },
     ],
     stations: [
       { id: 'forest_fishing', x: 16, y: 18, kind: 'fishing_pier', label: 'Forest Stream Fishing Spot' },
       { id: 'forest_heart', x: 20, y: 17, kind: 'forest_shrine', label: 'Heartwood Spirit Shrine' },
-      { id: 'forest_gate', x: 33, y: 12, kind: 'demon_gate', label: 'Demon Frontier Gate (Final Confrontation)' },
     ],
   };
 }
@@ -348,8 +349,8 @@ function buildMine(): ZoneMap {
 
   // Deep Abyssal chasm floor on northern shaft
   paintRect(tiles, 8, 2, 16, 4, 'abyss_rock');
-
-  paintRect(tiles, 15, h - 1, 3, 1, 'portal');
+  tiles[6][16] = 'portal'; // Lower shaft entrance (tile coordinates are [y][x])
+  tiles[12][w - 1] = 'portal'; // East tunnel to the Family Farmstead
 
   return {
     id: 'mine',
@@ -359,12 +360,11 @@ function buildMine(): ZoneMap {
     isIndoor: true,
     tiles,
     portals: [
-      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
-      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
-      { x: 17, y: h - 1, targetZone: 'plaza', targetX: 3, targetY: 2, label: 'Exit to Plaza' },
+      { x: w - 1, y: 12, targetZone: 'farm', targetX: 30, targetY: 12, label: 'Follow the valley road to Family Farmstead' },
+      { x: 16, y: 6, targetZone: 'deep_mine', targetX: 17, targetY: 23, label: 'Descend to the Lower Abyss' },
     ],
     stations: [
-      { id: 'mine_shrine', x: 15, y: 3, kind: 'abyss_seal', label: 'Abyssal Core Seal (Mine Depths)' },
+      { id: 'mine_shrine', x: 15, y: 3, kind: 'abyss_seal', label: 'Upper Shaft Warning Seal' },
     ],
   };
 }
@@ -395,7 +395,8 @@ function buildTower(): ZoneMap {
   // Cultivator Meditation Peak (NW)
   paintRect(tiles, 5, 5, 6, 5, 'cobble');
 
-  paintRect(tiles, 14, h - 1, 3, 1, 'portal');
+  tiles[12][w - 2] = 'path'; // Open the last mountain tile onto the east gate
+  tiles[12][w - 1] = 'portal'; // East descent toward the farm crossroads
 
   return {
     id: 'tower',
@@ -405,9 +406,7 @@ function buildTower(): ZoneMap {
     isIndoor: false,
     tiles,
     portals: [
-      { x: 14, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
-      { x: 15, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
-      { x: 16, y: h - 1, targetZone: 'plaza', targetX: 32, targetY: 2, label: 'Descend to Plaza' },
+      { x: w - 1, y: 12, targetZone: 'farm', targetX: 30, targetY: 12, label: 'Descend to the Family Farmstead' },
     ],
     stations: [
       { id: 'tower_rune', x: 22, y: 9, kind: 'rune_altar', label: 'Arcane Grimoire & Rune Altar' },
@@ -415,6 +414,122 @@ function buildTower(): ZoneMap {
       { id: 'tower_bed', x: 24, y: 7, kind: 'bed', label: 'Scholar Cot (Rest)' },
     ],
   };
+}
+
+
+function buildHarbor(): ZoneMap {
+  const w = 34;
+  const h = 26;
+  const tiles = createGrid(w, h, 'grass');
+
+  // A protected northern quay opens onto the southern tidal basin.
+  paintRect(tiles, 0, 0, w, 1, 'wall_wood');
+  paintRect(tiles, 0, 0, 1, h, 'wall_wood');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_wood');
+
+  // Main road from Plaza, warehouse apron, and merchants' quay.
+  paintRect(tiles, 15, 1, 4, 13, 'path');
+  paintRect(tiles, 5, 7, 10, 6, 'wood_floor');
+  paintRect(tiles, 20, 7, 9, 6, 'cobble');
+  paintRect(tiles, 10, 12, 14, 4, 'wood_floor');
+
+  // Navigable water is crossed by a broad timber pier.
+  paintRect(tiles, 2, 17, 30, 9, 'water');
+  paintRect(tiles, 14, 15, 6, 9, 'bridge');
+  tiles[0][16] = 'portal';
+
+  return {
+    id: 'harbor',
+    name: 'Southern Harbor',
+    width: w,
+    height: h,
+    isIndoor: false,
+    tiles,
+    portals: [
+      { x: 16, y: 0, targetZone: 'plaza', targetX: 18, targetY: 23, label: 'Back to Plaza Mayor' },
+    ],
+    stations: [
+      { id: 'harbor_manifest', x: 9, y: 10, kind: 'shipping_bin', label: 'Harbor Cargo Manifest' },
+      { id: 'harbor_ledger', x: 25, y: 10, kind: 'market_ledger', label: 'Dockside Trade Ledger' },
+      { id: 'harbor_fishing', x: 16, y: 20, kind: 'fishing_pier', label: 'Outer Shoals Fishing Pier' },
+    ],
+  };
+}
+
+
+function buildPalace(): ZoneMap {
+  const w = 32, h = 24;
+  const tiles = createGrid(w, h, 'stone_floor');
+  paintRect(tiles, 0, 0, w, 1, 'wall_stone'); paintRect(tiles, 0, h - 1, w, 1, 'wall_stone');
+  paintRect(tiles, 0, 0, 1, h, 'wall_stone'); paintRect(tiles, w - 1, 0, 1, h, 'wall_stone');
+  paintRect(tiles, 4, 4, 24, 2, 'cobble'); paintRect(tiles, 5, 8, 22, 1, 'wall_wood');
+  paintRect(tiles, 5, 8, 1, 10, 'wall_wood'); paintRect(tiles, 26, 8, 1, 10, 'wall_wood');
+  paintRect(tiles, 5, 17, 22, 1, 'wall_wood');
+  // The south entrance opens into the quarters; a central doorway joins them to the hall.
+  paintRect(tiles, 15, 17, 3, 1, 'stone_floor');
+  tiles[12][5] = 'stone_floor'; tiles[12][26] = 'stone_floor'; tiles[0][16] = 'portal';
+  return { id: 'palace', name: 'Palace & Council Hall', width: w, height: h, isIndoor: true, tiles,
+    portals: [{ x: 16, y: 0, targetZone: 'plaza', targetX: 8, targetY: 21, label: 'Return to Plaza Mayor' }],
+    stations: [
+      { id: 'palace_decrees', x: 16, y: 10, kind: 'noble_desk', label: 'Council Decree Table' },
+      { id: 'palace_archive', x: 8, y: 15, kind: 'bard_stage', label: 'Royal Archive & Chronicle Gallery' },
+      { id: 'palace_edicts', x: 24, y: 15, kind: 'notice_board', label: 'Civic Edicts & Petitions' },
+    ] };
+}
+
+function buildBarracks(): ZoneMap {
+  const w = 32, h = 24;
+  const tiles = createGrid(w, h, 'wood_floor');
+  paintRect(tiles, 0, 0, w, 1, 'wall_stone'); paintRect(tiles, 0, h - 1, w, 1, 'wall_stone');
+  paintRect(tiles, 0, 0, 1, h, 'wall_stone'); paintRect(tiles, w - 1, 0, 1, h, 'wall_stone');
+  paintRect(tiles, 4, 4, 24, 2, 'cobble'); paintRect(tiles, 4, 8, 24, 1, 'wall_wood');
+  paintRect(tiles, 4, 8, 1, 10, 'wall_wood'); paintRect(tiles, 27, 8, 1, 10, 'wall_wood');
+  paintRect(tiles, 4, 17, 24, 1, 'wall_wood');
+  // Keep the southern spawn/quarters connected to the drill hall.
+  paintRect(tiles, 15, 17, 3, 1, 'wood_floor');
+  tiles[12][4] = 'wood_floor'; tiles[12][27] = 'wood_floor'; tiles[0][15] = 'portal';
+  return { id: 'barracks', name: 'Garrison Barracks', width: w, height: h, isIndoor: true, tiles,
+    portals: [{ x: 15, y: 0, targetZone: 'plaza', targetX: 27, targetY: 21, label: 'Return to Plaza Mayor' }],
+    stations: [
+      { id: 'barracks_drill', x: 16, y: 11, kind: 'training_yard', label: 'Training Yard & Squad Drills' },
+      { id: 'barracks_supply', x: 8, y: 16, kind: 'army_banner', label: 'Quartermaster Supply Banner' },
+      { id: 'barracks_orders', x: 24, y: 16, kind: 'notice_board', label: 'Patrol & Battle Orders' },
+      { id: 'barracks_bed', x: 8, y: 5, kind: 'bed', label: 'Garrison Bunk' },
+    ] };
+}
+
+function buildDeepMine(): ZoneMap {
+  const w = 36, h = 28;
+  const tiles = createGrid(w, h, 'stone_floor');
+  paintRect(tiles, 0, 0, w, 1, 'mountain'); paintRect(tiles, 0, h - 1, w, 1, 'mountain');
+  paintRect(tiles, 0, 0, 1, h, 'mountain'); paintRect(tiles, w - 1, 0, 1, h, 'mountain');
+  paintRect(tiles, 13, 1, 8, 12, 'abyss_rock'); paintRect(tiles, 15, 12, 4, 11, 'path');
+  paintRect(tiles, 4, 5, 5, 5, 'mountain'); paintRect(tiles, 26, 5, 5, 5, 'mountain');
+  paintRect(tiles, 5, 18, 7, 3, 'abyss_rock'); paintRect(tiles, 24, 18, 7, 3, 'abyss_rock');
+  paintRect(tiles, 15, h - 1, 4, 1, 'portal'); tiles[27][17] = 'portal'; tiles[23][17] = 'path';
+  return { id: 'deep_mine', name: 'Abyssal Lower Depths', width: w, height: h, isIndoor: true, tiles,
+    portals: [{ x: 17, y: 27, targetZone: 'mine', targetX: 16, targetY: 7, label: 'Ascend to Upper Mine' }],
+    stations: [
+      { id: 'deep_mine_seal', x: 18, y: 14, kind: 'abyss_seal', label: 'Primordial Rift Seal' },
+      { id: 'deep_mine_haul', x: 8, y: 22, kind: 'shipping_bin', label: 'Lower Shaft Ore Lift' },
+    ] };
+}
+
+function buildBattlefield(): ZoneMap {
+  const w = 40, h = 28;
+  const tiles = createGrid(w, h, 'soil');
+  paintRect(tiles, 0, 0, w, 1, 'wall_wood'); paintRect(tiles, 0, h - 1, w, 1, 'wall_wood');
+  paintRect(tiles, w - 1, 0, 1, h, 'wall_wood'); paintRect(tiles, 0, 0, 1, h, 'wall_wood');
+  paintRect(tiles, 1, 12, 12, 3, 'path'); paintRect(tiles, 12, 9, 5, 9, 'abyss_rock');
+  paintRect(tiles, 17, 12, 11, 3, 'path'); paintRect(tiles, 28, 5, 3, 18, 'abyss_rock');
+  paintRect(tiles, 31, 12, 8, 3, 'path'); tiles[12][0] = 'portal';
+  return { id: 'battlefield', name: 'Frontier Battlefield', width: w, height: h, isIndoor: false, tiles,
+    portals: [{ x: 0, y: 12, targetZone: 'forest', targetX: 32, targetY: 12, label: 'Fall Back to Old Forest' }],
+    stations: [
+      { id: 'battlefield_gate', x: 35, y: 13, kind: 'demon_gate', label: 'Malakor’s Frontier Gate' },
+      { id: 'battlefield_banner', x: 4, y: 18, kind: 'army_banner', label: 'Forward Command Banner' },
+      { id: 'battlefield_orders', x: 8, y: 6, kind: 'notice_board', label: 'Frontline Dispatch Board' },
+    ] };
 }
 
 export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
@@ -426,6 +541,11 @@ export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
   forest: buildForest(),
   mine: buildMine(),
   tower: buildTower(),
+  deep_mine: buildDeepMine(),
+  palace: buildPalace(),
+  barracks: buildBarracks(),
+  battlefield: buildBattlefield(),
+  harbor: buildHarbor(),
 };
 
 export function createInitialDestructibles(): DestructibleNode[] {
@@ -524,6 +644,19 @@ export function createInitialDestructibles(): DestructibleNode[] {
     { id: `node_${id++}`, zone: 'market', x: 26, y: 9, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 }
   );
 
+  // Regional salvage, lower-shaft ore, and battlefield fortifications.
+  nodes.push(
+    { id: `node_${id++}`, zone: 'harbor', x: 7, y: 14, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'harbor', x: 27, y: 14, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'deep_mine', x: 8, y: 14, kind: 'ore_abyssal', hp: 95, maxHp: 95, sweetSpotAngle: 0.23, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'deep_mine', x: 27, y: 14, kind: 'ore_abyssal', hp: 95, maxHp: 95, sweetSpotAngle: 0.61, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'deep_mine', x: 10, y: 21, kind: 'ore_coal', hp: 45, maxHp: 45, sweetSpotAngle: 0.34, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'deep_mine', x: 25, y: 21, kind: 'ore_iron', hp: 55, maxHp: 55, sweetSpotAngle: 0.47, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'battlefield', x: 7, y: 19, kind: 'barricade', hp: 55, maxHp: 55, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'battlefield', x: 25, y: 7, kind: 'crate', hp: 20, maxHp: 20, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 },
+    { id: `node_${id++}`, zone: 'battlefield', x: 33, y: 19, kind: 'barricade', hp: 55, maxHp: 55, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 }
+  );
+
   return nodes;
 }
 
@@ -608,6 +741,21 @@ export function createInitialAmbientObjects(): AmbientObject[] {
     { zone: 'mine', kind: 'forge_brazier', x: 12, y: 11, label: 'Deep Seam Lamp', lit: true },
     { zone: 'mine', kind: 'forge_brazier', x: 20, y: 11, label: 'East Drift Brazier', lit: true },
     { zone: 'mine', kind: 'mana_obelisk', x: 16, y: 7, label: 'Resonant Crystal Pillar' },
+
+    // Southern Harbor: working lights and tide signals along the open coast.
+    { zone: 'harbor', kind: 'street_lamp', x: 8, y: 9, label: 'Harbor Lantern', lit: true },
+    { zone: 'harbor', kind: 'wind_chime', x: 18, y: 18, label: 'Outer Shoals Tide Chimes' },
+    { zone: 'harbor', kind: 'prayer_banner', x: 26, y: 11, label: 'Sailors’ Safe-Return Banner' },
+
+    // Civic, military, and frontier districts.
+    { zone: 'palace', kind: 'street_lamp', x: 8, y: 5, label: 'Council Hall Sconce', lit: true },
+    { zone: 'palace', kind: 'prayer_banner', x: 23, y: 5, label: 'Walls of Hope Standard' },
+    { zone: 'barracks', kind: 'forge_brazier', x: 8, y: 6, label: 'Garrison Brazier', lit: true },
+    { zone: 'barracks', kind: 'prayer_banner', x: 24, y: 6, label: 'Muster Pennant' },
+    { zone: 'deep_mine', kind: 'forge_brazier', x: 17, y: 17, label: 'Lower Shaft Beacon', lit: true },
+    { zone: 'deep_mine', kind: 'mana_obelisk', x: 28, y: 8, label: 'Abyssal Resonance Crystal' },
+    { zone: 'battlefield', kind: 'prayer_banner', x: 5, y: 10, label: 'Forward Garrison Standard' },
+    { zone: 'battlefield', kind: 'street_lamp', x: 9, y: 20, label: 'Field Hospital Lantern', lit: true },
 
     // Wizard Tower & Peaks
     { zone: 'tower', kind: 'mana_obelisk', x: 16, y: 8, label: 'Arcane Ley Obelisk' },

@@ -26,7 +26,12 @@ export type ZoneId =
   | 'market'
   | 'forest'
   | 'mine'
-  | 'tower';
+  | 'tower'
+  | 'deep_mine'
+  | 'palace'
+  | 'barracks'
+  | 'battlefield'
+  | 'harbor';
 
 export type InvasionPhase = 1 | 2 | 3 | 4;
 
@@ -76,6 +81,8 @@ export interface TaskBoardQuest {
   tier: 1 | 2 | 3;
   minPhase: InvasionPhase;
   issuerNpcId: string;
+  /** Optional discovery gate for contracts tied to a specific region. */
+  requiresZone?: ZoneId;
   title: string;
   summary: string;
   reqType: 'item' | 'demon_kills' | 'skill_level' | 'gold' | 'qi_stage';
@@ -139,7 +146,8 @@ export interface InteractiveStation {
     | 'demon_gate'
     | 'abyss_seal'
     | 'forest_shrine'
-    | 'notice_board';
+    | 'notice_board'
+    | 'training_yard';
   label: string;
 }
 
