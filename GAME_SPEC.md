@@ -205,6 +205,115 @@ Future expansion:
 - Apprenticeship and succession: teach techniques, pass on knowledge, choose workshop heirs, and allow apprentices to return as independent future NPCs.
 - Post-apocalypse and reconstruction after Day 365. The end of a campaign is not necessarily the end of the world.
 
+## Experience Layer: A World That Feels Cared For
+
+The systems above make the game complete. This layer makes it feel inhabited. It exists because a backlog can be fully resolved while the game still lacks warmth: rules were satisfied, but nothing asked whether the player would *feel* the village was alive, rest was a decision, or the people around them cared what happened.
+
+Design rule for this layer: **specify experiences, not just data.** Every item is written as "when the player does or witnesses X, the world responds with Y", has an acceptance scenario, and names the pillar it serves. If a proposed feature serves no pillar, defer it.
+
+### Experience Pillars
+
+1. **The world lives whether or not I am watching.** People sleep, work, shelter, gossip, and worry on their own schedules.
+2. **Rest is a choice with a place, a price, and a risk.** It is never a free reset button.
+3. **People respond to what happens in front of them.** A guard defends, a smith flees, a healer tends the wounded, and what they did is remembered.
+4. **Nobody has to walk alone.** Companionship changes how a profession plays, not only the numbers.
+5. **Small details are content.** Tiny, cheap touches are tracked and scheduled like features, because they are what makes a player think someone cared.
+
+### Baseline (static review, 2026-12-01; recheck before building)
+
+- NPC schedules exist (`NPCScheduleEntry`: hours, zone, tile, activity; plus `calendarSchedules` per `TownEventType`, handled by `NpcScheduleSystem`). A text search found only three schedule entries that describe sleeping.
+- `NPCRuntimeState` tracks status (`alive | enlisted | sick | dead`), trust, respect, `currentActivity`, and `speechBubble`. No code was found where an NPC perceives or reacts to an enemy, an injured player, or a threat.
+- Rest today: `restField` (2 in-game hours anywhere with no danger within 7.5 tiles: -55 fatigue, stamina, +16 HP/focus; `restsUsedToday` is counted but not enforced inside the function, only bots self-limit to 2) and `sleepUntilMorning` (skips to 06:00, restores HP, stamina, fatigue, and focus to full, clears cooldowns, saves; the only penalty is sleeping hungry). Neither depends on place, quality, or risk.
+- Fast travel between discovered zones exists (10 stamina, 1 hour). `JournalAndMapModal` exists; what it presents was not reviewed.
+- There are no companions. The Soldier squad is specified in the audit but not implemented.
+- The Miner's Abyssal Shaft exists; deeper mine expeditions are listed only as a future expansion.
+- `npcStoryArcs.ts` holds existing NPC arcs and was not reviewed for this section. Read it before writing new dialogue or arcs.
+
+### 1. Living Village
+
+**1.1 Homes and sleep.** Every named NPC has a home anchor and a sleep window. Sleeping NPCs are in bed or absent from the streets, windows light up and go dark at night, and a few NPCs have deliberate night roles (guards on watch, the tavern keeper, an early baker). Knocking on a sleeping NPC's door gets a grumpy line and a small trust cost. Sleep windows shift with invasion phase: more insomnia, double watches, and shelters during War.
+
+**1.2 Role-based reactions.** Add a `behaviorRole` to NPCs (for example guard, smith, farmer, healer, scholar, merchant, elder, villager) that defines a perception radius and a reaction profile. Reaction vocabulary:
+
+- *Intervene*: the guard attacks a hostile within their patrol area or when the player is attacked in their sight. Limits: bounded to their zone and cooldown, damage scaled by phase, so guards support combat instead of trivializing it.
+- *Flee or shelter*: the smith, farmer, and merchant run to the nearest safe building.
+- *Call for help*: a speech bubble plus an alert that pulls nearby guards.
+- *Tend the wounded*: the healer treats the injured player or an injured NPC.
+- *Take cover or comment*: scholars and elders react in character.
+
+Reactions have consequences. An NPC can be wounded or killed during an attack, and that persists through the existing NPC legacy (`NPCChronicleEntry`). An NPC who abandoned someone, or who saved someone, is remembered.
+
+**1.3 Environment interaction.** NPCs use their stations (smith at the forge, cook at the stove, farmer at the field), sit in the tavern in the evening, take shelter in rain, and gather at calendar events. This is mostly a matter of attaching activities and visible poses to the schedule data already present.
+
+**1.4 Barks.** Short, conditional one-liners that react to time of day, weather, the player's profession, the player's injuries, and the last few days of events and legacy. These are cheap, and they carry most of the feeling of attention.
+
+**1.5 Details ledger.** Keep a list of small "cariño" touches in `docs/` (an ambient animal following an NPC, a worn bench near a favorite NPC, a line that changes after a funeral, a guard glancing at the player's wounds). Each milestone ships a minimum number of them. Examples are not requirements until they are in the ledger.
+
+### 2. Rest as a Decision
+
+Goals: remove the one-key reset, remove the exploit, connect rest to the 365-day clock and the five world conditions.
+
+- **Rest quality by place.** Open ground gives partial recovery and a night risk. A campfire (needs fuel or food) gives medium recovery. An inn bed costs gold and exposes rumors. The player's home bed gives the best recovery, scaled by home upgrades. A camp in the mine or a dungeon gives safe-room recovery with a risk that depends on floor depth.
+- **Two kinds of tiredness.** Ordinary fatigue recovers through short rests, meals, and sitting. Deep exhaustion builds over hours awake and only real sleep clears it. Ignoring it applies penalties (slower, worse focus, stumbling), never instant death.
+- **Sleep has a cost.** Hours pass and the world simulates: NPCs sleep, crops advance, enemies spawn, night events may trigger. Sleeping does not skip deadlines.
+- **No exploit.** Sleep must not be the cheapest way to clear cooldowns, bypass hazards, or farm daily resets. Enforce a real recovery cap per 24 hours with diminishing returns, and make `restsUsedToday` meaningful instead of a bot-only convention. The existing penalty for sleeping hungry stays.
+- **Camp scenes.** Resting at a camp with companions can trigger one short conversation per camp, which is also the main stage for companion personality (see section 3).
+
+### 3. Companions
+
+Companions change how a profession plays. A companion is not a stat stick.
+
+- **Squad (Soldier).** The named squad from the audit: a small group built from `soldierTrainedRecruits`, with orders (follow, hold, focus), formation, morale, exhaustion, retreat, casualties, and recovery. Trauma must not be a simple punishment meter; support and rest matter.
+- **Story companions.** One per slice campaign (Blacksmith, Farmer, Soldier), chosen from existing NPCs with strong relationships and arcs, not new characters. They have wants, opinions on locations and decisions, and a personal arc.
+- **Role companions.** Short-term helpers that change tactics: a guard (frontline, must be protected), a healer (supports but is fragile), a scout or hunter (spots enemies, ranged), a porter or merchant (carrying, logistics). Roles complement professions without replacing them.
+- **Rules.** Limited party size outside the Soldier squad. A companion requires a trust threshold. Their absence has a cost in the village (a guard away leaves a gap). They get tired, can be wounded, can leave, and can die, and that persists in the Human legacy category.
+
+### 4. First Dungeon and World Map
+
+**The mine as the first dungeon.** Use the existing mine and Abyssal Shaft as the template, in the way Stardew Valley uses its mine: floors with rising risk, ore and creature themes per band, rest points, an optional shortcut, and a landmark or boss every set number of floors. Define a reusable `DungeonDef` data shape (floors, hazards, rest points, landmarks, bosses, loot, narrative beats) so later dungeons reuse the same infrastructure. Miner legacy (`abyssSealed` and related outcomes) must keep working.
+
+**World map.** Prefer a diegetic map of the existing zones over new regions: identity per zone, discovered and undiscovered state, travel time and cost, rumors, and visible world-condition markers (empty stalls, damaged walls, refugee camps) as the spec already requires for settlements. New regions remain deferred until legacy continuity is satisfying.
+
+### 5. Campaign and Conversation Quality
+
+The spec requires full authored profession campaigns (Blacksmith, Farmer, Soldier first). This section adds a quality bar for them.
+
+- Each recurring NPC has a *want*, a *fear*, a *secret*, and a recognizable way of speaking. Each line should be unmistakably theirs.
+- Lines are conditional on phase, time, weather, relationship, and legacy, not only on a talk counter.
+- Branching strategy: use flags and world state, not parallel scripts. Prefer two or three major decisions per act whose consequences are visible in the world, plus small decisions that shift tone and trust.
+- A dialogue review checklist before merging: coherent with the setting, consistent with the NPC's established voice, and consequences are visible later.
+
+### Delivery Order (inside the existing vertical slice)
+
+Use the Blacksmith, Farmer, and Soldier slice as the test bed. Build from the cheapest visible changes to the most structural:
+
+1. Homes, sleep windows, night lighting, and barks (visible quickly, low risk).
+2. Rest tiers, deep exhaustion, and a real daily recovery cap.
+3. Role reactions, starting with the guard, then the healer and the fleeing roles.
+4. Soldier squad companions, then one story companion per campaign.
+5. Mine dungeon floors and camps.
+6. World map presentation.
+
+### Acceptance Checks (Experience Layer)
+
+- At night, most NPCs are at home asleep and visibly so; knocking produces a response; guards and other night-role NPCs are still active.
+- When a hostile attacks the player inside a guarded area, the nearest guard responds within seconds, civilians flee or shelter, and an alert pulls additional guards. The outcome can wound or kill an NPC, and that is reflected in the Chronicle.
+- Resting in different places gives different recovery and different risk. Sleeping cannot be chained to bypass a deadline, clear cooldowns repeatedly, or remove deep exhaustion cheaply.
+- A companion changes tactics in a way the player can describe in one sentence, comments on at least one place and one decision, and carries a persistent fate between lives.
+- The mine can be played as a multi-floor expedition with rest points and a landmark or boss, without breaking Miner victory and legacy paths.
+- Existing `npm test`, `npm run test:bots`, and `npm run test:balance` stay green, plus new tests for night positions, rest rules, guard reactions, and companion persistence.
+
+### Writing Issues for This Layer
+
+Each issue states the player-facing experience first ("When X, Y happens"), names the pillar, and gives an acceptance scenario. Implementation notes come second. Avoid issues whose only content is a data field.
+
+### Open Questions (Experience Layer)
+
+- How much night risk is fun versus punishing in the first 90 days, when the game should feel welcoming?
+- Should NPCs be able to die from ordinary reactions before the War phase, or only during escalation?
+- Are story companions always available, or earned through relationship and a specific decision?
+- What is the tone for knocking on a sleeping NPC's door: comic, annoyed, or occasionally tender?
+
 ## Development Plan
 
 Do not build the whole 200+ hour design at once. Prioritize a coherent vertical slice and modular, reusable, data-driven systems.
@@ -246,6 +355,7 @@ The next larger vertical slice milestone should stress three distinct loops: Bla
 ## Change Log
 
 - 2026-11-28: Captured original life-simulation goals, existing crisis/legacy premise, Keeper of the Loom concept, core systems, and suggested staged implementation for the web game.
+- 2026-12-01: Added the Experience Layer (living village, rest as a decision, companions, mine dungeon, world map, conversation quality) with pillars, baseline, delivery order, and acceptance checks.
 
 ## Code Audit: Walls of Hope — 16 Voices
 
