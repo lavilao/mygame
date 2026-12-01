@@ -1049,7 +1049,7 @@ const MageGrimoireBody: React.FC<{ engine: GameEngine; onRefresh: () => void }> 
                   <span className={known ? 'text-slate-100 font-semibold' : 'text-slate-500'}>
                     {known ? resonance.name : 'Uncharted resonance'}
                   </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] uppercase ${
+                  <span className={`px-2 py-0.5 rounded-md font-mono-num text-[10px] uppercase ${
                     p.state === 'mastered'
                       ? 'bg-emerald-900/60 text-emerald-200'
                       : p.state === 'tested'

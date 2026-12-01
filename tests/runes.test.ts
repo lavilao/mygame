@@ -348,3 +348,50 @@ test('engine: a later mage inherits documented knowledge without mastery', () =>
   assert.equal(engine.player.runeKnowledge.pairs[key].state, 'tested');
   assert.equal(engine.player.runeKnowledge.pairs[key].mastery, 0);
 });
+
+test('engine: synthesizeRuneSpell resolves all rune pairs beyond the original four', () => {
+  installMemoryStorageIfMissing();
+  resetLegacy();
+  const engine = makeEngine();
+  engine.startNewRun('mage', appearance);
+  engine.addItem('mana_crystal', 5);
+  engine.player.focus = engine.player.maxFocus;
+
+  const res1 = engine.synthesizeRuneSpell(['Fire', 'Death']);
+  assert.equal(res1.ok, true);
+  assert.equal(res1.spell, getRuneResonance('fire', 'death').name);
+  assert.notEqual(res1.spell, 'Arcane Pulse');
+  const fireDeathKey = getRunePairKey('fire', 'death');
+  assert.equal(engine.player.runeKnowledge.pairs[fireDeathKey].state, 'tested');
+  assert.equal(
+    engine.player.runeKnowledge.pairs[fireDeathKey].spellId,
+    getRuneResonance('fire', 'death').id
+  );
+
+  const res2 = engine.synthesizeRuneSpell(['Water', 'Time']);
+  assert.equal(res2.ok, true);
+  assert.equal(res2.spell, getRuneResonance('water', 'time').name);
+  assert.notEqual(res2.spell, 'Arcane Pulse');
+});
+
+test('engine: experimentRunes triggers Mage act goal synchronization immediately', () => {
+  installMemoryStorageIfMissing();
+  resetLegacy();
+  const engine = makeEngine();
+  engine.startNewRun('mage', appearance);
+  engine.addItem('mana_crystal', 4);
+  engine.player.skills.arcana.level = 2;
+  engine.player.focus = engine.player.maxFocus;
+  assert.equal(engine.world.completedActGoals.includes('mage_act1'), false);
+
+  const originalRandom = Math.random;
+  Math.random = () => 0.99;
+  try {
+    const result = engine.experimentRunes(['earth', 'water'], 'standard');
+    assert.ok(result);
+    assert.equal(engine.world.completedActGoals.includes('mage_act1'), true);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
