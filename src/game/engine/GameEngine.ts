@@ -742,6 +742,9 @@ export class GameEngine {
     // 4. Dynamic NPC movement & multi-zone portal commuting
     NpcScheduleSystem.updateNPCMovement(this.sysCtx, dt);
 
+    // 4b. Villagers reacting to violence in front of them
+    NpcScheduleSystem.updateNPCThreatReactions(this.sysCtx, dt);
+
     // 5. Enemies, Squad support, Projectiles, Ambient Objects
     CombatEnemySystem.updateEnemies(this.sysCtx, dt);
     CombatEnemySystem.updateSoldierSquadSupport(this.sysCtx, dt);
@@ -1372,6 +1375,14 @@ export class GameEngine {
 
   public getNPCOpportunity(npcId: string) {
     return QuestStorySystem.getNPCOpportunity(this.sysCtx, npcId);
+  }
+
+  public getNPCSleepInfo(npcId: string) {
+    return NpcScheduleSystem.getNPCSleepInfo(this.sysCtx, npcId);
+  }
+
+  public knockOnSleepingNpc(npcId: string) {
+    return NpcScheduleSystem.knockOnSleepingNpc(this.sysCtx, npcId);
   }
 
   public claimNPCOpportunity(npcId: string): boolean {

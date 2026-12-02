@@ -447,6 +447,8 @@ export interface NPCScheduleEntry {
   y: number;
   activity: string;
   opportunity?: NPCOpportunityDef;
+  /** True when the villager is home in bed and cannot be talked to normally. */
+  asleep?: boolean;
 }
 
 export interface NPCRelationshipDef {
@@ -497,7 +499,23 @@ export interface NPCRuntimeState {
   speechBubble: string;
   speechTimer: number;
   lastBanterDay?: number;
+  /** Runtime-only: the villager is home in bed for the night. */
+  asleep?: boolean;
+  /** Runtime-only: last day the player knocked a sleeping villager awake. */
+  sleepDisturbDay?: number;
+  /** Runtime combat health while a threat is in the street. */
+  hp?: number;
+  maxHp?: number;
+  /** Lasting wound carried into the next life (0..100). */
+  injury?: number;
+  /** What this villager is doing about a nearby hostile. */
+  reaction?: NPCReaction;
+  reactionTimer?: number;
+  attackCooldown?: number;
+  healTimer?: number;
 }
+
+export type NPCReaction = 'calm' | 'guard' | 'flee' | 'hide' | 'heal';
 
 export type EnemyKind =
   | 'imp'
@@ -679,6 +697,8 @@ export interface NPCChronicleEntry {
   lastFate: string;
   lastSeenDay: number;
   professionId?: ProfessionId;
+  /** Wound carried out of the life; healers in a later life can mend it. */
+  injury?: number;
 }
 
 export interface LegacyData {

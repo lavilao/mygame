@@ -7,7 +7,7 @@ import { evaluateProfessionEnding, PROFESSION_ENDINGS } from '../data/profession
 import { evaluateProfessionActGoals, PROFESSION_ACT_GOALS } from '../data/professionActGoals';
 import { getNPCStoryArc, NPC_STORY_ARCS } from '../data/npcStoryArcs';
 import { WORLD_MAPS } from '../data/maps';
-import { NPCS, resolveNPCScheduleEntry } from '../data/npcs';
+import { getNPCHome, NPCS, resolveNPCScheduleEntry } from '../data/npcs';
 import { PROFESSIONS } from '../data/professions';
 import { GameEngine } from '../engine/GameEngine';
 import { getDefaultLegacy, resetLegacy } from '../systems/legacy';
@@ -408,6 +408,26 @@ function runWorldAndScheduleAssertions(): BotAssertionResult[] {
     if (morningTargets[i] !== nightTargets[i]) npcZonesChanged++;
   }
 
+  let missingHomes = 0;
+  let unwalkableHomes = 0;
+  let nightSleepers = 0;
+  for (const npcDef of NPCS) {
+    const home = getNPCHome(npcDef.id);
+    if (!home) {
+      missingHomes++;
+      continue;
+    }
+    if (!engine.isPositionWalkable(home.zone, home.x, home.y)) unwalkableHomes++;
+    if (resolveNPCScheduleEntry(npcDef.id, 23, 1, 'clear', 'none', false).entry.asleep) {
+      nightSleepers++;
+    }
+  }
+  // Deliberate night roles must stay awake: the watch and the tavern keeper.
+  const nightDutyAwake = ['kael', 'corvus', 'lyra'].every(
+    (id) => !resolveNPCScheduleEntry(id, 23, 1, 'clear', 'none', false).entry.asleep
+  );
+  const earlyBakerAwake = !resolveNPCScheduleEntry('nora', 3, 1, 'clear', 'none', false).entry.asleep;
+
   let unwalkableScheduleTiles = 0;
   for (const npcDef of NPCS) {
     for (const slot of npcDef.schedule) {
@@ -429,14 +449,19 @@ function runWorldAndScheduleAssertions(): BotAssertionResult[] {
   for (let i = 0; i < 400; i++) engine.stepSimulation(0.05);
 
   results.push({
-    name: `NPC Living World, Walkability & Schedules (${NPCS.length} Villagers)`,
+    name: `NPC Living World, Homes, Sleep & Schedules (${NPCS.length} Villagers)`,
     passed:
       NPCS.length >= 24 &&
       npcZonesChanged >= 12 &&
+      missingHomes === 0 &&
+      unwalkableHomes === 0 &&
+      nightSleepers >= Math.ceil(NPCS.length * 0.6) &&
+      nightDutyAwake &&
+      earlyBakerAwake &&
       unwalkableScheduleTiles === 0 &&
       rainShelterBob.sourceLabel === 'Weather Shelter' &&
       marketDayMaria.entry.zone === 'market',
-    details: `${NPCS.length} NPCs checked, ${npcZonesChanged} commute day->night, ${unwalkableScheduleTiles} unwalkable destinations`,
+    details: `${NPCS.length} NPCs, ${npcZonesChanged} commute day->night, ${nightSleepers} asleep at 23:00, night watch/tavern awake=${nightDutyAwake}, ${unwalkableHomes} unwalkable homes, ${unwalkableScheduleTiles} unwalkable destinations`,
   });
 
   // 4. Phase 3 Plague & Phase 4 Crimson Eclipse World States + Mini-Bosses

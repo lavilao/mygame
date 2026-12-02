@@ -577,6 +577,7 @@ export function buildNpcChronicleUpdates(ctx: EngineContext): Record<string, NPC
       lastFate: `${fate} the ${ctx.player.professionId} life of ${ctx.player.appearance.name} (Day ${ctx.world.day}).`,
       lastSeenDay: ctx.world.day,
       professionId: ctx.player.professionId,
+      injury: Math.max(npc.injury || 0, npc.hp !== undefined ? 100 - npc.hp : 0),
     };
   }
   return entries;
@@ -609,6 +610,9 @@ export function applyLegacyNpcChronicle(ctx: EngineContext) {
     npc.questOutcome = typeof entry.questOutcome === 'string' ? entry.questOutcome : null;
     npc.secretDiscovered = entry.secretDiscovered;
     npc.testimonyCollected = entry.testimonyCollected;
+    npc.injury = Math.max(0, Math.min(100, entry.injury || 0));
+    npc.maxHp = 100;
+    npc.hp = entry.status === 'dead' ? 0 : 100 - npc.injury;
     if (entry.status === 'dead') {
       npc.currentActivity = 'Gone — remembered from a past life';
       npc.speechBubble = '';

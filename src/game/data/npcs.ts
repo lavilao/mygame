@@ -7,7 +7,9 @@ import {
   ProfessionId,
   TownEventType,
   WeatherType,
+  ZoneId,
 } from '../types';
+import { WORLD_MAPS } from './maps';
 
 export const NPCS: NPCDef[] = [
   // =========================================================================
@@ -1562,6 +1564,234 @@ export interface ResolvedNPCSchedule {
   sourceLabel: string;
 }
 
+export interface NPCHomeDef {
+  zone: ZoneId;
+  x: number;
+  y: number;
+  /** Where the bed actually is, in player-facing language. */
+  label: string;
+  /** Inclusive start, exclusive end. Wraps midnight when start > end. */
+  sleep: [number, number];
+  /** What they murmur when the player knocks at the door. */
+  sleepTalk: string;
+  /** Their characterful answer to being woken. */
+  wakeLine: string;
+}
+
+/**
+ * Every named villager has a real bed. Homes are actual walkable places in
+ * existing maps, so players can find a dark window and knock instead of being
+ * told an abstract "activity" happened somewhere off-screen.
+ * Sleep windows preserve deliberate night work (tavern keeper, night watch,
+ * early baker, the tower's night-owl scholar).
+ */
+export const NPC_HOMES: Record<string, NPCHomeDef> = {
+  bob: {
+    zone: 'smithy', x: 6, y: 6, label: 'the smithy loft',
+    sleep: [22, 5],
+    sleepTalk: 'Mmf—quench trough... don’t let the edge run cold...',
+    wakeLine: 'Five more minutes. The steel is still annealing.',
+  },
+  maria: {
+    zone: 'farm', x: 25, y: 17, label: 'the farmhouse',
+    sleep: [21, 5],
+    sleepTalk: 'The north rows need rain... not ash...',
+    wakeLine: 'If it’s blight at this hour, tell it to wait till sunrise.',
+  },
+  elara: {
+    zone: 'tavern', x: 3, y: 3, label: 'her room above The Cracked Cup',
+    sleep: [22, 6],
+    sleepTalk: 'Mind the pins... silk catches on rough hands...',
+    wakeLine: 'This had better be a commission worth waking for.',
+  },
+  kael: {
+    zone: 'barracks', x: 9, y: 5, label: 'the garrison bunk',
+    sleep: [2, 6],
+    sleepTalk: 'Second squad... hold the bridge...',
+    wakeLine: 'Report. Quietly. Half the barracks is asleep.',
+  },
+  orin: {
+    zone: 'tower', x: 24, y: 7, label: 'the scholar’s cot',
+    sleep: [5, 9],
+    sleepTalk: 'The cipher repeats... three, seven, three...',
+    wakeLine: 'I was not asleep. I was reviewing the inside of my eyelids.',
+  },
+  lyra: {
+    zone: 'tavern', x: 2, y: 3, label: 'the innkeeper’s room',
+    sleep: [3, 10],
+    sleepTalk: 'Last call was an hour ago...',
+    wakeLine: 'The Cup opens at noon. Unless the roof is on fire, it can wait.',
+  },
+  cedric: {
+    zone: 'tavern', x: 4, y: 3, label: 'a rented back room',
+    sleep: [22, 6],
+    sleepTalk: 'Two coppers on the tallow... no, the salt...',
+    wakeLine: 'Everything is closed. Including me.',
+  },
+  vance: {
+    zone: 'palace', x: 16, y: 20, label: 'the elder’s quarters',
+    sleep: [22, 6],
+    sleepTalk: 'The petition can wait... the wall cannot...',
+    wakeLine: 'A council matter at this hour? Speak, and be brief.',
+  },
+  finn: {
+    zone: 'market', x: 5, y: 15, label: 'the apothecary backroom',
+    sleep: [23, 7],
+    sleepTalk: 'Three drops of tincture... not four...',
+    wakeLine: 'Unless someone is bleeding, the apothecary is closed.',
+  },
+  nora: {
+    zone: 'farm', x: 24, y: 18, label: 'the baker’s farmhouse room',
+    sleep: [23, 3],
+    sleepTalk: 'The ovens... don’t let them go cold...',
+    wakeLine: 'I’m up, I’m up—the dough won’t knead itself.',
+  },
+  salty: {
+    zone: 'harbor', x: 7, y: 9, label: 'a bunk in the harbor warehouse',
+    sleep: [22, 5],
+    sleepTalk: 'Tie off the stern line... she’s drifting...',
+    wakeLine: 'Tide’s not in yet. Neither am I.',
+  },
+  seraphina: {
+    zone: 'tower', x: 25, y: 8, label: 'the shrine alcove',
+    sleep: [1, 6],
+    sleepTalk: 'Breathe in... hold the peak...',
+    wakeLine: 'The shrine bell is silent. Whatever brought you here must be louder than it.',
+  },
+  bram: {
+    zone: 'mine', x: 6, y: 14, label: 'the miners’ camp',
+    sleep: [21, 5],
+    sleepTalk: 'Brace the beam... she’s groaning...',
+    wakeLine: 'Someone hurt? A tunnel down? Then talk. Otherwise let me sleep.',
+  },
+  rowan: {
+    zone: 'forest', x: 4, y: 12, label: 'the woodsman’s camp',
+    sleep: [21, 5],
+    sleepTalk: 'Two acorns for every shield...',
+    wakeLine: 'The trees don’t wake this early. Neither should you.',
+  },
+  pip: {
+    zone: 'tavern', x: 5, y: 3, label: 'a cot in the loft',
+    sleep: [23, 5],
+    sleepTalk: 'Special delivery... east gate... before dawn...',
+    wakeLine: 'A letter? No? Then why am I awake?',
+  },
+  mira: {
+    zone: 'tavern', x: 2, y: 4, label: 'the stage loft',
+    sleep: [2, 9],
+    sleepTalk: 'One more verse... just one...',
+    wakeLine: 'If the strings are calling, they can wait. I just got to sleep.',
+  },
+  dorn: {
+    zone: 'barracks', x: 10, y: 5, label: 'the gate watch bunk',
+    sleep: [23, 7],
+    sleepTalk: 'Lantern’s low... refill it...',
+    wakeLine: 'Quiet. The night watch just came off duty.',
+  },
+  tomas: {
+    zone: 'palace', x: 12, y: 20, label: 'the archivist’s cell',
+    sleep: [22, 6],
+    sleepTalk: 'Margin note... the ink bled again...',
+    wakeLine: 'Do you have any idea how hard it is to sleep in an archive?',
+  },
+  lin: {
+    zone: 'market', x: 22, y: 15, label: 'the tailor’s backroom',
+    sleep: [22, 6],
+    sleepTalk: 'Indigo first... then the crimson...',
+    wakeLine: 'The loom is asleep too. Come back with daylight.',
+  },
+  barnaby: {
+    zone: 'farm', x: 23, y: 17, label: 'the farmhouse loft',
+    sleep: [21, 5],
+    sleepTalk: 'Compost before dawn... oxen first...',
+    wakeLine: 'Is it dawn? No? Then the oxen and I are staying put.',
+  },
+  ivy: {
+    zone: 'market', x: 7, y: 15, label: 'the botanist’s backroom',
+    sleep: [22, 6],
+    sleepTalk: 'Water the nightbloom... not the roots...',
+    wakeLine: 'Plants need sleep. So do botanists. Shoo.',
+  },
+  corvus: {
+    zone: 'barracks', x: 9, y: 6, label: 'the watch cot',
+    sleep: [7, 15],
+    sleepTalk: 'All’s quiet on the east wall...',
+    wakeLine: 'I’m on watch tonight. This is my night. Go away—politely.',
+  },
+  tessa: {
+    zone: 'tavern', x: 4, y: 4, label: 'a lamp-keeper’s room',
+    sleep: [1, 7],
+    sleepTalk: 'Trim the wick... mind the glass...',
+    wakeLine: 'The lamps are out, and so am I. Come back at dusk.',
+  },
+  garrick: {
+    zone: 'smithy', x: 6, y: 7, label: 'the workshop cot',
+    sleep: [22, 6],
+    sleepTalk: 'The spring’s undersized... reverse the coil...',
+    wakeLine: 'My hands are asleep and so is my brain. Morning, friend.',
+  },
+};
+
+export function getNPCHome(npcId: string): NPCHomeDef {
+  return NPC_HOMES[npcId] ?? NPC_HOMES.bob;
+}
+
+export type NPCThreatRole = 'guard' | 'healer' | 'merchant' | 'civilian';
+
+export interface NPCThreatProfile {
+  role: NPCThreatRole;
+  /** What they shout when violence breaks out in front of them. */
+  line: string;
+}
+
+/**
+ * Role-based crisis behaviour. Guards close in, healers look for the wounded,
+ * merchants shutter up, everyone else clears the street. The line is theirs,
+ * so a raid in the plaza sounds like the village and not like a siren.
+ */
+export const NPC_THREAT_PROFILES: Record<string, NPCThreatProfile> = {
+  bob: { role: 'civilian', line: 'Out of the forge—take cover!' },
+  maria: { role: 'civilian', line: 'The harvest can burn. People first!' },
+  elara: { role: 'civilian', line: 'Mind the silk—and run!' },
+  kael: { role: 'guard', line: 'To arms! Form the line!' },
+  orin: { role: 'civilian', line: 'The wards are holding—get inside!' },
+  lyra: { role: 'merchant', line: 'Bar is closing! Everyone behind the counter!' },
+  cedric: { role: 'merchant', line: 'Stall is shut! Back away, all of you!' },
+  vance: { role: 'civilian', line: 'To the hall—bar the doors!' },
+  finn: { role: 'healer', line: 'Bring the wounded to me—quickly!' },
+  nora: { role: 'civilian', line: 'Leave the loaves—get to the ovens!' },
+  salty: { role: 'merchant', line: 'Off the quay! She is not worth your blood!' },
+  seraphina: { role: 'healer', line: 'Steady. The peak still shelters us.' },
+  bram: { role: 'civilian', line: 'Back from the shaft—it is not safe!' },
+  rowan: { role: 'civilian', line: 'Into the treeline, away from the road!' },
+  pip: { role: 'civilian', line: 'I can outrun them—follow me!' },
+  mira: { role: 'civilian', line: 'Not the stage—behind it!' },
+  dorn: { role: 'guard', line: 'Not one step past this lantern!' },
+  tomas: { role: 'civilian', line: 'The archive stays shut. Move!' },
+  lin: { role: 'merchant', line: 'The loom is lost—everyone out!' },
+  barnaby: { role: 'civilian', line: 'Oxen to the barn—hurry!' },
+  ivy: { role: 'merchant', line: 'Away from the stalls!' },
+  corvus: { role: 'guard', line: 'I have the night. Ring the bell!' },
+  tessa: { role: 'civilian', line: 'Lamps out—do not give them targets!' },
+  garrick: { role: 'civilian', line: 'Mind the springs—move!' },
+};
+
+export function getNPCThreatProfile(npcId: string): NPCThreatProfile {
+  return NPC_THREAT_PROFILES[npcId] ?? {
+    role: 'civilian',
+    line: 'Demons in the street—get inside!',
+  };
+}
+
+export function isSleepingHour(hour: number, window: [number, number]): boolean {
+  const [start, end] = window;
+  if (start === end) return false;
+  return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}
+
+/** Villagers who keep watch through an active breach instead of sleeping. */
+export const NIGHT_DUTY_NPC_IDS = ['kael', 'dorn', 'corvus'] as const;
+
 export function getEffectiveNPCScheduleForDay(
   npcId: string,
   eventType: TownEventType,
@@ -1595,7 +1825,47 @@ export function resolveNPCScheduleEntry(
   let chosen = entries.find((s) => hour >= s.startHour && hour < s.endHour) || entries[0];
   let sourceLabel = label;
 
+  const home = getNPCHome(npcId);
   const severeWeather = weather === 'rain' || weather === 'ash_fall';
+  const onNightDuty =
+    incursionActive && (NIGHT_DUTY_NPC_IDS as readonly string[]).includes(npcId);
+  // Festivals keep the village up past midnight; Grand Market dawns start early.
+  const festivalNight = eventType === 'festival' && (hour >= 18 || hour < 2);
+  const marketDawn = eventType === 'market_day' && hour >= 5 && hour < 7;
+
+  if (isSleepingHour(hour, home.sleep) && !festivalNight && !marketDawn && !onNightDuty) {
+    return {
+      entry: {
+        startHour: home.sleep[0],
+        endHour: home.sleep[1],
+        zone: home.zone,
+        x: home.x,
+        y: home.y,
+        activity: `Asleep — ${home.label}`,
+        asleep: true,
+      },
+      sourceLabel: 'Home & Sleep',
+    };
+  }
+
+  // Bad weather empties the streets: anyone caught outdoors heads to a real
+  // indoor home. Villagers without an indoor bed keep the old shelter logic.
+  const chosenMap = WORLD_MAPS[chosen.zone];
+  const homeMap = WORLD_MAPS[home.zone];
+  if (severeWeather && !incursionActive && eventType !== 'festival' && !chosenMap.isIndoor && homeMap.isIndoor) {
+    chosen = {
+      ...chosen,
+      zone: home.zone,
+      x: home.x,
+      y: home.y,
+      activity:
+        weather === 'ash_fall'
+          ? `Sheltering at ${home.label} from the ash-fall`
+          : `Sheltering at ${home.label} from the rain`,
+    };
+    sourceLabel = 'Weather Shelter';
+  }
+
   if (
     severeWeather &&
     !incursionActive &&
@@ -1672,6 +1942,11 @@ export function createInitialNPCRuntimeStates(): NPCRuntimeState[] {
       speechBubble: '',
       speechTimer: 0,
       lastBanterDay: 0,
+      asleep: false,
+      hp: 100,
+      maxHp: 100,
+      injury: 0,
+      reaction: 'calm',
     };
   });
 }

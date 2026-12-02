@@ -65,6 +65,10 @@ function normalizeNpcChronicle(
       lastFate: raw.lastFate || '',
       lastSeenDay: typeof raw.lastSeenDay === 'number' ? raw.lastSeenDay : 0,
       professionId: raw.professionId,
+      injury:
+        typeof raw.injury === 'number' && Number.isFinite(raw.injury)
+          ? Math.max(0, Math.min(100, Math.trunc(raw.injury)))
+          : 0,
     };
   }
   return normalized;

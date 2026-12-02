@@ -509,3 +509,33 @@ React + TypeScript + Vite + Canvas + LocalStorage is a valid current architectur
 - `npm run test:balance` — Runs the multi-seed 365-day simulation suite across all 16 professions (`20261129`, `133742`, `900107`), idle collapse, Slayer/Pact/Abyss-Seal endings, plague/resource/threat assertions, and genuine `0/5/10` inherited negative legacy recovery (`tests/worldBalance.test.ts`).
 - `npm test` — Runs all automated `node:test` suites (`tests/*.test.ts`).
 
+
+## Living Village: Homes, Sleep & Crisis Reactions
+
+The village is a place people inhabit, not a set of quest terminals.
+
+### Homes and sleep
+
+- Every named NPC has a real, walkable bed (`NPC_HOMES` in `src/game/data/npcs.ts`): the smithy loft, farmhouse, rooms above The Cracked Cup, garrison bunks, the palace quarters, the tower cot, the miners' camp, the woodsman's camp, the harbor warehouse and the market backrooms.
+- Sleep windows are authored per character and wrap midnight. Most villagers sleep around 22:00–06:00. Deliberate night roles are preserved: the watch sleeps by day (Corvus), the tavern keeper sleeps late (Lyra), the baker rises before dawn (Nora), and the tower scholar keeps odd hours (Orin).
+- While asleep, an NPC is visually in bed (blanket, pillow, drifting `z z`, dimmed name), has no quest or opportunity markers, and cannot be talked to as if they were at work.
+- Walking up to a sleeping villager offers a knock instead of a conversation. They answer in character through the door; knocking just after they turned in costs 2 Trust, while a later check-in earns 1. One knock per night counts. The line is remembered in the Chronicle through normal NPC relationship persistence.
+- Severe weather empties the streets: villagers caught outdoors go to an indoor home (source label “Weather Shelter”), while those with no indoor bed keep their authored shelter.
+- Festivals keep the village up past midnight; Grand Market dawn starts before sunrise; an active breach wakes the watch while civilians stay sheltered at home. All transitions are deterministic for a given hour, phase, weather and event.
+- Time advancement moves sleeping villagers out of bed and back to work through the normal schedule/portal simulation, not teleports.
+
+### Crisis reactions
+
+- Villagers perceive living hostiles in their own zone. Guards (`kael`, `dorn`, `corvus`) close in and harry the threat; healers (`finn`, `seraphina`) look for wounded people in safe ground; merchants shutter up and retreat; everyone else clears the street. Each has their own shouted line.
+- The first guard to react raises an audible alarm (speech bubble plus a toast naming them) and pulls other guards within 12 tiles into the same fight. Alerts do not cascade endlessly because each guard joins only once.
+- Guards do not steal kills or world-threat credit: they slow and pin raiders, and a guard in melee blunts 35% of the blow aimed at the player. Guards and healers can be wounded or killed by enemies in reach, which is the risk of standing in the street.
+- NPCs have combat health and lasting injuries. Wounds are written into `legacy.npcChronicle` on run completion, seed the next life at reduced health, and can be mended by healers. Deaths remain canon, exactly like other NPC fates.
+- The player-facing UI shows a role badge (“Holding the street”, “Tending the wounded”, “Shuttered and hiding”, “Fleeing to cover”), floating combat indicators and speech bubbles, so it is legible why an NPC acted or did not act.
+
+### Verification Commands
+
+- `npm ci` — Cleanly installs locked runtime and dev dependencies (`tsx` declared in `devDependencies`, tracked in `package-lock.json`).
+- `npm run test:bots` — Runs world integrity checks, NPC schedules, all 16 headless profession bots, cross-run legacy continuity, and the representative 365-day balance slice.
+- `npm run test:balance` — Runs the multi-seed 365-day simulation suite across all 16 professions (`20261129`, `133742`, `900107`), idle collapse, Slayer/Pact/Abyss-Seal endings, plague/resource/threat assertions, and genuine `0/5/10` inherited negative legacy recovery (`tests/worldBalance.test.ts`).
+- `npm test` — Runs all automated `node:test` suites (`tests/*.test.ts`).
+

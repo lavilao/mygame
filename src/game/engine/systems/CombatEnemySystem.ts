@@ -31,6 +31,7 @@ import {
 } from '../../types';
 import { TILE_SIZE } from '../worldRenderer';
 import { ComboBonuses, EngineContext } from './EngineContext';
+import * as NpcScheduleSystem from './NpcScheduleSystem';
 
 export function getActiveSoldierSquadModifiers(ctx: EngineContext) {
   if (!ctx.player || ctx.player.professionId !== 'soldier') {
@@ -825,8 +826,18 @@ export function updateEnemies(ctx: EngineContext, dt: number) {
           ctx.spawnParticles(e.x * TILE_SIZE + 21, e.y * TILE_SIZE + 21, e.color, 14);
         }
         if (dist < hitRadius && ctx.player.invulnTimer <= 0) {
-          ctx.damagePlayer(e.damage, e.name);
+          // A guard in the raider's face blunts the blow meant for you.
+          const guarded = ctx.npcs.some(
+            (n) =>
+              n.zone === e.zone &&
+              n.status !== 'dead' &&
+              n.reaction === 'guard' &&
+              Math.hypot(n.x - e.x, n.y - e.y) < 2.3
+          );
+          ctx.damagePlayer(guarded ? Math.round(e.damage * 0.65) : e.damage, e.name);
         }
+        // Guards and healers who stepped into reach take the blow too.
+        NpcScheduleSystem.damageReactingNpcs(ctx, e, hitRadius);
         e.state = 'recover';
         e.stateTimer = e.abilityKind === 'dash' ? 0.55 : e.abilityKind === 'slam' ? 0.9 : 0.7;
       }
@@ -1006,6 +1017,7 @@ export function damagePlayer(ctx: EngineContext, rawDmg: number, sourceName: str
 
     soundEngine.playHit(true);
     ctx.spawnFloatingText(ctx.player.x * TILE_SIZE + 21, ctx.player.y * TILE_SIZE - 8, `-${finalDmg}`, '#fb7185');
+    NpcScheduleSystem.alertGuardsToPlayerThreat(ctx);
   }
 
   if (ctx.player.hp <= 0) {

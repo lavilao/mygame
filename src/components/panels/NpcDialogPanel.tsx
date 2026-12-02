@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BookOpen, CheckCircle2, Circle, Clock, Sparkles } from 'lucide-react';
+import { BookOpen, CheckCircle2, Circle, Clock, Moon, Sparkles } from 'lucide-react';
 import { soundEngine } from '../../game/audio/soundEngine';
 import { WORLD_MAPS } from '../../game/data/maps';
 import { getEffectiveNPCScheduleForDay, getNPCDef } from '../../game/data/npcs';
@@ -12,7 +12,78 @@ export interface NPCDialogBodyProps {
   onRefresh: () => void;
 }
 
-export const NPCDialogBody: React.FC<NPCDialogBodyProps> = ({
+export const NPCDialogBody: React.FC<NPCDialogBodyProps> = (props) => {
+  const npc = props.engine.npcs.find((n) => n.id === props.npcId);
+  if (npc?.asleep) {
+    return <SleepingNPCDialogBody {...props} />;
+  }
+  return <AwakeNPCDialogBody {...props} />;
+};
+
+const SleepingNPCDialogBody: React.FC<NPCDialogBodyProps> = ({ npcId, engine, onRefresh }) => {
+  const def = getNPCDef(npcId);
+  const info = engine.getNPCSleepInfo(npcId);
+  const [response, setResponse] = useState<{ message: string; trustDelta: number } | null>(null);
+
+  const handleKnock = () => {
+    const res = engine.knockOnSleepingNpc(npcId);
+    setResponse({ message: res.message, trustDelta: res.trustDelta });
+    onRefresh();
+  };
+
+  const wakeLabel = `${String(info.wakeHour).padStart(2, '0')}:00`;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+        <span>
+          {def.role} · {WORLD_MAPS[def.schedule[0].zone].name} · {info.homeLabel}
+        </span>
+        <span className="px-2 py-0.5 rounded bg-indigo-950/80 border border-indigo-500/40 text-indigo-200 font-semibold">
+          Asleep · wakes ~{wakeLabel}
+        </span>
+      </div>
+
+      <div className="p-5 rounded-lg bg-[#0b1220] border border-indigo-900/60 text-slate-200 space-y-3">
+        <div className="flex items-center gap-2 text-indigo-200 font-semibold">
+          <Moon className="w-4 h-4" />
+          <span>{def.name} is asleep</span>
+        </div>
+        <div className="text-sm italic text-slate-400">
+          From inside {info.homeLabel}: “{info.sleepTalk}”
+        </div>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          The door is barred and the window is dark. Whatever business you have can wait for morning —
+          unless you want to knock.
+        </p>
+
+        {response ? (
+          <div className="p-3 rounded-lg bg-indigo-950/50 border border-indigo-700/50 text-sm text-indigo-100">
+            {response.message}
+            {response.trustDelta !== 0 && (
+              <span className="ml-2 font-mono text-xs text-amber-300">
+                ({response.trustDelta > 0 ? '+' : ''}
+                {response.trustDelta} Trust)
+              </span>
+            )}
+          </div>
+        ) : (
+          <button
+            onClick={handleKnock}
+            className="px-3 py-2 rounded-md bg-indigo-800/80 hover:bg-indigo-700 border border-indigo-500/50 text-indigo-100 text-sm font-semibold cursor-pointer"
+          >
+            Knock softly on the door
+          </button>
+        )}
+        {info.disturbedToday && !response && (
+          <div className="text-xs text-slate-500">You already knocked here tonight.</div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const AwakeNPCDialogBody: React.FC<NPCDialogBodyProps> = ({
   npcId,
   engine,
   onRefresh,
@@ -124,6 +195,25 @@ export const NPCDialogBody: React.FC<NPCDialogBodyProps> = ({
           {npc.status === 'enlisted' && (
             <span className="px-2 py-0.5 rounded bg-amber-900/60 border border-amber-500/40 text-amber-200 font-semibold">
               Enlisted Watch
+            </span>
+          )}
+          {npc.reaction && npc.reaction !== 'calm' && (
+            <span
+              className={`px-2 py-0.5 rounded border font-semibold ${
+                npc.reaction === 'guard'
+                  ? 'bg-red-950/80 border-red-500/40 text-red-200'
+                  : npc.reaction === 'heal'
+                    ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200'
+                    : 'bg-amber-950/80 border-amber-500/40 text-amber-200'
+              }`}
+            >
+              {npc.reaction === 'guard'
+                ? 'Holding the street'
+                : npc.reaction === 'heal'
+                  ? 'Tending the wounded'
+                  : npc.reaction === 'hide'
+                    ? 'Shuttered and hiding'
+                    : 'Fleeing to cover'}
             </span>
           )}
         </span>

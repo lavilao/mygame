@@ -308,14 +308,43 @@ export function renderGameWorld(
         timeSec,
         npc.status === 'sick'
       );
+
+      // Sleeping villagers are visibly in bed, not standing at a workstation.
+      if (npc.asleep) {
+        const bx = px + 4;
+        const by = py + 16;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.beginPath();
+        ctx.roundRect(bx - 1, by - 1, TILE_SIZE - 6, 20, 7);
+        ctx.fill();
+        ctx.fillStyle = def.color;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, TILE_SIZE - 8, 18, 6);
+        ctx.fill();
+        // Head on a pillow so the blanket reads as a bed at a glance.
+        ctx.fillStyle = '#e2e8f0';
+        ctx.beginPath();
+        ctx.roundRect(bx + 2, by + 2, 10, 8, 3);
+        ctx.fill();
+        const zz = Math.sin(timeSec * 2.2 + px * 0.1) * 2;
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#93c5fd';
+        ctx.fillText('z z', px + TILE_SIZE / 2 + 6, py - 4 + zz);
+      }
+
       ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
       const nameW = ctx.measureText(def.name).width + 12;
-      ctx.fillStyle = npc.status === 'sick' ? 'rgba(88, 28, 135, 0.88)' : 'rgba(10, 14, 20, 0.78)';
+      ctx.fillStyle = npc.status === 'sick'
+        ? 'rgba(88, 28, 135, 0.88)'
+        : npc.asleep
+          ? 'rgba(30, 41, 90, 0.72)'
+          : 'rgba(10, 14, 20, 0.78)';
       ctx.beginPath();
       ctx.roundRect(px + TILE_SIZE / 2 - nameW / 2, py - 24, nameW, 15, 4);
       ctx.fill();
-      ctx.fillStyle = npc.status === 'sick' ? '#e9d5ff' : '#f8fafc';
+      ctx.fillStyle = npc.status === 'sick' ? '#e9d5ff' : npc.asleep ? '#bfdbfe' : '#f8fafc';
       ctx.fillText(def.name, px + TILE_SIZE / 2, py - 13);
 
       // Live schedule opportunity star, plague treat marker, or quest turn-in marker
@@ -338,7 +367,19 @@ export function renderGameWorld(
       const storyEval = evaluateNPCStoryStep(npc, player, world, data.npcs);
       const hasQuestTurnIn = !npc.questCompleted && storyEval.requirementMet;
 
-      if (npc.status === 'sick') {
+      if (npc.asleep) {
+        // No quest or opportunity markers over a dark window.
+      } else if (npc.reaction && npc.reaction !== 'calm') {
+        const markerY = py - 35 + Math.sin(timeSec * 6 + px) * 2.5;
+        const markerX = px + TILE_SIZE / 2;
+        const icon = npc.reaction === 'guard' ? '⚔' : npc.reaction === 'heal' ? '✚' : '!';
+        const color = npc.reaction === 'guard' ? '#f87171' : npc.reaction === 'heal' ? '#4ade80' : '#fbbf24';
+        ctx.font = 'bold 14px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#090b0f';
+        ctx.fillText(icon, markerX + 1, markerY + 1);
+        ctx.fillStyle = color;
+        ctx.fillText(icon, markerX, markerY);
+      } else if (npc.status === 'sick') {
         const markerY = py - 35 + Math.sin(timeSec * 5 + px) * 2.5;
         const markerX = px + TILE_SIZE / 2;
         ctx.font = 'bold 11px "JetBrains Mono", monospace';
