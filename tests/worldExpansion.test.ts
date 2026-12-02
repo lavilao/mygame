@@ -132,7 +132,11 @@ test('Walls of Hope regions follow one connected valley route graph', () => {
     ['plaza', 'barracks'],
     ['farm', 'mine'],
     ['farm', 'tower'],
-    ['mine', 'deep_mine'],
+    ['mine', 'mine_2'],
+    ['mine_2', 'mine_3'],
+    ['mine_3', 'mine_4'],
+    ['mine_4', 'mine_5'],
+    ['mine_5', 'deep_mine'],
     ['forest', 'battlefield'],
   ];
 

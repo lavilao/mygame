@@ -539,3 +539,34 @@ The village is a place people inhabit, not a set of quest terminals.
 - `npm run test:balance` — Runs the multi-seed 365-day simulation suite across all 16 professions (`20261129`, `133742`, `900107`), idle collapse, Slayer/Pact/Abyss-Seal endings, plague/resource/threat assertions, and genuine `0/5/10` inherited negative legacy recovery (`tests/worldBalance.test.ts`).
 - `npm test` — Runs all automated `node:test` suites (`tests/*.test.ts`).
 
+
+## Abyssal Mine Expedition (implemented)
+
+The mine is the game's first dungeon, built on a reusable `DungeonDef` shape
+(`src/game/data/dungeons.ts`): floors, hazards, encounter tables, ore, rest
+camps, landmarks and a boss, with depth as the single scaling axis.
+
+- **Six real floors, six real maps.** Upper Drift (staging) → Collapsed
+  Galleries (rockfall) → Flooded Drift (freezing water, camp, Obsidian
+  Colossus) → Gas-Lit Crossroads (sulphur vents) → The Long Stair (abyssal
+  cold, camp) → Abyssal Lower Depths (rift static, Void Driller, Rift Seal).
+  Each floor is its own zone with a distinct walkable layout, not a relabelled
+  room; descent and return use real portal tiles in both directions.
+- **Depth scales danger.** Enemy HP and damage scale with depth on top of the
+  invasion phase, and floor spawn tables change by band. Dungeon enemies only
+  exist on the floors the player chooses to enter, so pacifist routes and the
+  365-day threat bands are untouched.
+- **Depth gates rewards.** Iron and coal carry the upper bands; abyssal veins
+  first open in the Flooded Drift and deepen from there. The rift warden pays
+  out Abyssal Ore once.
+- **Rest with a price.** Camps on depths 3 and 5 restore less than a bed and
+  carry a depth-scaled chance of drawing something out of the dark. Floor
+  hazards are chip damage on their own deterministic clock, never instant
+  death.
+- **Shortcut.** Reaching depth 3 (or felling the warden) rigs the shaft-mouth
+  expedition lift to drop the player straight to their deepest reached floor.
+  Lower floors are not road-reachable and cannot be fast-travelled into.
+- **Persistence.** Expedition depth, visited floors, camps, boss state,
+  shortcut and the hazard clock live in `world.dungeonMine`, so save/load and
+  the Chronicle keep the run honest. Miner `abyssSealed` and ending paths are
+  unchanged.

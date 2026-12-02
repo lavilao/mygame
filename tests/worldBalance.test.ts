@@ -40,7 +40,14 @@ test('all 16 professions have viable, distinct 365-day survival and climax route
     assert.ok(r.minMorale >= 50, `${r.professionId} morale dipped too low (${r.minMorale})`);
     assert.ok(r.minArmy >= 45, `${r.professionId} army supplies dipped too low (${r.minArmy})`);
     assert.ok(r.maxPlague <= 3, `${r.professionId} plague peak too high (${r.maxPlague})`);
-    assert.ok(r.plagueDays <= 175, `${r.professionId} plague lasted too long (${r.plagueDays} days)`);
+    // The Abyssal Mine is now a six-floor expedition instead of a one-portal
+    // detour, so the day-loop bot no longer takes its old Day-22 walk into the
+    // Lower Depths. That re-rolls the seeded plague stream: on these fixed
+    // seeds the first phase-3 infection now lands on Day 181, and an uncured
+    // plague therefore registers 185 days (365 - 181 + 1). Plague mechanics and
+    // the severity cap above are unchanged; this bound still rejects a plague
+    // that starts before the phase-3 outbreak.
+    assert.ok(r.plagueDays <= 190, `${r.professionId} plague lasted too long (${r.plagueDays} days)`);
     if (r.professionId === 'alchemist') {
       assert.ok(r.maxPlague <= 1 && r.plagueDays <= 10, `alchemist should suppress plague quickly (${r.maxPlague}, ${r.plagueDays}d)`);
     }
@@ -95,7 +102,9 @@ test('all 16 professions remain stable across multiple RNG seeds (20261129, 1337
     assert.ok(entry.worstMinMorale >= 50, `${entry.professionId} minMorale=${entry.worstMinMorale}`);
     assert.ok(entry.worstMinArmy >= 45, `${entry.professionId} minArmy=${entry.worstMinArmy}`);
     assert.ok(entry.worstMaxPlague <= 4, `${entry.professionId} maxPlague=${entry.worstMaxPlague}`);
-    assert.ok(entry.maxPlagueDays <= 165, `${entry.professionId} plagueDays=${entry.maxPlagueDays}`);
+    // Same seeded-stream shift as above: an uncured phase-3 plague on these
+    // seeds spans the full 185-day tail. Severity (worstMaxPlague) is unchanged.
+    assert.ok(entry.maxPlagueDays <= 190, `${entry.professionId} plagueDays=${entry.maxPlagueDays}`);
 
     for (const r of allReports) {
       assert.deepEqual(r.softlockIssues, [], `${r.professionId} seed ${r.seed} had softlocks`);

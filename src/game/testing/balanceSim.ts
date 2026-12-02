@@ -102,6 +102,10 @@ const ZONE_SAFE_ARRIVAL: Record<ZoneId, { x: number; y: number }> = {
   barracks: { x: 15, y: 2 },
   battlefield: { x: 2, y: 13 },
   deep_mine: { x: 17, y: 23 },
+  mine_2: { x: 15, y: 20 },
+  mine_3: { x: 16, y: 24 },
+  mine_4: { x: 15, y: 22 },
+  mine_5: { x: 2, y: 4 },
 };
 
 function installMemoryStorageIfMissing() {
@@ -675,9 +679,11 @@ function simulateSingleDayForProfession(
     'palace',
     'barracks',
     'harbor',
-    'deep_mine',
     'battlefield',
   ];
+  // deep_mine is no longer an adjacent district: it sits behind the five-floor
+  // Abyssal Mine expedition, so a day-loop bot does not wander in. The seal
+  // route is exercised directly by the Miner Abyssal Seal simulation.
   if (day <= 16 && day % 2 === 0) {
     const nextZ = zoneOrder[Math.min(zoneOrder.length - 1, Math.floor(day / 2))];
     if (!e.world.discoveredZones.includes(nextZ)) {

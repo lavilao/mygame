@@ -5,6 +5,7 @@ import {
   isWeaknessHit,
   pickMonsterPoolForZone,
 } from '../../data/bestiary';
+import { getMineDangerScale, getMineDepth, getMineFloor } from '../../data/dungeons';
 import { getItem } from '../../data/itemsAndRecipes';
 import { WORLD_MAPS } from '../../data/maps';
 import { getNPCDef } from '../../data/npcs';
@@ -32,6 +33,7 @@ import {
 import { TILE_SIZE } from '../worldRenderer';
 import { ComboBonuses, EngineContext } from './EngineContext';
 import * as NpcScheduleSystem from './NpcScheduleSystem';
+import { ensureMineDungeonState } from './DungeonSystem';
 
 export function getActiveSoldierSquadModifiers(ctx: EngineContext) {
   if (!ctx.player || ctx.player.professionId !== 'soldier') {
@@ -550,8 +552,9 @@ export function spawnMonsterFromDef(
   idPrefix = 'enemy'
 ) {
   const phaseMult = 1 + (ctx.world.phase - 1) * 0.22;
-  const scaledHp = Math.round(def.baseHp * phaseMult);
-  const scaledDmg = Math.round(def.baseDmg * (1 + (ctx.world.phase - 1) * 0.15));
+  const danger = getMineDangerScale(getMineDepth(zone));
+  const scaledHp = Math.round(def.baseHp * phaseMult * danger.hp);
+  const scaledDmg = Math.round(def.baseDmg * (1 + (ctx.world.phase - 1) * 0.15) * danger.damage);
 
   ctx.enemies.push({
     id: `${idPrefix}_${ctx.allocateId()}`,
@@ -1027,6 +1030,22 @@ export function damagePlayer(ctx: EngineContext, rawDmg: number, sourceName: str
 }
 
 export function onEnemyDefeated(ctx: EngineContext, enemy: EnemyEntity) {
+  // The bottom-of-the-mine warden is a depth-gated landmark fight: beating it
+  // banks the expedition reward and opens the lift shortcut.
+  if (enemy.zone === 'deep_mine' && enemy.isMiniBoss) {
+    const state = ensureMineDungeonState(ctx);
+    if (!state.bossDefeated) {
+      state.bossDefeated = true;
+      state.shortcutUnlocked = true;
+      ctx.addItem('abyssal_ore', 3);
+      ctx.pushToast(
+        'The Void Driller collapses. 3x Abyssal Ore recovered — the expedition lift is now open.',
+        'good'
+      );
+      ctx.saveActiveRun();
+    }
+  }
+
   const bId = enemy.bestiaryId || enemy.kind;
   const res = logBestiaryEvent(ctx.legacy, bId, ctx.world.day, true);
   ctx.legacy = res.next;
@@ -1300,18 +1319,21 @@ export function updateLootDrops(ctx: EngineContext, dt: number) {
 }
 
 export function replenishFrontierDemons(ctx: EngineContext, zone: ZoneId) {
+  const mineDepth = getMineDepth(zone);
   if (
     zone !== 'forest' &&
     zone !== 'mine' &&
     zone !== 'tower' &&
     zone !== 'harbor' &&
     zone !== 'deep_mine' &&
-    zone !== 'battlefield'
+    zone !== 'battlefield' &&
+    mineDepth === 0
   ) {
     return;
   }
   const aliveInZone = ctx.enemies.filter((e) => e.zone === zone && e.hp > 0).length;
   const targetCap =
+    mineDepth > 1 ? Math.min(5, 1 + Math.floor(mineDepth / 2) + Math.floor(ctx.world.phase / 2)) :
     zone === 'forest' ? 3 + ctx.world.phase :
     zone === 'mine' ? 2 + Math.floor(ctx.world.phase / 2) :
     zone === 'harbor' ? 2 + Math.floor(ctx.world.phase / 2) :
@@ -1320,8 +1342,36 @@ export function replenishFrontierDemons(ctx: EngineContext, zone: ZoneId) {
     ctx.world.phase >= 2 ? 2 : 0;
   if (aliveInZone >= targetCap) return;
 
-  const pool = pickMonsterPoolForZone(zone, ctx.world.phase, ctx.world.hour, ctx.world.weather);
-  const spawnPts: Record<'forest' | 'mine' | 'tower' | 'harbor' | 'deep_mine' | 'battlefield', Array<{ x: number; y: number }>> = {
+  const floor = getMineFloor(zone);
+  const pool = floor
+    ? floor.encounterIds.map((id) => getBestiaryDef(id)).filter((def) => def.minPhase <= ctx.world.phase)
+    : pickMonsterPoolForZone(zone, ctx.world.phase, ctx.world.hour, ctx.world.weather);
+  if (pool.length === 0) return;
+  const spawnPts: Partial<Record<ZoneId, Array<{ x: number; y: number }>>> = {
+    mine_2: [
+      { x: 15, y: 12 },
+      { x: 9, y: 10 },
+      { x: 21, y: 12 },
+      { x: 20, y: 6 },
+    ],
+    mine_3: [
+      { x: 16, y: 6 },
+      { x: 10, y: 22 },
+      { x: 25, y: 5 },
+      { x: 29, y: 20 },
+    ],
+    mine_4: [
+      { x: 15, y: 8 },
+      { x: 15, y: 16 },
+      { x: 8, y: 11 },
+      { x: 25, y: 12 },
+    ],
+    mine_5: [
+      { x: 12, y: 3 },
+      { x: 20, y: 8 },
+      { x: 12, y: 13 },
+      { x: 20, y: 23 },
+    ],
     forest: [
       { x: 14, y: 12 },
       { x: 24, y: 10 },
@@ -1354,6 +1404,7 @@ export function replenishFrontierDemons(ctx: EngineContext, zone: ZoneId) {
     ],
   };
   const pts = spawnPts[zone];
+  if (!pts) return;
   const needed = targetCap - aliveInZone;
   for (let i = 0; i < needed; i++) {
     const def = pool[Math.floor(Math.random() * pool.length)];

@@ -1,4 +1,5 @@
 import { soundEngine } from '../../audio/soundEngine';
+import { getInitialMineDungeonState } from '../../data/dungeons';
 import { getItem } from '../../data/itemsAndRecipes';
 import { computeAggregateLegacyBonuses } from '../../data/legacyPerks';
 import {
@@ -300,6 +301,7 @@ export function initializeNewRunState(
     dailyContractsClaimedToday: [],
     lastWellHourStamp: -99,
     zoneLastEnemyDay: { forest: 1, mine: 1 },
+    dungeonMine: getInitialMineDungeonState(),
     plagueCuredThisRun: false,
     fishRelicFoundThisRun: false,
     forestPactMadeThisRun: false,
@@ -404,6 +406,18 @@ export function loadSavedRunState(ctx: EngineContext): boolean {
     if (!Array.isArray(ctx.world.dailyContractsClaimedToday)) ctx.world.dailyContractsClaimedToday = [];
     if (typeof ctx.world.lastWellHourStamp !== 'number') ctx.world.lastWellHourStamp = -99;
     if (!ctx.world.zoneLastEnemyDay) ctx.world.zoneLastEnemyDay = { forest: ctx.world.day, mine: ctx.world.day };
+    if (!ctx.world.dungeonMine) {
+      ctx.world.dungeonMine = getInitialMineDungeonState();
+    } else {
+      const dungeon = ctx.world.dungeonMine;
+      if (typeof dungeon.depth !== 'number') dungeon.depth = 1;
+      if (typeof dungeon.maxDepthReached !== 'number') dungeon.maxDepthReached = dungeon.depth;
+      if (!Array.isArray(dungeon.visitedFloors)) dungeon.visitedFloors = [];
+      if (typeof dungeon.bossDefeated !== 'boolean') dungeon.bossDefeated = false;
+      if (typeof dungeon.shortcutUnlocked !== 'boolean') dungeon.shortcutUnlocked = false;
+      if (typeof dungeon.campsRested !== 'number') dungeon.campsRested = 0;
+      if (typeof dungeon.hazardTimer !== 'number') dungeon.hazardTimer = 0;
+    }
     if (typeof ctx.world.plagueCuredThisRun !== 'boolean') ctx.world.plagueCuredThisRun = false;
     if (typeof ctx.world.fishRelicFoundThisRun !== 'boolean') ctx.world.fishRelicFoundThisRun = false;
     if (typeof ctx.world.forestPactMadeThisRun !== 'boolean') ctx.world.forestPactMadeThisRun = false;

@@ -49,6 +49,7 @@ import { renderGameWorld, TILE_SIZE } from './worldRenderer';
 import { EngineCallbacks, EngineContext, EngineToast } from './systems/EngineContext';
 import * as WorldClockSystem from './systems/WorldClockSystem';
 import * as NpcScheduleSystem from './systems/NpcScheduleSystem';
+import * as DungeonSystem from './systems/DungeonSystem';
 import * as QuestStorySystem from './systems/QuestStorySystem';
 import * as CombatEnemySystem from './systems/CombatEnemySystem';
 import * as ProfessionActionSystem from './systems/ProfessionActionSystem';
@@ -745,6 +746,9 @@ export class GameEngine {
     // 4b. Villagers reacting to violence in front of them
     NpcScheduleSystem.updateNPCThreatReactions(this.sysCtx, dt);
 
+    // 4c. Abyssal Mine floor hazards (depth-gated chip damage)
+    DungeonSystem.updateDungeonHazards(this.sysCtx, dt);
+
     // 5. Enemies, Squad support, Projectiles, Ambient Objects
     CombatEnemySystem.updateEnemies(this.sysCtx, dt);
     CombatEnemySystem.updateSoldierSquadSupport(this.sysCtx, dt);
@@ -1379,6 +1383,18 @@ export class GameEngine {
 
   public getNPCSleepInfo(npcId: string) {
     return NpcScheduleSystem.getNPCSleepInfo(this.sysCtx, npcId);
+  }
+
+  public getMineDungeonSummary() {
+    return DungeonSystem.getMineDungeonSummary(this.sysCtx);
+  }
+
+  public restAtMineCamp() {
+    DungeonSystem.restAtMineCamp(this.sysCtx);
+  }
+
+  public useMineLift() {
+    DungeonSystem.useMineLift(this.sysCtx);
   }
 
   public knockOnSleepingNpc(npcId: string) {

@@ -12,6 +12,7 @@ import {
   RuneResonance,
 } from '../../types';
 import { TILE_SIZE } from '../worldRenderer';
+import { restAtMineCamp, useMineLift } from './DungeonSystem';
 import { EngineContext } from './EngineContext';
 
 export function strikeDestructible(ctx: EngineContext, node: DestructibleNode) {
@@ -294,6 +295,12 @@ export function triggerStation(ctx: EngineContext, kind: string, id: string) {
       break;
     case 'forest_shrine':
       ctx.interactForestShrine();
+      break;
+    case 'dungeon_camp':
+      restAtMineCamp(ctx);
+      break;
+    case 'dungeon_lift':
+      useMineLift(ctx);
       break;
   }
 }

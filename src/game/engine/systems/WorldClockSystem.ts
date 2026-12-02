@@ -13,6 +13,8 @@ import {
   ZoneId,
 } from '../../types';
 import { TILE_SIZE } from '../worldRenderer';
+import { enterMineFloor } from './DungeonSystem';
+import { isMineDungeonZone } from '../../data/dungeons';
 import { EngineContext } from './EngineContext';
 
 export function isPositionWalkable(zone: ZoneId, tx: number, ty: number): boolean {
@@ -229,6 +231,10 @@ export function fastTravelToZone(
 ): boolean {
   if (!ctx.player || !ctx.world || ctx.world.runEnded) return false;
   if (ctx.player.zone === zone) return true;
+  if (isMineDungeonZone(zone) && zone !== 'mine') {
+    ctx.pushToast('Lower mine floors cannot be reached by road. Use the shaft-mouth lift.', 'warn');
+    return false;
+  }
   if (!ctx.world.discoveredZones.includes(zone)) {
     ctx.pushToast(
       `${WORLD_MAPS[zone].name} is uncharted. Reach it through the gates on foot first!`,
@@ -302,6 +308,9 @@ export function teleportToZone(ctx: EngineContext, zone: ZoneId, x: number, y: n
     ctx.world.zoneLastEnemyDay[zone] = ctx.world.day;
     ctx.replenishFrontierDemons(zone);
   }
+  // Dungeon floors own their state machine: depth record, first-arrival
+  // content, floor boss and the expedition lift shortcut.
+  enterMineFloor(ctx, zone);
   ctx.emitHud();
 }
 

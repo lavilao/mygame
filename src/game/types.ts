@@ -26,6 +26,10 @@ export type ZoneId =
   | 'market'
   | 'forest'
   | 'mine'
+  | 'mine_2'
+  | 'mine_3'
+  | 'mine_4'
+  | 'mine_5'
   | 'tower'
   | 'deep_mine'
   | 'palace'
@@ -147,7 +151,9 @@ export interface InteractiveStation {
     | 'abyss_seal'
     | 'forest_shrine'
     | 'notice_board'
-    | 'training_yard';
+    | 'training_yard'
+    | 'dungeon_lift'
+    | 'dungeon_camp';
   label: string;
 }
 
@@ -851,6 +857,8 @@ export interface WorldRuntimeState {
   oresMinedThisRun?: number;
   nobleBribedThisRun?: boolean;
   soldierSquad?: SoldierSquadState;
+  /** Abyssal Mine expedition progress (see data/dungeons.ts). */
+  dungeonMine?: MineDungeonState;
   runEnded: boolean;
   endingType: 'VICTORY_SLAYER' | 'VICTORY_SURVIVOR' | 'SACRIFICE' | 'PACT' | 'FALLEN' | null;
   endingReason: string;
@@ -868,6 +876,20 @@ export interface SoldierSquadMember {
   role: SquadRole;
   recruitedDay: number;
   sourceNpcId?: string;
+}
+
+export interface MineDungeonState {
+  /** Deepest floor currently occupied (1..6). */
+  depth: number;
+  maxDepthReached: number;
+  /** Floors whose first-arrival encounter has already been triggered. */
+  visitedFloors: number[];
+  bossDefeated: boolean;
+  /** Lift shortcut opens once the expedition has reached the mid-depths. */
+  shortcutUnlocked: boolean;
+  campsRested: number;
+  /** Hazard clock, so floor damage is deterministic and save-safe. */
+  hazardTimer: number;
 }
 
 export interface SoldierSquadState {

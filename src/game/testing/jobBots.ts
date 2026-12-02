@@ -614,6 +614,28 @@ function runSingleJobBot(profId: ProfessionId): JobBotReport {
       driver.walkToPoint(15, 3, 6, 1.5);
       e.performPrimaryAction(); // Ward Abyssal Seal
       driver.actions.push('abyssSealWard');
+      // The Abyssal Mine must be a real dungeon on foot: descend a floor and
+      // climb back out through the portal graph, not a fast-travel shortcut.
+      if (!e.world.discoveredZones.includes('mine')) driver.travelToZone('mine');
+      const beforeDepth = e.getMineDungeonSummary().depth;
+      if (!driver.travelToZone('mine_2')) {
+        failures.push('Miner could not descend from the Upper Drift into the Collapsed Galleries');
+      } else {
+        const descended = e.getMineDungeonSummary();
+        if (descended.depth !== 2 || descended.maxDepthReached < 2) {
+          failures.push(`Dungeon depth not recorded on descent: depth=${descended.depth}`);
+        }
+        if (!e.destructibles.some((n) => n.zone === 'mine_2' && n.kind.startsWith('ore'))) {
+          failures.push('Collapsed Galleries have no ore to mine');
+        }
+        if (!driver.travelToZone('mine')) {
+          failures.push('Miner could not climb back out of the Collapsed Galleries');
+        } else if (e.getMineDungeonSummary().depth !== 1) {
+          failures.push('Returning to the Upper Drift did not reset expedition depth');
+        }
+        if (beforeDepth > 2) failures.push('Expedition depth regressed oddly before the descent');
+      }
+      driver.actions.push('mineDungeonDescent');
       driver.travelToZone('plaza');
       break;
     }

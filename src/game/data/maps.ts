@@ -349,7 +349,8 @@ function buildMine(): ZoneMap {
 
   // Deep Abyssal chasm floor on northern shaft
   paintRect(tiles, 8, 2, 16, 4, 'abyss_rock');
-  tiles[6][16] = 'portal'; // Lower shaft entrance (tile coordinates are [y][x])
+  tiles[6][16] = 'abyss_rock'; // Old lower shaft mouth, now walled off
+  tiles[2][15] = 'portal'; // Expedition descent onto the Collapsed Galleries
   tiles[12][w - 1] = 'portal'; // East tunnel to the Family Farmstead
 
   return {
@@ -361,10 +362,164 @@ function buildMine(): ZoneMap {
     tiles,
     portals: [
       { x: w - 1, y: 12, targetZone: 'farm', targetX: 30, targetY: 12, label: 'Follow the valley road to Family Farmstead' },
-      { x: 16, y: 6, targetZone: 'deep_mine', targetX: 17, targetY: 23, label: 'Descend to the Lower Abyss' },
+      { x: 15, y: 2, targetZone: 'mine_2', targetX: 13, targetY: 20, label: 'Descend to the Collapsed Galleries' },
     ],
     stations: [
       { id: 'mine_shrine', x: 15, y: 3, kind: 'abyss_seal', label: 'Upper Shaft Warning Seal' },
+      { id: 'mine_lift', x: 20, y: 8, kind: 'dungeon_lift', label: 'Expedition Lift & Depth Board' },
+    ],
+  };
+}
+
+/** Depth band I: a honeycomb of pillars and rubble after the old galleries gave way. */
+function buildMineFloor2(): ZoneMap {
+  const w = 30;
+  const h = 22;
+  const tiles = createGrid(w, h, 'stone_floor');
+  paintRect(tiles, 0, 0, w, 1, 'mountain');
+  paintRect(tiles, 0, h - 1, w, 1, 'mountain');
+  paintRect(tiles, 0, 0, 1, h, 'mountain');
+  paintRect(tiles, w - 1, 0, 1, h, 'mountain');
+
+  // Collapsed pillars and rubble choke the old galleries into switchback lanes.
+  paintRect(tiles, 4, 4, 3, 3, 'mountain');
+  paintRect(tiles, 11, 3, 3, 3, 'mountain');
+  paintRect(tiles, 19, 4, 3, 3, 'mountain');
+  paintRect(tiles, 24, 9, 3, 3, 'mountain');
+  paintRect(tiles, 7, 11, 4, 2, 'mountain');
+  paintRect(tiles, 14, 9, 3, 4, 'mountain');
+  paintRect(tiles, 20, 14, 4, 3, 'mountain');
+  paintRect(tiles, 5, 17, 3, 2, 'mountain');
+  paintRect(tiles, 25, 18, 3, 2, 'mountain');
+  paintRect(tiles, 9, 16, 3, 2, 'abyss_rock');
+  paintRect(tiles, 17, 18, 4, 2, 'abyss_rock');
+
+  tiles[20][15] = 'portal';
+  tiles[1][15] = 'portal';
+  return {
+    id: 'mine_2',
+    name: 'Collapsed Galleries',
+    width: w,
+    height: h,
+    isIndoor: true,
+    tiles,
+    portals: [
+      { x: 15, y: 20, targetZone: 'mine', targetX: 15, targetY: 3, label: 'Ascend to the Upper Drift' },
+      { x: 15, y: 1, targetZone: 'mine_3', targetX: 14, targetY: 24, label: 'Descend to the Flooded Drift' },
+    ],
+    stations: [],
+  };
+}
+
+/** Depth band I: a black lake crossed by three cramped bridges, with a pump-station camp. */
+function buildMineFloor3(): ZoneMap {
+  const w = 34;
+  const h = 26;
+  const tiles = createGrid(w, h, 'stone_floor');
+  paintRect(tiles, 0, 0, w, 1, 'mountain');
+  paintRect(tiles, 0, h - 1, w, 1, 'mountain');
+  paintRect(tiles, 0, 0, 1, h, 'mountain');
+  paintRect(tiles, w - 1, 0, 1, h, 'mountain');
+
+  // The flooded middle of the drift, with three crossings remaining above water.
+  paintRect(tiles, 2, 9, 30, 9, 'water');
+  paintRect(tiles, 15, 9, 3, 9, 'bridge');
+  paintRect(tiles, 4, 9, 2, 9, 'bridge');
+  paintRect(tiles, 28, 9, 2, 9, 'bridge');
+  paintRect(tiles, 13, 11, 7, 5, 'stone_floor'); // pump-station island
+  paintRect(tiles, 9, 20, 4, 3, 'water');
+
+  tiles[24][16] = 'portal';
+  tiles[1][29] = 'portal';
+  return {
+    id: 'mine_3',
+    name: 'Flooded Drift',
+    width: w,
+    height: h,
+    isIndoor: true,
+    tiles,
+    portals: [
+      { x: 16, y: 24, targetZone: 'mine_2', targetX: 15, targetY: 2, label: 'Ascend to the Collapsed Galleries' },
+      { x: 29, y: 1, targetZone: 'mine_4', targetX: 13, targetY: 22, label: 'Descend to the Gas-Lit Crossroads' },
+    ],
+    stations: [
+      { id: 'mine_3_camp', x: 16, y: 13, kind: 'dungeon_camp', label: 'Pump-Station Camp (Rest)' },
+    ],
+  };
+}
+
+/** Depth band II: four galleries meet at a vent shrine; quadrant rubble makes the cross the only route. */
+function buildMineFloor4(): ZoneMap {
+  const w = 32;
+  const h = 24;
+  const tiles = createGrid(w, h, 'stone_floor');
+  paintRect(tiles, 0, 0, w, 1, 'mountain');
+  paintRect(tiles, 0, h - 1, w, 1, 'mountain');
+  paintRect(tiles, 0, 0, 1, h, 'mountain');
+  paintRect(tiles, w - 1, 0, 1, h, 'mountain');
+
+  paintRect(tiles, 2, 2, 10, 6, 'mountain');
+  paintRect(tiles, 20, 2, 10, 6, 'mountain');
+  paintRect(tiles, 2, 16, 10, 6, 'mountain');
+  paintRect(tiles, 20, 16, 10, 6, 'mountain');
+  paintRect(tiles, 6, 8, 4, 1, 'abyss_rock');
+  paintRect(tiles, 22, 15, 4, 1, 'abyss_rock');
+  paintRect(tiles, 14, 4, 4, 2, 'path');
+  paintRect(tiles, 14, 18, 4, 2, 'path');
+
+  tiles[22][15] = 'portal';
+  tiles[1][15] = 'portal';
+  return {
+    id: 'mine_4',
+    name: 'Gas-Lit Crossroads',
+    width: w,
+    height: h,
+    isIndoor: true,
+    tiles,
+    portals: [
+      { x: 15, y: 22, targetZone: 'mine_3', targetX: 28, targetY: 2, label: 'Ascend to the Flooded Drift' },
+      { x: 15, y: 1, targetZone: 'mine_5', targetX: 2, targetY: 4, label: 'Descend to the Long Stair' },
+    ],
+    stations: [],
+  };
+}
+
+/** Depth band II: a stair carved for giants, zigzagging down to the rift. */
+function buildMineFloor5(): ZoneMap {
+  const w = 30;
+  const h = 26;
+  const tiles = createGrid(w, h, 'mountain');
+
+  const carve = (x: number, y: number, cw: number, ch: number, tile: 'stone_floor' | 'abyss_rock' = 'stone_floor') =>
+    paintRect(tiles, x, y, cw, ch, tile);
+  // Switchback landings joined by alternating side stairs.
+  carve(2, 3, 26, 2);
+  carve(26, 5, 2, 3);
+  carve(2, 8, 26, 2);
+  carve(2, 10, 2, 3);
+  carve(2, 13, 26, 2);
+  carve(26, 15, 2, 3);
+  carve(2, 18, 26, 2);
+  carve(2, 20, 2, 3);
+  carve(2, 23, 26, 2);
+  carve(20, 4, 2, 2, 'abyss_rock');
+  carve(9, 14, 2, 2, 'abyss_rock');
+
+  tiles[3][2] = 'portal';
+  tiles[23][26] = 'portal';
+  return {
+    id: 'mine_5',
+    name: 'The Long Stair',
+    width: w,
+    height: h,
+    isIndoor: true,
+    tiles,
+    portals: [
+      { x: 2, y: 3, targetZone: 'mine_4', targetX: 15, targetY: 2, label: 'Ascend to the Gas-Lit Crossroads' },
+      { x: 26, y: 23, targetZone: 'deep_mine', targetX: 17, targetY: 23, label: 'Descend into the Abyssal Lower Depths' },
+    ],
+    stations: [
+      { id: 'mine_5_camp', x: 24, y: 18, kind: 'dungeon_camp', label: 'Stairhead Camp (Rest)' },
     ],
   };
 }
@@ -508,7 +663,7 @@ function buildDeepMine(): ZoneMap {
   paintRect(tiles, 5, 18, 7, 3, 'abyss_rock'); paintRect(tiles, 24, 18, 7, 3, 'abyss_rock');
   paintRect(tiles, 15, h - 1, 4, 1, 'portal'); tiles[27][17] = 'portal'; tiles[23][17] = 'path';
   return { id: 'deep_mine', name: 'Abyssal Lower Depths', width: w, height: h, isIndoor: true, tiles,
-    portals: [{ x: 17, y: 27, targetZone: 'mine', targetX: 16, targetY: 7, label: 'Ascend to Upper Mine' }],
+    portals: [{ x: 17, y: 27, targetZone: 'mine_5', targetX: 25, targetY: 18, label: 'Ascend the Long Stair' }],
     stations: [
       { id: 'deep_mine_seal', x: 18, y: 14, kind: 'abyss_seal', label: 'Primordial Rift Seal' },
       { id: 'deep_mine_haul', x: 8, y: 22, kind: 'shipping_bin', label: 'Lower Shaft Ore Lift' },
@@ -540,6 +695,10 @@ export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
   market: buildMarket(),
   forest: buildForest(),
   mine: buildMine(),
+  mine_2: buildMineFloor2(),
+  mine_3: buildMineFloor3(),
+  mine_4: buildMineFloor4(),
+  mine_5: buildMineFloor5(),
   tower: buildTower(),
   deep_mine: buildDeepMine(),
   palace: buildPalace(),
@@ -657,6 +816,44 @@ export function createInitialDestructibles(): DestructibleNode[] {
     { id: `node_${id++}`, zone: 'battlefield', x: 33, y: 19, kind: 'barricade', hp: 55, maxHp: 55, sweetSpotAngle: 0.5, respawnDay: 0, hitFlash: 0 }
   );
 
+  // Deeper mine floors: ore identity changes with depth. Abyssal veins only
+  // appear from the flooded drift downward, so depth gates the good loot.
+  const floorNodes: Array<[ZoneId, number, number, DestructibleNode['kind'], number]> = [
+    ['mine_2', 5, 7, 'ore_iron', 55],
+    ['mine_2', 24, 7, 'ore_iron', 55],
+    ['mine_2', 10, 14, 'ore_iron', 55],
+    ['mine_2', 20, 10, 'ore_coal', 45],
+    ['mine_2', 8, 19, 'ore_coal', 45],
+    ['mine_3', 10, 4, 'ore_iron', 60],
+    ['mine_3', 22, 5, 'ore_iron', 60],
+    ['mine_3', 9, 21, 'ore_coal', 50],
+    ['mine_3', 25, 22, 'ore_coal', 50],
+    ['mine_3', 7, 20, 'ore_abyssal', 100],
+    ['mine_4', 4, 11, 'ore_iron', 65],
+    ['mine_4', 27, 12, 'ore_iron', 65],
+    ['mine_4', 15, 4, 'ore_coal', 55],
+    ['mine_4', 15, 19, 'ore_coal', 55],
+    ['mine_4', 10, 11, 'ore_abyssal', 110],
+    ['mine_5', 20, 6, 'ore_abyssal', 120],
+    ['mine_5', 8, 15, 'ore_abyssal', 120],
+    ['mine_5', 5, 8, 'ore_iron', 70],
+    ['mine_5', 20, 21, 'ore_iron', 70],
+  ];
+  for (const [zone, x, y, kind, hp] of floorNodes) {
+    nodes.push({
+      id: `node_${id++}`,
+      zone,
+      x,
+      y,
+      kind,
+      hp,
+      maxHp: hp,
+      sweetSpotAngle: (id * 0.29) % 1,
+      respawnDay: 0,
+      hitFlash: 0,
+    });
+  }
+
   return nodes;
 }
 
@@ -756,6 +953,10 @@ export function createInitialAmbientObjects(): AmbientObject[] {
     { zone: 'barracks', kind: 'forge_brazier', x: 8, y: 6, label: 'Garrison Brazier', lit: true },
     { zone: 'barracks', kind: 'prayer_banner', x: 24, y: 6, label: 'Muster Pennant' },
     { zone: 'deep_mine', kind: 'forge_brazier', x: 17, y: 17, label: 'Lower Shaft Beacon', lit: true },
+    { zone: 'mine_2', kind: 'forge_brazier', x: 15, y: 12, label: 'Gutter Lamp', lit: true },
+    { zone: 'mine_3', kind: 'forge_brazier', x: 16, y: 14, label: 'Pump-Station Lantern', lit: true },
+    { zone: 'mine_4', kind: 'mana_obelisk', x: 15, y: 12, label: 'Vent Shrine Crystal' },
+    { zone: 'mine_5', kind: 'forge_brazier', x: 24, y: 18, label: 'Stairhead Brazier', lit: true },
     { zone: 'deep_mine', kind: 'mana_obelisk', x: 28, y: 8, label: 'Abyssal Resonance Crystal' },
     { zone: 'battlefield', kind: 'prayer_banner', x: 5, y: 10, label: 'Forward Garrison Standard' },
     { zone: 'battlefield', kind: 'street_lamp', x: 9, y: 20, label: 'Field Hospital Lantern', lit: true },

@@ -1,4 +1,5 @@
 import { getTownEventForDay } from '../data/calendarEvents';
+import { isMineDungeonZone } from '../data/dungeons';
 import { getNPCDef, isOpportunityMatch, resolveNPCScheduleEntry } from '../data/npcs';
 import { evaluateNPCStoryStep } from '../data/npcStoryArcs';
 import { getProfessionById } from '../data/professions';
@@ -1904,7 +1905,7 @@ function computeDayNightCycle(
   };
 
   if (isIndoor) {
-    if (zoneId === 'mine' || zoneId === 'deep_mine') {
+    if (isMineDungeonZone(zoneId)) {
       return {
         r: 10,
         g: 12,
