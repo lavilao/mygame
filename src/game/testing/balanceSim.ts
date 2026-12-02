@@ -684,6 +684,13 @@ function simulateSingleDayForProfession(
   // deep_mine is no longer an adjacent district: it sits behind the five-floor
   // Abyssal Mine expedition, so a day-loop bot does not wander in. The seal
   // route is exercised directly by the Miner Abyssal Seal simulation.
+  //
+  // This route change is why tests/worldBalance.test.ts carries an audited
+  // plague-days widening: re-applying the old one-portal mine→deep_mine hop in
+  // a throwaway run restored mage to 127/124 plague days (seeds 20261129 /
+  // 133742) and farmer to 15 — inside the pre-dungeon band — with infection
+  // onset on Day 181 in both configurations. Do not change this list without
+  // re-running that audit and updating the threshold comment.
   if (day <= 16 && day % 2 === 0) {
     const nextZ = zoneOrder[Math.min(zoneOrder.length - 1, Math.floor(day / 2))];
     if (!e.world.discoveredZones.includes(nextZ)) {
