@@ -38,6 +38,8 @@ export interface DungeonFloorDef {
   firstArrivalEliteId?: string;
   /** The bottom-of-the-dungeon landmark fight. */
   bossId?: string;
+  /** One-time environmental discovery recorded in world.secretsFound. */
+  discovery?: { id: string; text: string };
   restCamp: boolean;
   landmark: string;
 }
@@ -91,6 +93,10 @@ export const ABYSSAL_MINE: DungeonDef = {
       },
       oreKinds: ['ore_iron', 'ore_coal'],
       encounterIds: ['coal_imp', 'cave_bat_fiend', 'rust_mite_swarm'],
+      discovery: {
+        id: 'mine_crushed_winch',
+        text: 'A crushed winch still holds a frayed rope — the last shift never came back up.',
+      },
       restCamp: false,
       landmark: 'The crushed winch',
     },
@@ -130,6 +136,10 @@ export const ABYSSAL_MINE: DungeonDef = {
       },
       oreKinds: ['ore_coal', 'ore_iron'],
       encounterIds: ['lantern_wraith', 'magma_slime', 'abyssal_borer'],
+      discovery: {
+        id: 'mine_vent_shrine',
+        text: 'Four faces are carved around the vent, each worn smooth by hands that left offerings.',
+      },
       restCamp: false,
       landmark: 'The four-faced vent shrine',
     },
@@ -169,6 +179,10 @@ export const ABYSSAL_MINE: DungeonDef = {
       oreKinds: ['ore_abyssal'],
       encounterIds: ['abyss_hound', 'core_fiend', 'abyssal_borer'],
       bossId: 'void_driller',
+      discovery: {
+        id: 'mine_warden_chain',
+        text: 'The warden’s drill was chained here to keep the rift shut — not to open it.',
+      },
       restCamp: false,
       landmark: 'The Primordial Rift Seal',
     },

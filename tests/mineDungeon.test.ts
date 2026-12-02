@@ -141,6 +141,15 @@ test('descent through real portals reaches the rift and return climbs all the wa
   }
   assert.equal(zone, 'deep_mine');
   assert.equal(engine.getMineDungeonSummary().maxDepthReached, 6);
+  // Descending should surface the expedition's three authored discoveries.
+  for (const id of ['mine_crushed_winch', 'mine_vent_shrine', 'mine_warden_chain']) {
+    assert.ok(engine.world.secretsFound.includes(id), `missing dungeon discovery ${id}`);
+  }
+  assert.equal(
+    engine.world.secretsFound.filter((id) => id.startsWith('mine_')).length,
+    3,
+    'a discovery is recorded once'
+  );
 
   for (let depth = 6; depth > 1; depth--) {
     const portal: PortalDef | undefined = WORLD_MAPS[zone].portals.find(
@@ -290,5 +299,9 @@ test('expedition state survives a save/load round trip', () => {
   assert.equal(summary.shortcutUnlocked, true);
   assert.equal(loaded.player.zone, 'mine_4');
   assert.ok(isMineDungeonZone(loaded.player.zone));
+  assert.ok(
+    loaded.world.secretsFound.includes('mine_vent_shrine'),
+    'floor discoveries persist with the save'
+  );
   resetLegacy();
 });

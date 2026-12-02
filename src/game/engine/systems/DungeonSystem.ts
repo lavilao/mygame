@@ -40,6 +40,11 @@ export function enterMineFloor(ctx: EngineContext, zone: ZoneId) {
   }
   if (firstVisit) {
     ctx.pushToast(floor.arrivalLine, 'info');
+    if (floor.discovery && !ctx.world.secretsFound.includes(floor.discovery.id)) {
+      ctx.world.secretsFound.push(floor.discovery.id);
+      ctx.pushToast(`Discovery · ${floor.discovery.text}`, 'good');
+      ctx.grantQuestXp(15, `Discovery: ${floor.discovery.id}`);
+    }
   }
   if (state.maxDepthReached >= 3 && !state.shortcutUnlocked) {
     state.shortcutUnlocked = true;
