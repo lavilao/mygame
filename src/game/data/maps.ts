@@ -707,6 +707,80 @@ export const WORLD_MAPS: Record<ZoneId, ZoneMap> = {
   harbor: buildHarbor(),
 };
 
+export interface WorldMapPosition {
+  x: number;
+  y: number;
+  label: string;
+}
+
+/** Authored geographic placement for existing zones (0–100 coordinate space). */
+export const WORLD_MAP_POSITIONS: Record<ZoneId, WorldMapPosition> = {
+  mine: { x: 22, y: 12, label: 'Northern Ridge' },
+  mine_2: { x: 22, y: 25, label: 'Collapsed Galleries' },
+  mine_3: { x: 22, y: 38, label: 'Flooded Drift' },
+  mine_4: { x: 22, y: 51, label: 'Gas-Lit Crossroads' },
+  mine_5: { x: 22, y: 64, label: 'The Long Stair' },
+  deep_mine: { x: 22, y: 77, label: 'Abyssal Depths' },
+  farm: { x: 47, y: 12, label: 'Northern Valley' },
+  tower: { x: 81, y: 12, label: 'Eastern Peaks' },
+  smithy: { x: 8, y: 57, label: 'Western Ward' },
+  plaza: { x: 47, y: 51, label: 'Village Center' },
+  forest: { x: 76, y: 51, label: 'Old Forest' },
+  battlefield: { x: 92, y: 51, label: 'Frontier' },
+  palace: { x: 37, y: 63, label: 'Civic Hall' },
+  harbor: { x: 47, y: 74, label: 'Southern Coast' },
+  barracks: { x: 60, y: 63, label: 'Garrison' },
+  tavern: { x: 36, y: 40, label: 'Plaza Interior' },
+  market: { x: 60, y: 40, label: 'Plaza Interior' },
+};
+
+/**
+ * Shared map canvas and destination-card geometry. The journal renders cards at
+ * these pixel sizes and the layout test uses the same numbers to prove that no
+ * two labels overlap and every card stays inside the map.
+ */
+export const WORLD_MAP_LAYOUT = {
+  width: 840,
+  height: 540,
+  cardWidth: 112,
+  cardHeight: 52,
+} as const;
+
+export interface WorldMapRoute {
+  from: ZoneId;
+  to: ZoneId;
+}
+
+export type WorldMapDiscovery = 'discovered' | 'rumored' | 'unknown';
+
+/** A destination is a rumor only when it is directly connected to a discovered zone. */
+export function getWorldMapDiscovery(zone: ZoneId, discoveredZones: ZoneId[]): WorldMapDiscovery {
+  if (discoveredZones.includes(zone)) return 'discovered';
+  const hasDiscoveredNeighbor = getWorldMapRoutes().some(
+    ({ from, to }) => (from === zone && discoveredZones.includes(to)) || (to === zone && discoveredZones.includes(from))
+  );
+  return hasDiscoveredNeighbor ? 'rumored' : 'unknown';
+}
+
+/** Portal edges become visible once either endpoint is charted, revealing only adjacent rumors. */
+export function getVisibleWorldMapRoutes(discoveredZones: ZoneId[]): WorldMapRoute[] {
+  return getWorldMapRoutes().filter(
+    ({ from, to }) => discoveredZones.includes(from) || discoveredZones.includes(to)
+  );
+}
+
+/** One undirected map edge for each real portal connection, including one-way portals. */
+export function getWorldMapRoutes(): WorldMapRoute[] {
+  const routes = new Map<string, WorldMapRoute>();
+  for (const [source, map] of Object.entries(WORLD_MAPS) as Array<[ZoneId, ZoneMap]>) {
+    for (const portal of map.portals) {
+      const [from, to] = [source, portal.targetZone].sort() as [ZoneId, ZoneId];
+      routes.set(`${from}:${to}`, { from, to });
+    }
+  }
+  return [...routes.values()];
+}
+
 export function createInitialDestructibles(): DestructibleNode[] {
   const nodes: DestructibleNode[] = [];
   let id = 1;

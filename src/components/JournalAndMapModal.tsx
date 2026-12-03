@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { X, Lock, Award, Clock, CheckCircle2, Circle, Compass } from 'lucide-react';
-import { WORLD_MAPS } from '../game/data/maps';
+import { X, Lock, Award, Clock, CheckCircle2, Circle, Compass, MapPin, AlertTriangle, CloudRain, Users, ShieldAlert, Store } from 'lucide-react';
+import { getWorldMapDiscovery, getVisibleWorldMapRoutes, WORLD_MAP_LAYOUT, WORLD_MAP_POSITIONS, WORLD_MAPS } from '../game/data/maps';
 import { BESTIARY_DEFS, BestiaryDef } from '../game/data/bestiary';
 import { getItem } from '../game/data/itemsAndRecipes';
 import { getEffectiveNPCScheduleForDay } from '../game/data/npcs';
@@ -37,24 +37,6 @@ const ZONE_FAST_TRAVEL: Record<ZoneId, { x: number; y: number; gridArea: string 
   tavern: { x: 15, y: 14, gridArea: 'Plaza Interior' },
   market: { x: 15, y: 14, gridArea: 'Plaza Interior' },
 };
-
-const WORLD_REGION_NODES: Array<{
-  zone: Exclude<ZoneId, 'tavern' | 'market'>;
-  column: number;
-  row: number;
-}> = [
-  { zone: 'mine', column: 2, row: 1 },
-  { zone: 'farm', column: 4, row: 1 },
-  { zone: 'tower', column: 6, row: 1 },
-  { zone: 'deep_mine', column: 2, row: 2 },
-  { zone: 'smithy', column: 1, row: 3 },
-  { zone: 'plaza', column: 4, row: 3 },
-  { zone: 'forest', column: 6, row: 3 },
-  { zone: 'battlefield', column: 7, row: 3 },
-  { zone: 'palace', column: 3, row: 4 },
-  { zone: 'harbor', column: 4, row: 4 },
-  { zone: 'barracks', column: 5, row: 4 },
-];
 
 const MonsterPortrait: React.FC<{ def: BestiaryDef; discovered: boolean }> = ({ def, discovered }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -216,101 +198,93 @@ export const JournalAndMapModal: React.FC<JournalAndMapModalProps> = ({
           {tab === 'map' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono tabular-nums">
-                <span>Charted {hud.discoveredZones.length}/{Object.keys(WORLD_MAPS).length} Locations</span>
-                <span className="text-slate-400">Fast Travel: 1h · 10 STA · +6% FAT · Out of Danger</span>
+                <span>Charted {hud.discoveredZones.length}/{Object.keys(WORLD_MAPS).length} Places</span>
+                <span className="text-slate-400">Road travel: use connected gates · Fast travel: 1h · 10 STA · +6 FAT</span>
               </div>
-              <div className="space-y-3">
-                <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/50">
-                  <div className="relative min-w-[700px] h-[420px]">
-                    <svg
-                      aria-hidden="true"
-                      className="absolute inset-0 w-full h-full pointer-events-none"
-                      viewBox="0 0 700 420"
-                      preserveAspectRatio="none"
-                    >
-                      <g stroke="#64748b" strokeWidth="4" strokeLinecap="round" opacity="0.72">
-                        <line x1="150" y1="52" x2="350" y2="52" />
-                        <line x1="350" y1="52" x2="550" y2="52" />
-                        <line x1="150" y1="52" x2="150" y2="157" />
-                        <line x1="350" y1="52" x2="350" y2="262" />
-                        <line x1="50" y1="262" x2="350" y2="262" />
-                        <line x1="350" y1="262" x2="550" y2="262" />
-                        <line x1="550" y1="262" x2="650" y2="262" />
-                        <line x1="350" y1="262" x2="250" y2="367" />
-                        <line x1="350" y1="262" x2="350" y2="367" />
-                        <line x1="350" y1="262" x2="450" y2="367" />
-                      </g>
-                    </svg>
-                    <div className="absolute inset-0 grid grid-cols-7 grid-rows-4">
-                      {WORLD_REGION_NODES.map(({ zone, column, row }) => {
-                        const map = WORLD_MAPS[zone];
-                        const discovered = hud.discoveredZones.includes(zone);
-                        const current = hud.zone === zone;
-                        const zoneNpcs = discovered ? (hud.npcSummaries || []).filter((n) => n.zone === zone) : [];
-                        const hasZoneOpportunity = zoneNpcs.some((n) => n.hasOpportunityForPlayer || n.readyTaskCount > 0);
-                        return (
-                          <button
-                            key={zone}
-                            style={{ gridColumn: column, gridRow: row }}
-                            disabled={!discovered || current}
-                            onClick={() => discovered && !current && handleTravel(zone)}
-                            title={map.name}
-                            className={`z-10 m-1 min-w-0 rounded-lg border p-2 text-left shadow-lg transition-colors ${
-                              !discovered
-                                ? 'bg-slate-950 border-slate-700 text-slate-500 cursor-not-allowed'
-                                : current
-                                  ? 'bg-amber-950/90 border-amber-400 text-amber-100 cursor-default'
-                                  : hasZoneOpportunity
-                                    ? 'bg-[#123027] hover:bg-emerald-950 border-emerald-600/70 text-white cursor-pointer'
-                                    : 'bg-slate-900 hover:bg-slate-800 border-slate-600 text-white cursor-pointer'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-1 text-[9px] leading-tight text-slate-400 font-mono">
-                              <span className="truncate">{ZONE_FAST_TRAVEL[zone].gridArea}</span>
-                              {!discovered && <Lock className="w-3 h-3 shrink-0" />}
-                            </div>
-                            <div className="font-semibold text-[11px] leading-tight mt-1 line-clamp-2">{map.name}</div>
-                            <div className={`text-[9px] mt-1 truncate ${
-                              !discovered ? 'text-slate-500' : current ? 'text-amber-200' : 'text-slate-400'
-                            }`}>
-                              {!discovered ? 'Uncharted' : current ? 'Here now' : zoneNpcs.length ? zoneNpcs.map((n) => n.name).join(' · ') : 'Charted'}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                  <span className="inline-block w-5 h-0.5 bg-slate-500" />
-                  <span>Roads show the regional routes: the northern valley forks between Mine and Peaks; the south road follows the river to the coast.</span>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
-                  <div className="text-xs font-semibold text-amber-200">Plaza interiors · not separate regions</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['tavern', 'market'] as const).map((z) => {
-                      const map = WORLD_MAPS[z];
-                      const discovered = hud.discoveredZones.includes(z);
-                      const current = hud.zone === z;
-                      return (
-                        <button
-                          key={z}
-                          disabled={!discovered || current}
-                          onClick={() => discovered && !current && handleTravel(z)}
-                          className={`rounded-md border p-2.5 text-left transition-colors ${
-                            !discovered
-                              ? 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
-                              : current
-                                ? 'bg-amber-950/40 border-amber-500 text-amber-100 cursor-default'
-                                : 'bg-slate-800 border-slate-700 text-white hover:bg-slate-700 cursor-pointer'
-                          }`}
-                        >
-                          <div className="text-[11px] font-semibold">{map.name}{current ? ' · Here' : ''}</div>
-                          <div className="text-[10px] text-slate-400 mt-1">{!discovered ? 'Enter from Plaza on foot' : current ? 'Current interior' : 'Fast travel'}</div>
-                        </button>
-                      );
+              <div className="overflow-x-auto rounded-lg border border-slate-800 bg-[#0a1117]">
+                <div className="relative mx-auto" style={{ width: WORLD_MAP_LAYOUT.width, height: WORLD_MAP_LAYOUT.height }}>
+                  <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="World routes drawn from the portals between places">
+                    <defs>
+                      <pattern id="map-grid" width="5" height="5" patternUnits="userSpaceOnUse">
+                        <path d="M 5 0 L 0 0 0 5" fill="none" stroke="#334155" strokeWidth="0.08" opacity="0.45" />
+                      </pattern>
+                    </defs>
+                    <rect width="100" height="100" fill="url(#map-grid)" />
+                    {getVisibleWorldMapRoutes(hud.discoveredZones).map(({ from, to }) => {
+                      const fromKnown = getWorldMapDiscovery(from, hud.discoveredZones) !== 'unknown';
+                      const toKnown = getWorldMapDiscovery(to, hud.discoveredZones) !== 'unknown';
+                      if (!fromKnown && !toKnown) return null;
+                      const start = WORLD_MAP_POSITIONS[from];
+                      const end = WORLD_MAP_POSITIONS[to];
+                      const bothDiscovered = hud.discoveredZones.includes(from) && hud.discoveredZones.includes(to);
+                      return <line key={`${from}:${to}`} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={bothDiscovered ? '#d6a85f' : '#64748b'} strokeWidth={bothDiscovered ? 0.75 : 0.6} strokeDasharray={bothDiscovered ? undefined : '1.4 1.2'} opacity={bothDiscovered ? 0.9 : 0.72} />;
                     })}
-                  </div>
+                  </svg>
+                  {Object.entries(WORLD_MAP_POSITIONS).map(([zoneId, position]) => {
+                    const zone = zoneId as ZoneId;
+                    const discovery = getWorldMapDiscovery(zone, hud.discoveredZones);
+                    const discovered = discovery === 'discovered';
+                    const rumored = discovery === 'rumored';
+                    const current = hud.zone === zone;
+                    const map = WORLD_MAPS[zone];
+                    const zoneNpcs = discovered ? (hud.npcSummaries || []).filter((npc) => npc.zone === zone) : [];
+                    const hasOpportunity = zoneNpcs.some((npc) => npc.hasOpportunityForPlayer || npc.readyTaskCount > 0);
+                    const lowerMineFloor = zone === 'mine_2' || zone === 'mine_3' || zone === 'mine_4' || zone === 'mine_5' || zone === 'deep_mine';
+                    const canTravel = discovered && !current && !lowerMineFloor;
+                    const marker = discovered ? map.name : rumored ? 'Rumored place' : 'Unknown place';
+                    const sickHere = discovered ? (hud.npcSummaries || []).filter((npc) => npc.zone === zone && npc.status === 'sick').length : 0;
+                    const hostileCount = discovered ? engine.enemies.filter((enemy) => enemy.hp > 0 && enemy.zone === zone).length : 0;
+                    const zoneState = current ? 'You are here' : discovered ? (lowerMineFloor ? 'Lift access only' : hasOpportunity ? 'Opportunity nearby' : 'Charted') : rumored ? 'Rumored' : 'Uncharted';
+                    return (
+                      <button
+                        key={zone}
+                        style={{ left: `${position.x}%`, top: `${position.y}%`, width: WORLD_MAP_LAYOUT.cardWidth, height: WORLD_MAP_LAYOUT.cardHeight }}
+                        disabled={!canTravel}
+                        onClick={() => canTravel && handleTravel(zone)}
+                        title={discovered ? `${map.name} · ${position.label}${lowerMineFloor ? ' · Reach by shaft-mouth lift' : ''}${sickHere ? ` · ${sickHere} sick villager${sickHere === 1 ? '' : 's'}` : ''}${hostileCount ? ` · ${hostileCount} hostile${hostileCount === 1 ? '' : 's'}` : ''}` : marker}
+                        className={`absolute z-10 -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-lg border px-2 py-1 text-left shadow-lg transition-colors ${
+                          current ? 'bg-amber-950 border-amber-400 text-amber-100' : discovered ? hasOpportunity ? 'bg-[#123027] border-emerald-600/70 text-white hover:bg-emerald-950 cursor-pointer' : 'bg-slate-900 border-slate-500 text-white hover:bg-slate-800 cursor-pointer' : rumored ? 'bg-slate-900/85 border-dashed border-amber-700 text-amber-200' : 'bg-slate-950/90 border-dashed border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1 text-[9px] leading-none font-mono text-slate-400">
+                          <MapPin className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{position.label}</span>
+                          <span className="ml-auto flex shrink-0 items-center gap-1">
+                            {sickHere > 0 && <Users className="w-2.5 h-2.5 text-purple-300" aria-label={`${sickHere} afflicted villager${sickHere === 1 ? '' : 's'}`} />}
+                            {hostileCount > 0 && <ShieldAlert className="w-2.5 h-2.5 text-rose-300" aria-label={`${hostileCount} hostile${hostileCount === 1 ? '' : 's'}`} />}
+                          </span>
+                        </span>
+                        <span className="mt-1 block truncate text-[10px] font-semibold leading-none">{discovered ? map.name : marker}</span>
+                        <span className={`mt-1 block truncate text-[9px] leading-none ${current ? 'text-amber-200' : rumored ? 'text-amber-500' : discovered && lowerMineFloor ? 'text-sky-300' : 'text-slate-400'}`}>{zoneState}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-slate-400">
+                <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-amber-500" /> Charted portal route</span>
+                <span className="flex items-center gap-1"><span className="w-3 h-0 border-t border-dashed border-slate-400" /> Rumored route</span>
+                <span>The western column descends shaft by shaft from the northern ridge; every line is a real portal, never a drawn shortcut.</span>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+                <div className="text-xs font-semibold text-amber-200">Travel ledger</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-1 text-[11px] text-slate-300">
+                  <span>Fast travel: 1 hour, 10 stamina, +6 fatigue.</span>
+                  <span>At 70+ fatigue, stamina cost rises to 13.</span>
+                  <span>Requires a charted destination and no enemies within 7.5 tiles.</span>
+                  <span>Exhaustion (95+ fatigue) or an ended run prevents travel.</span>
+                  <span>Lower mine floors are reached by the shaft-mouth lift, never road fast travel.</span>
+                  <span>Rumored places must first be reached through their actual portal gate.</span>
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 space-y-2">
+                <div className="text-xs font-semibold text-sky-200">The world, today · Day {hud.day} · Phase {hud.phase}</div>
+                <div className="flex flex-wrap gap-2 text-[10px]">
+                  <span className="flex items-center gap-1 rounded bg-slate-950 px-2 py-1 text-slate-200"><CloudRain className="w-3 h-3" />{hud.weatherLabel}</span>
+                  {hud.incursionRemaining > 0 && <span className="flex items-center gap-1 rounded bg-rose-950/70 px-2 py-1 text-rose-200"><AlertTriangle className="w-3 h-3" />Active breach · {hud.incursionRemaining} hostile{hud.incursionRemaining === 1 ? '' : 's'}</span>}
+                  {(hud.sickNpcCount || 0) > 0 && <span className="flex items-center gap-1 rounded bg-purple-950/70 px-2 py-1 text-purple-200"><Users className="w-3 h-3" />{hud.sickNpcCount} villager{hud.sickNpcCount === 1 ? '' : 's'} afflicted</span>}
+                  <span className="flex items-center gap-1 rounded bg-slate-950 px-2 py-1 text-slate-200"><Store className="w-3 h-3" />{engine.world.marketEventLabel} · {Math.round(engine.world.marketMultiplier * 100)}% prices</span>
+                  <span className="flex items-center gap-1 rounded bg-slate-950 px-2 py-1 text-slate-200"><ShieldAlert className="w-3 h-3" />Supplies {Math.round(hud.armySupplies)} · Morale {Math.round(hud.villageMorale)} · Threat {Math.round(hud.demonThreat)}</span>
                 </div>
               </div>
 
